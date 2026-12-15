@@ -230,13 +230,12 @@ export const SidebarUsageRings = memo(function SidebarUsageRings({
     if (isMobile) setOpenMobile(false);
     void navigate({ to: "/usage" });
   };
+  // One item so the rings sit together at the right edge; the update control follows them.
   return (
-    <>
+    <SidebarMenuItem data-sidebar-usage-rings="" className="ms-auto flex shrink-0 items-center">
       {summaries.map((summary) => (
-        <SidebarMenuItem key={summary.driver} className="shrink-0">
-          <UsageRing summary={summary} now={now} onOpen={openUsage} />
-        </SidebarMenuItem>
+        <UsageRing key={summary.driver} summary={summary} now={now} onOpen={openUsage} />
       ))}
-    </>
+    </SidebarMenuItem>
   );
 });
