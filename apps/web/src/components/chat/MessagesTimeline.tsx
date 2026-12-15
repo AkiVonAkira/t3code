@@ -1994,7 +1994,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 resolvedTheme={resolvedTheme}
                 timestampFormat={timestampFormat}
                 skills={skills}
-                bottomInset={contentInsetEndAdjustment}
               />
             ) : null}
             {/* [t3code-bubble-screenshot:end] */}

@@ -245,6 +245,7 @@ import {
 } from "./chat/ThreadHandoffBanner";
 import { BranchToolbar, type BranchToolbarHandle } from "./BranchToolbar";
 import { finalStepFor, latestTurnTotals, useTokenStats } from "./chat/tokenStats";
+import { ScreenshotExportHeaderButton } from "./chat/ThreadScreenshotExport";
 import { ComposerContextPermissions } from "./ComposerContextPermissions";
 import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
 import { isEditableFocused } from "../lib/editableFocus";
@@ -4012,6 +4013,11 @@ export default function ChatView(props: ChatViewProps) {
     <PanelLayoutControls
       {...panelToggleControlProps}
       showThreadPanelControl={!inlineRightPanelOwnsTitleBar}
+      leadingControl={
+        isServerThread && activeThreadRef ? (
+          <ScreenshotExportHeaderButton threadRef={activeThreadRef} />
+        ) : null
+      }
     />
   );
   const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;
