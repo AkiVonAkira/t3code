@@ -361,7 +361,8 @@ async function collectDocumentCss(root: HTMLElement): Promise<string> {
   const fontCache = new Map<string, string | null>();
   const fontBudget = { bytes: 0 };
   const chunks: string[] = [];
-  const sheets = Array.from(doc.styleSheets);
+  // The active theme's CSS is an adopted sheet (see themeCss.ts), already stripped of fetches.
+  const sheets = [...Array.from(doc.styleSheets), ...(doc.adoptedStyleSheets ?? [])];
   for (const sheet of sheets) {
     try {
       const rules = sheet.cssRules;
@@ -494,6 +495,32 @@ function loadSvgImage(svgMarkup: string): Promise<HTMLImageElement> {
   });
 }
 
+/**
+ * An SVG image has nothing behind it to blur, so a glass surface would show the PNG backdrop
+ * through its tint. Lay the tint over the theme's solid surface instead.
+ */
+function flattenBackdropBlur(live: HTMLElement, clone: HTMLElement): void {
+  const view = live.ownerDocument.defaultView ?? window;
+  const liveElements = [live, ...Array.from(live.querySelectorAll<HTMLElement>("*"))];
+  const cloneElements = [clone, ...Array.from(clone.querySelectorAll<HTMLElement>("*"))];
+  liveElements.forEach((liveElement, index) => {
+    const cloneElement = cloneElements[index];
+    if (!cloneElement) return;
+    const computed = view.getComputedStyle(liveElement);
+    if (computed.backdropFilter === "none" || computed.backdropFilter === "") return;
+    const tint = computed.backgroundColor;
+    cloneElement.style.setProperty("backdrop-filter", "none", "important");
+    cloneElement.style.setProperty("background-color", "var(--card)", "important");
+    if (computed.backgroundImage === "none") {
+      cloneElement.style.setProperty(
+        "background-image",
+        `linear-gradient(${tint}, ${tint})`,
+        "important",
+      );
+    }
+  });
+}
+
 export interface CapturedScreenshotResult {
   readonly blob: Blob;
   readonly width: number;
@@ -528,6 +555,7 @@ export async function captureElementToPngBlob(
   const width = Math.max(1, Math.ceil(rect.width));
 
   const clone = element.cloneNode(true) as HTMLElement;
+  flattenBackdropBlur(element, clone);
   for (const hidden of clone.querySelectorAll("[data-screenshot-hide='true']")) {
     hidden.remove();
   }
