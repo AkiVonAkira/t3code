@@ -324,10 +324,10 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handleUsageClick}
             />
           ) : null}
-          <SidebarUsageRings summaries={usage.summaries} now={usage.now} />
         </>
       )}
       <SidebarThreadUndoNotice />
+      {isOnUtilityPage ? null : <SidebarUsageRings summaries={usage.summaries} now={usage.now} />}
       <SidebarUpdatePill />
       <SidebarHostPressureWarning />
     </SidebarMenu>
