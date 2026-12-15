@@ -13139,5 +13139,6 @@
   "7411bdeb7cecff5d": ["¿Cerrar la sesión de los demás clientes en ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["¿Cerrar la sesión de los demás clientes en ", ["count"], " entornos?"],
   "5effc6199cade99e": ["Los vínculos de otros equipos dejan de funcionar: ", ["machines"], "."],
-  "3f92c1e624370776": "Cyber"
+  "3f92c1e624370776": "Cyber",
+  "7f1840dd70f0f02b": ["Reordenar ", ["model"]]
 }

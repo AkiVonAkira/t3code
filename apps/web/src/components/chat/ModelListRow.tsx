@@ -1,7 +1,24 @@
 import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { T, useGT } from "gt-react";
-import { memo, useState } from "react";
-import { CheckIcon, StarIcon } from "lucide-react";
+import {
+  closestCenter,
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
+import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-kit/modifiers";
+import {
+  arrayMove,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { type CSSProperties, memo, type ReactNode, type Ref, useState } from "react";
+import { CheckIcon, GripVerticalIcon, StarIcon } from "lucide-react";
 import { getDisplayModelName } from "./providerIconUtils";
 import { ComboboxItem } from "../ui/combobox";
 import { Button } from "../ui/button";
@@ -75,7 +92,7 @@ function ModelEffortBars(props: { levels: ModelEffortLevels; onPick: (level: str
   );
 }
 
-export const ModelListRow = memo(function ModelListRow(props: {
+type ModelListRowProps = {
   index: number;
   slug: string;
   name: string;
@@ -102,7 +119,130 @@ export const ModelListRow = memo(function ModelListRow(props: {
   /** Replaces the jump shortcut on hover with bars that pick this model at a level. */
   effortLevels?: ModelEffortLevels | null;
   onPickEffort?: (instanceId: ProviderInstanceId, slug: string, level: string) => void;
+  /** Set inside a ModelReorderScope: the row gets a drag handle and moves with Alt+Up/Down. */
+  reorder?: { readonly id: string; readonly onMoveBy: (id: string, step: -1 | 1) => void } | null;
+};
+
+export const ModelListRow = memo(function ModelListRow(props: ModelListRowProps) {
+  return props.reorder ? (
+    <SortableModelListRow {...props} reorder={props.reorder} />
+  ) : (
+    <ModelListRowView {...props} />
+  );
+});
+
+function SortableModelListRow(
+  props: ModelListRowProps & { reorder: NonNullable<ModelListRowProps["reorder"]> },
+) {
+  const gt = useGT();
+  const { id, onMoveBy } = props.reorder;
+  const sortable = useSortable({ id });
+  const {
+    onKeyDown: sortableKeyDown,
+    onPointerDown: sortablePointerDown,
+    ...listeners
+  } = sortable.listeners ?? {};
+  const handle = (
+    <button
+      type="button"
+      ref={sortable.setActivatorNodeRef}
+      {...sortable.attributes}
+      {...listeners}
+      data-model-reorder-handle={id}
+      aria-label={gt`Reorder ${{ model: props.name }}`}
+      onPointerDown={(event) => {
+        // The combobox popup prevents default on every pointerdown to keep input focus,
+        // and dnd-kit ignores prevented events, so hand it a view that reads as unprevented.
+        const native = event.nativeEvent;
+        const unprevented = new Proxy(native, {
+          get: (target, key) => {
+            if (key === "defaultPrevented") return false;
+            const value: unknown = Reflect.get(target, key, target);
+            return typeof value === "function" ? value.bind(target) : value;
+          },
+        });
+        sortablePointerDown?.({ ...event, nativeEvent: unprevented });
+      }}
+      onClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+          event.preventDefault();
+          event.stopPropagation();
+          onMoveBy(id, event.key === "ArrowUp" ? -1 : 1);
+          return;
+        }
+        sortableKeyDown?.(event);
+        if (event.key !== "Escape" && event.key !== "Tab") event.stopPropagation();
+      }}
+      className="-ms-1 flex h-5 w-3.5 shrink-0 cursor-grab touch-none items-center justify-center rounded-sm text-muted-foreground opacity-0 outline-none transition-opacity group-hover:opacity-100 group-data-highlighted:opacity-100 focus-visible:opacity-100 aria-pressed:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:cursor-grabbing pointer-coarse:opacity-100"
+    >
+      <GripVerticalIcon aria-hidden className="size-3.5" />
+    </button>
+  );
+  return (
+    <ModelListRowView
+      {...props}
+      dragHandle={handle}
+      rowRef={sortable.setNodeRef}
+      rowStyle={{
+        transform: CSS.Translate.toString(sortable.transform),
+        transition: sortable.transition,
+      }}
+      dragging={sortable.isDragging}
+    />
+  );
+}
+
+/** Lets the rows inside drag into a new order; `keys` are the rows' reorder ids, in order. */
+export function ModelReorderScope(props: {
+  enabled: boolean;
+  keys: ReadonlyArray<string>;
+  onReorder: (keys: string[]) => void;
+  children: ReactNode;
 }) {
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  const [dragging, setDragging] = useState(false);
+  if (!props.enabled) return props.children;
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCenter}
+      modifiers={[restrictToVerticalAxis, restrictToFirstScrollableAncestor]}
+      onDragStart={() => setDragging(true)}
+      onDragCancel={() => setDragging(false)}
+      onDragEnd={({ active, over }) => {
+        setDragging(false);
+        if (!over || active.id === over.id) return;
+        const from = props.keys.indexOf(String(active.id));
+        const to = props.keys.indexOf(String(over.id));
+        if (from < 0 || to < 0) return;
+        props.onReorder(arrayMove([...props.keys], from, to));
+      }}
+    >
+      <SortableContext items={[...props.keys]} strategy={verticalListSortingStrategy}>
+        {/* The virtual list paint-contains each row, which clips a row shifted out of its slot. */}
+        <div
+          className="contents data-reordering:[&_[style*=contain]]:[contain:none]!"
+          data-reordering={dragging || undefined}
+        >
+          {props.children}
+        </div>
+      </SortableContext>
+    </DndContext>
+  );
+}
+
+function ModelListRowView(
+  props: ModelListRowProps & {
+    dragHandle?: ReactNode;
+    rowRef?: Ref<HTMLDivElement>;
+    rowStyle?: CSSProperties;
+    dragging?: boolean;
+  },
+) {
   const gt = useGT();
   const model = {
     slug: props.slug,
@@ -117,12 +257,22 @@ export const ModelListRow = memo(function ModelListRow(props: {
       index={props.index}
       value={modelPickerModelKey(props.instanceId, props.slug)}
       disabled={Boolean(props.disabledReason)}
+      ref={props.rowRef}
+      style={props.rowStyle}
       className={cn(
         "group relative w-full !min-w-0 max-w-full cursor-pointer",
+        props.dragging && "z-10",
         props.disabledReason &&
           "data-disabled:pointer-events-auto data-disabled:cursor-not-allowed",
       )}
     >
+      {props.dragging ? (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-0 -z-10 rounded-sm bg-popover shadow-md ring-1 ring-border"
+        />
+      ) : null}
+      {props.dragHandle}
       {/* One row shape in every tab: the logo names the provider, so Favorites needs no second line. */}
       <ProviderInstanceIcon
         driverKind={props.driverKind}
@@ -243,4 +393,4 @@ export const ModelListRow = memo(function ModelListRow(props: {
       disabled={false}
     />
   );
-});
+}

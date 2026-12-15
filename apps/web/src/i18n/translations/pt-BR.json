@@ -13099,5 +13099,6 @@
   "7411bdeb7cecff5d": ["Desconectar todos os outros clientes em ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["Desconectar todos os outros clientes em ", ["count"], " ambientes?"],
   "5effc6199cade99e": ["Os vínculos de outras máquinas param de funcionar: ", ["machines"], "."],
-  "3f92c1e624370776": "Cyber"
+  "3f92c1e624370776": "Cyber",
+  "7f1840dd70f0f02b": ["Reordenar ", ["model"]]
 }
