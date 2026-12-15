@@ -53,9 +53,6 @@ import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
-// [t3code-bubble-screenshot:start]
-import { ScreenshotExportHeaderButton } from "./ThreadScreenshotExport";
-// [t3code-bubble-screenshot:end]
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ChatHeaderProps {
@@ -457,9 +454,6 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
-      {/* [t3code-bubble-screenshot:start] */}
-      {isServerThread ? <ScreenshotExportHeaderButton threadRef={activeThreadRef} /> : null}
-      {/* [t3code-bubble-screenshot:end] */}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>
   );
