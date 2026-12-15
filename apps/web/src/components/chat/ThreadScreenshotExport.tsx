@@ -1,4 +1,6 @@
-import type { EnvironmentId, ScopedThreadRef, ServerProviderSkill } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ServerProviderSkill } from "@t3tools/contracts/server";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
@@ -23,6 +25,7 @@ import { cn } from "~/lib/utils";
 import { useProjects, useQuietThreadShell } from "~/state/entities";
 import type { ThemeAppearance } from "~/themePalette";
 import { Button } from "../ui/button";
+import { Toggle } from "../ui/toggle";
 import {
   Dialog,
   DialogDescription,
@@ -142,23 +145,20 @@ export function ScreenshotSelectableRow({
           ctx.onToggleScreenshotRow?.(row.id, event.shiftKey);
         }
       }}
-      className={cn(
-        "group/select-row -mx-2 flex cursor-pointer items-start gap-2.5 rounded-2xl px-2 py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-        selected ? "bg-primary/10 ring-1 ring-inset ring-primary/35" : "hover:bg-muted/40",
-      )}
+      // Selection draws over the row and never resizes or moves it; the lane clips anything
+      // outside its width, so the affordance stays inside the row.
+      className="group/select-row relative cursor-pointer outline-none"
     >
+      <div className="pointer-events-none select-none">{children}</div>
       <span
         aria-hidden="true"
         className={cn(
-          "mt-1.5 flex size-5 shrink-0 items-center justify-center rounded-full border transition-colors",
+          "pointer-events-none absolute inset-x-0 -inset-y-1 rounded-xl transition-colors group-focus-visible/select-row:ring-2 group-focus-visible/select-row:ring-ring group-focus-visible/select-row:ring-inset",
           selected
-            ? "border-primary bg-primary text-primary-foreground"
-            : "border-border bg-background/90 group-hover/select-row:border-primary/60",
+            ? "bg-primary/10 ring-1 ring-primary/35 ring-inset"
+            : "group-hover/select-row:bg-muted/40",
         )}
-      >
-        {selected ? <CheckIcon className="size-3" /> : null}
-      </span>
-      <div className="pointer-events-none min-w-0 flex-1 select-none">{children}</div>
+      />
     </div>
   );
 }
@@ -205,23 +205,22 @@ export function ScreenshotExportHeaderButton({
   const active = useScreenshotExportStore((state) => state.threadKey === threadKey);
 
   return (
+    // Same Toggle, size and icon as the panel toggles it sits beside.
     <SharedTooltipTrigger
+      render={<span className="flex shrink-0" />}
       label={active ? copy.exitAction : copy.entryAction}
-      render={
-        <Button
-          type="button"
-          size="icon-xs"
-          variant={active ? "secondary" : "ghost-muted"}
-          aria-pressed={active}
-          data-pressed={active ? "" : undefined}
-          aria-label={active ? copy.exitAction : copy.entryAction}
-          data-testid="chat-header-screenshot-export-button"
-          className="shrink-0"
-          onClick={() => toggleScreenshotExport(threadKey)}
-        />
-      }
     >
-      <CameraIcon aria-hidden className="size-3.5" />
+      <Toggle
+        className="shrink-0 [-webkit-app-region:no-drag]"
+        pressed={active}
+        onPressedChange={() => toggleScreenshotExport(threadKey)}
+        aria-label={active ? copy.exitAction : copy.entryAction}
+        data-testid="chat-header-screenshot-export-button"
+        variant="ghost"
+        size="sm"
+      >
+        <CameraIcon aria-hidden className="size-4" />
+      </Toggle>
     </SharedTooltipTrigger>
   );
 }
@@ -236,7 +235,6 @@ interface ThreadScreenshotExportLayerProps {
   readonly resolvedTheme: ThemeAppearance;
   readonly timestampFormat: TimestampFormat;
   readonly skills: ReadonlyArray<ServerProviderSkill>;
-  readonly bottomInset: number;
 }
 
 type ExportActionKind = "copy" | "download";
@@ -251,7 +249,6 @@ export function ThreadScreenshotExportLayer({
   resolvedTheme: currentAppearance,
   timestampFormat,
   skills,
-  bottomInset,
 }: ThreadScreenshotExportLayerProps) {
   const locale = useLocale();
   const copy = getScreenshotExportCopy(locale.startsWith("zh"));
@@ -391,8 +388,8 @@ export function ThreadScreenshotExportLayer({
     <>
       <div
         data-testid="screenshot-selection-bar"
-        style={{ bottom: `${Math.max(bottomInset + 10, 16)}px` }}
-        className="pointer-events-none absolute inset-x-0 z-30 flex justify-center px-3"
+        // chat-banner-lane insets match the message column's, so the bar centers on it.
+        className="chat-banner-lane pointer-events-none absolute top-2 z-30 flex justify-center px-3"
       >
         <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-1.5 rounded-2xl border border-border bg-popover/95 px-3 py-2 text-popover-foreground shadow-lg backdrop-blur-md">
           <div className="flex items-center gap-2 pr-1 text-xs">
