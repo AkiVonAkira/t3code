@@ -24,6 +24,7 @@ import {
   resolveNewThreadModelSelection,
   unshownFailedHubAccounts,
 } from "./usageLimits.ts";
+import { collectLimitNotices } from "./usageLimitsCopy.ts";
 
 const now = Date.parse("2026-09-03T12:00:00.000Z");
 
@@ -730,6 +731,44 @@ describe("pools", () => {
         listed.quotaAccounts?.map((account) => account.label),
       ),
     ).toEqual([["Unbound"]]);
+  });
+
+  it("drops a failed probe's notice when bound HTTP quota accounts show the instance", () => {
+    const failed = provider({
+      driver: ProviderDriverKind.make("antigravity"),
+      instanceId: ProviderInstanceId.make("antigravity"),
+      displayName: "Antigravity",
+      usageLimits: {
+        checkedAt,
+        windows: [],
+        unavailable: { reason: "probeFailed" as const, message: "Could not read." },
+      },
+    });
+    const quota = (providerInstanceId?: ProviderInstanceId) => ({
+      ...source,
+      kind: "http" as const,
+      label: "Gateway",
+      accounts: [],
+      quotaAccounts: [
+        {
+          id: "a",
+          label: "a•••@e•••",
+          ...(providerInstanceId ? { providerInstanceId } : {}),
+          windows: [window],
+        },
+      ],
+    });
+    const notices = (sources: ReturnType<typeof quota>[]) =>
+      collectLimitNotices(
+        new Map([
+          [
+            EnvironmentId.make("env-a"),
+            { ...laptop, serverConfig: { providers: [failed], usageLimitSources: sources } },
+          ],
+        ]),
+      );
+    expect(notices([quota(ProviderInstanceId.make("antigravity"))])).toEqual([]);
+    expect(notices([quota()])).toEqual(["Antigravity: Could not read."]);
   });
 
   it("keeps HTTP quota accounts in the list when their instance is off", () => {

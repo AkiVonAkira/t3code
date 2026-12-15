@@ -10,6 +10,7 @@ import type { M } from "gt-i18n";
 import {
   collectExternalUsageLinks as collectExternalUsageLinksWith,
   cursorUsageWindowDetails as cursorUsageWindowDetailsBase,
+  hasBoundQuotaAccounts,
   type LimitPool,
   type LimitPresentations,
   providersWithLimits,
@@ -96,6 +97,8 @@ export function collectLimitNotices(
       ) {
         continue;
       }
+      // An HTTP quota source bound to the instance already shows its limits in the pool.
+      if (hasBoundQuotaAccounts(presentation, provider.instanceId)) continue;
       const notice = limits ? limitsNotice(limits, resolve) : null;
       const name = provider.displayName?.trim() || String(provider.driver);
       if (notice) notices.add(`${label(environmentLabel, name)}: ${notice}`);
