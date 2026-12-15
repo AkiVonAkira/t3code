@@ -41,6 +41,7 @@ import { useOrderWhileOpen } from "../../hooks/useOrderWhileOpen";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { resolveHour12 } from "../../timestampFormat";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { forkQuotaRefreshUrls, refreshWithForkQuota } from "./forkQuotaRefresh";
 import { environmentPresentations } from "../../state/presentation";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../../state/server";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
@@ -331,13 +332,28 @@ export function UsagePage() {
     return () => globalThis.window.removeEventListener("keydown", onUsageKeyDown, true);
   }, []);
 
+  // Quota sources on the environments this refresh covers; the background poll skips them.
+  const forkQuotaUrls = () =>
+    forkQuotaRefreshUrls(
+      Object.assign(
+        {},
+        ...Array.from(presentations, ([environmentId, presentation]) =>
+          (selectedEnvironmentIds === null || selectedEnvironmentIds.has(environmentId)) &&
+          presentation.connection.phase === "connected"
+            ? appAtomRegistry.get(serverEnvironment.settingsValueAtom(environmentId))
+                ?.usageLimitSources
+            : undefined,
+        ),
+      ),
+    );
+
   const refreshWindow = () => {
     if (refreshingRef.current) return;
 
     if (showingLimits) {
       refreshingRef.current = true;
       setIsRefreshing(true);
-      void refreshLimits().finally(() => {
+      void refreshWithForkQuota(forkQuotaUrls(), () => refreshLimits()).finally(() => {
         refreshingRef.current = false;
         setIsRefreshing(false);
       });
