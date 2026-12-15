@@ -252,7 +252,10 @@ function ManualUpdateNotice({
   if (dismissed === version) return null;
   const title = gt`Update ${{ version }} available`;
   return (
-    <SidebarMenuItem data-sidebar-update="" className="ms-auto shrink-0">
+    <SidebarMenuItem
+      data-sidebar-update=""
+      className="ms-auto shrink-0 [[data-sidebar-usage-rings]+&]:ms-0"
+    >
       <Popover>
         <PopoverTrigger
           render={
@@ -562,7 +565,7 @@ function SidebarUpdateControl() {
       control = (
         <SidebarMenuItem
           data-sidebar-update=""
-          className="@container/sidebar-update ms-auto flex min-w-8 flex-1"
+          className="@container/sidebar-update ms-auto flex min-w-8 flex-1 [[data-sidebar-usage-rings]+&]:ms-0"
         >
           <SidebarUpdateCapsule
             run={run}
@@ -645,7 +648,7 @@ function SidebarUpdateControl() {
       control = (
         <SidebarMenuItem
           data-sidebar-update=""
-          className="ms-auto shrink-0 [[data-sidebar-update]+&]:ms-0"
+          className="ms-auto shrink-0 [[data-sidebar-update]+&]:ms-0 [[data-sidebar-usage-rings]+&]:ms-0"
         >
           <Popover
             handle={releaseNotesPopoverHandle}

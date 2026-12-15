@@ -361,10 +361,10 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             label={gt`Wrapped 2026`}
             onClick={handleWrappedClick}
           />
-          <SidebarUsageRings summaries={usage.summaries} now={usage.now} />
         </>
       )}
       <SidebarThreadUndoNotice />
+      {isOnUtilityPage ? null : <SidebarUsageRings summaries={usage.summaries} now={usage.now} />}
       <SidebarHostPressureWarning />
       <SidebarUpdatePill />
     </SidebarMenu>
