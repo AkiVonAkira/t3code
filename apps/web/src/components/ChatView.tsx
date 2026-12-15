@@ -244,6 +244,7 @@ import {
   useThreadHandoffBannerItem,
 } from "./chat/ThreadHandoffBanner";
 import { BranchToolbar, type BranchToolbarHandle } from "./BranchToolbar";
+import { finalStepFor, latestTurnTotals, useTokenStats } from "./chat/tokenStats";
 import { ComposerContextPermissions } from "./ComposerContextPermissions";
 import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
 import { isEditableFocused } from "../lib/editableFocus";
@@ -1285,6 +1286,18 @@ export default function ChatView(props: ChatViewProps) {
   })();
   const activeThreadRef = useActiveThreadRef(activeThread);
   const activeThreadKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
+  const tokenStats = useTokenStats(
+    activeThreadLiveTokenUsage,
+    activeThreadKey,
+    finalStepFor(
+      activeProviderThread?.driver,
+      serverProjection?.providerTurns.find(
+        (turn) => turn.tokenUsage === activeThreadLiveTokenUsage,
+      ),
+      serverVisibleTurnItems ?? [],
+    ),
+    latestTurnTotals(serverProjection?.providerTurns ?? [], activeProviderThread?.id),
+  );
   const activeEnvironmentServerBrowser = useEnvironmentSupportsServerBrowser(
     activeThreadRef?.environmentId ?? null,
   );
@@ -4716,6 +4729,7 @@ export default function ChatView(props: ChatViewProps) {
                     providers: providerStatuses,
                     sources: serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES,
                     contextWindow: activeContextWindow,
+                    tokenStats,
                   }}
                   taskList={detailsTaskList}
                 />
