@@ -388,7 +388,8 @@ export interface LimitAccount {
 }
 
 type HttpQuotaAccountSnapshot = NonNullable<UsageLimitSourceSnapshot["quotaAccounts"]>[number];
-type LimitPresentation = LimitPresentations extends ReadonlyMap<EnvironmentId, infer P> ? P : never;
+export type LimitPresentation =
+  LimitPresentations extends ReadonlyMap<EnvironmentId, infer P> ? P : never;
 
 /** The driver of the enabled instance an HTTP quota account names on its environment, if any. */
 function boundQuotaDriver(
@@ -400,6 +401,21 @@ function boundQuotaDriver(
     (candidate) => candidate.enabled && candidate.instanceId === account.providerInstanceId,
   );
   return provider?.driver ?? null;
+}
+
+/** Whether an HTTP quota source on the environment reports limits for the instance. */
+export function hasBoundQuotaAccounts(
+  presentation: LimitPresentation,
+  instanceId: ProviderInstanceId,
+): boolean {
+  return (presentation.serverConfig?.usageLimitSources ?? []).some(
+    (source) =>
+      source.kind === "http" &&
+      !source.error &&
+      (source.quotaAccounts ?? []).some(
+        (account) => account.providerInstanceId === instanceId && account.windows.length > 0,
+      ),
+  );
 }
 
 // HTTP windows carry no duration. A label or id such as "5h", "7d" or "weekly" names it, which
