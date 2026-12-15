@@ -3018,3 +3018,21 @@ code {
 .messages-timeline-scroll:focus-visible {
   outline: none;
 }
+
+/* Screenshot selection marks a bubble with a ring inside its own edge: the chat lane clips
+   anything past its width, and an inside ring leaves a theme's border and glass untouched. */
+[data-screenshot-mark="bubble"] [data-user-message-bubble] {
+  outline: 1.5px solid transparent;
+  outline-offset: -4px;
+  transition: outline-color 120ms ease-out;
+}
+[data-screenshot-mark="bubble"]:hover [data-user-message-bubble] {
+  outline-color: color-mix(in srgb, var(--primary) 45%, transparent);
+}
+[data-screenshot-mark="bubble"][data-screenshot-selected="true"] [data-user-message-bubble] {
+  outline-color: var(--primary);
+}
+[data-screenshot-mark="bubble"]:focus-visible [data-user-message-bubble] {
+  outline-color: var(--ring);
+  outline-width: 2px;
+}
