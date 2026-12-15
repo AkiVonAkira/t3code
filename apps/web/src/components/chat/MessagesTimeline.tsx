@@ -90,6 +90,13 @@ import {
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { Skeleton } from "../ui/skeleton";
 import { ExpandedImagePreview } from "./ExpandedImagePreview";
+// [t3code-bubble-screenshot:start]
+import {
+  ScreenshotSelectableRow,
+  ThreadScreenshotExportLayer,
+  useScreenshotTimelineSelection,
+} from "./ThreadScreenshotExport";
+// [t3code-bubble-screenshot:end]
 import {
   CHAT_TIMELINE_ANCHOR_OFFSET,
   readTimelinePosition,
@@ -794,6 +801,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
     revealedMessageId,
   });
   const rows = useStableRows(rawRows, listIdentityKey);
+  // [t3code-bubble-screenshot:start]
+  const screenshotSelection = useScreenshotTimelineSelection(routeThreadKey, rows);
+  // [t3code-bubble-screenshot:end]
   // A long turn can page its user message out; that thread opens at the end like any other.
   const anchorLastUserMessage =
     openAtLastUserMessage &&
@@ -1394,6 +1404,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
     (restoringThreadPosition && opensAwayFromEnd) ||
     anchoredEndSpace ||
     !liveFollowEnabled ||
+    // [t3code-bubble-screenshot:start]
+    screenshotSelection.active ||
+    // [t3code-bubble-screenshot:end]
     fullscreenAppRowId !== null
       ? false
       : isWorking &&
@@ -1547,6 +1560,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onWorktreeSetupWorkLocally: onWorktreeSetupWorkLocally ?? null,
     onOpenWorktreeSetupTerminal: onOpenWorktreeSetupTerminal ?? null,
     workGroupViewState,
+    // [t3code-bubble-screenshot:start]
+    ...screenshotSelection.rowContext,
+    // [t3code-bubble-screenshot:end]
   };
   const compactionAwaitingRow =
     isCompacting &&
@@ -1839,6 +1855,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
     sharedState,
     gapRowsKey,
     gapLoading: gapSeamsByRow.size > 0 && historyLoading,
+    // [t3code-bubble-screenshot:start]
+    screenshotSelectionKey: screenshotSelection.extraDataKey,
+    // [t3code-bubble-screenshot:end]
   };
   const timelineListFooter = (
     <TimelineListFooter
@@ -1991,6 +2010,22 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 }}
               />
             ) : null}
+            {/* [t3code-bubble-screenshot:start] */}
+            {screenshotSelection.active ? (
+              <ThreadScreenshotExportLayer
+                routeThreadKey={routeThreadKey}
+                rows={rows}
+                selectableRowIds={screenshotSelection.selectableRowIds}
+                environmentId={activeThreadEnvironmentId}
+                threadRef={citationThreadRef}
+                markdownCwd={markdownCwd}
+                resolvedTheme={resolvedTheme}
+                timestampFormat={timestampFormat}
+                skills={skills}
+                bottomInset={contentInsetEndAdjustment}
+              />
+            ) : null}
+            {/* [t3code-bubble-screenshot:end] */}
           </TooltipScrollDismissArea>
         </TimelineRowActivityCtx>
       </MarkdownFindContext>
@@ -2195,47 +2230,55 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       }
       data-message-role={row.kind === "message" ? row.message.role : undefined}
     >
-      {isWorkLogRow ? (
-        <WorkLogBlock
-          continues={row.continuesWorkLog}
-          layout={
-            isExpandedToolGroup
-              ? "group-content"
-              : isExpandedToolGroupHeader
-                ? "group-header"
-                : "standalone"
-          }
-        >
-          {row.kind === "work" ? (
-            <WorkGroupSection
-              anchorKey={row.id}
-              groupedEntries={row.groupedEntries}
-              isExpandedToolGroup={row.isExpandedToolGroup}
-              displayLabel={row.displayLabel}
-            />
-          ) : null}
-          {row.kind === "work-live" ? <LiveWorkEntryTimelineRow row={row} /> : null}
-          {row.kind === "work-toggle" ? <WorkGroupToggleTimelineRow row={row} /> : null}
-          {row.kind === "thinking" ? <ThinkingTimelineRow row={row} /> : null}
-        </WorkLogBlock>
-      ) : null}
-      {row.kind === "turn-fold" ? <TurnFoldTimelineRow key={row.id} row={row} /> : null}
-      {row.kind === "attempt-fold" ? <AttemptFoldTimelineRow row={row} /> : null}
-      {row.kind === "context-compaction" ? <ContextCompactionTimelineRow row={row} /> : null}
-      {row.kind === "message" && row.message.role === "user" ? <UserMessageRow row={row} /> : null}
-      {row.kind === "message" && row.message.role === "assistant" ? (
-        <AssistantTimelineRow row={row} />
-      ) : null}
-      {row.kind === "assistant-meta" ? <AssistantMetaTimelineRow row={row} /> : null}
-      {row.kind === "proposed-plan" ? <ProposedPlanTimelineRow row={row} /> : null}
-      {row.kind === "html-render" ? <HtmlRenderTimelineRow row={row} /> : null}
-      {row.kind === "sent-message" ? <SentMessageTimelineRow row={row} /> : null}
-      {row.kind === "home-widget" ? <HomeWidgetTimelineRow /> : null}
-      {row.kind === "viewed-images" ? <ViewedImagesTimelineRow row={row} /> : null}
-      {row.kind === "mcp-app" ? <McpAppTimelineRow row={row} /> : null}
-      {row.kind === "working" ? <WorkingTimelineRow row={row} /> : null}
-      {row.kind === "worktree-setup" ? <WorktreeSetupTimelineRow row={row} /> : null}
-      {row.kind === "event" ? <V2EventTimelineRow row={row} /> : null}
+      {/* [t3code-bubble-screenshot:start] */}
+      <ScreenshotSelectableRow row={row}>
+        {/* [t3code-bubble-screenshot:end] */}
+        {isWorkLogRow ? (
+          <WorkLogBlock
+            continues={row.continuesWorkLog}
+            layout={
+              isExpandedToolGroup
+                ? "group-content"
+                : isExpandedToolGroupHeader
+                  ? "group-header"
+                  : "standalone"
+            }
+          >
+            {row.kind === "work" ? (
+              <WorkGroupSection
+                anchorKey={row.id}
+                groupedEntries={row.groupedEntries}
+                isExpandedToolGroup={row.isExpandedToolGroup}
+                displayLabel={row.displayLabel}
+              />
+            ) : null}
+            {row.kind === "work-live" ? <LiveWorkEntryTimelineRow row={row} /> : null}
+            {row.kind === "work-toggle" ? <WorkGroupToggleTimelineRow row={row} /> : null}
+            {row.kind === "thinking" ? <ThinkingTimelineRow row={row} /> : null}
+          </WorkLogBlock>
+        ) : null}
+        {row.kind === "turn-fold" ? <TurnFoldTimelineRow key={row.id} row={row} /> : null}
+        {row.kind === "attempt-fold" ? <AttemptFoldTimelineRow row={row} /> : null}
+        {row.kind === "context-compaction" ? <ContextCompactionTimelineRow row={row} /> : null}
+        {row.kind === "message" && row.message.role === "user" ? (
+          <UserMessageRow row={row} />
+        ) : null}
+        {row.kind === "message" && row.message.role === "assistant" ? (
+          <AssistantTimelineRow row={row} />
+        ) : null}
+        {row.kind === "assistant-meta" ? <AssistantMetaTimelineRow row={row} /> : null}
+        {row.kind === "proposed-plan" ? <ProposedPlanTimelineRow row={row} /> : null}
+        {row.kind === "html-render" ? <HtmlRenderTimelineRow row={row} /> : null}
+        {row.kind === "sent-message" ? <SentMessageTimelineRow row={row} /> : null}
+        {row.kind === "home-widget" ? <HomeWidgetTimelineRow /> : null}
+        {row.kind === "viewed-images" ? <ViewedImagesTimelineRow row={row} /> : null}
+        {row.kind === "mcp-app" ? <McpAppTimelineRow row={row} /> : null}
+        {row.kind === "working" ? <WorkingTimelineRow row={row} /> : null}
+        {row.kind === "worktree-setup" ? <WorktreeSetupTimelineRow row={row} /> : null}
+        {row.kind === "event" ? <V2EventTimelineRow row={row} /> : null}
+        {/* [t3code-bubble-screenshot:start] */}
+      </ScreenshotSelectableRow>
+      {/* [t3code-bubble-screenshot:end] */}
     </div>
   );
 });

@@ -289,6 +289,12 @@ import { ProjectFilePicker } from "./files/ProjectFilePicker";
 import { openLinkPullRequestDialog } from "./pullRequest/LinkPullRequestDialog";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
+// [t3code-bubble-screenshot:start]
+import {
+  buildScreenshotExportCommandItem,
+  useScreenshotExportLocale,
+} from "./chat/ThreadScreenshotExport";
+// [t3code-bubble-screenshot:end]
 import { openUseInAnotherApp } from "./mcp/useInAnotherAppDialogStore";
 import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
 import { primaryServerKeybindingsAtom } from "../state/server";
@@ -486,6 +492,9 @@ function OpenCommandPaletteDialog(props: {
 }) {
   const gt = useGT();
   const messages = useMessages();
+  // [t3code-bubble-screenshot:start]
+  const screenshotExportLocale = useScreenshotExportLocale();
+  // [t3code-bubble-screenshot:end]
   const router = useRouter();
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
@@ -1868,6 +1877,17 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  // [t3code-bubble-screenshot:start]
+  if (activeThread !== null) {
+    actionItems.push(
+      buildScreenshotExportCommandItem({
+        threadRef: scopeThreadRef(activeThread.environmentId, activeThread.id),
+        locale: screenshotExportLocale,
+        iconClassName: ITEM_ICON_CLASS,
+      }),
+    );
+  }
+  // [t3code-bubble-screenshot:end]
   if (activeThread !== null && canShareActiveThreadWithGuest) {
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
     actionItems.push({
