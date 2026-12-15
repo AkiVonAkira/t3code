@@ -13,12 +13,24 @@ import {
   CopyIcon,
   DownloadIcon,
   EyeIcon,
+  ListChecksIcon,
   LoaderCircleIcon,
   XIcon,
 } from "lucide-react";
-import { use, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import {
+  use,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { useProjects, useQuietThreadShell } from "~/state/entities";
 import type { ThemeAppearance } from "~/themePalette";
@@ -143,22 +155,161 @@ export function ScreenshotSelectableRow({
           ctx.onToggleScreenshotRow?.(row.id, event.shiftKey);
         }
       }}
-      // Selection draws over the row and never resizes or moves it; the lane clips anything
-      // outside its width, so the affordance stays inside the row.
+      // Marks never resize or move the row. A bubble (user message or steer chip) gets a ring
+      // inside its own edge, since the lane clips anything past its width; other rows get a tint
+      // and a bar that stay inside the lane.
+      data-screenshot-mark={isBubbleRow(row) ? "bubble" : "block"}
       className="group/select-row relative cursor-pointer outline-none"
     >
       <div className="pointer-events-none select-none">{children}</div>
-      <span
-        aria-hidden="true"
-        className={cn(
-          "pointer-events-none absolute inset-x-0 -inset-y-1 rounded-xl transition-colors group-focus-visible/select-row:ring-2 group-focus-visible/select-row:ring-ring group-focus-visible/select-row:ring-inset",
-          selected
-            ? "bg-primary/10 ring-1 ring-primary/35 ring-inset"
-            : "group-hover/select-row:bg-muted/40",
-        )}
-      />
+      {isBubbleRow(row) ? null : (
+        <span
+          aria-hidden="true"
+          className={cn(
+            "pointer-events-none absolute inset-0 rounded-md transition-colors group-focus-visible/select-row:ring-2 group-focus-visible/select-row:ring-ring group-focus-visible/select-row:ring-inset",
+            selected ? "bg-primary/[0.07]" : "group-hover/select-row:bg-muted/30",
+          )}
+        >
+          {selected ? (
+            <span className="absolute inset-y-1 left-0 w-0.5 rounded-full bg-primary" />
+          ) : null}
+        </span>
+      )}
     </div>
   );
+}
+
+function isBubbleRow(row: TimelineRow): boolean {
+  return row.kind === "sent-message" || (row.kind === "message" && row.message.role === "user");
+}
+
+function SelectionBarAction({
+  compact,
+  label,
+  icon,
+  children,
+  ...props
+}: Omit<ComponentProps<typeof Button>, "size"> & {
+  readonly compact: boolean;
+  readonly label: string;
+  readonly icon: ReactNode;
+}) {
+  if (!compact) {
+    return (
+      <Button type="button" size="xs" {...props}>
+        {icon}
+        {children ?? label}
+      </Button>
+    );
+  }
+  return (
+    <SharedTooltipTrigger render={<span className="flex" />} label={label}>
+      <Button type="button" size="icon-xs" aria-label={label} {...props}>
+        {icon}
+      </Button>
+    </SharedTooltipTrigger>
+  );
+}
+
+const SELECTION_BAR_GAP = 12;
+
+/** Right edge of the text and icons inside `root`; flex boxes stretch past what they show. */
+function inkRight(root: Element): number | null {
+  let right: number | null = null;
+  const range = root.ownerDocument.createRange();
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!node.textContent?.trim()) continue;
+    range.selectNodeContents(node);
+    const rect = range.getBoundingClientRect();
+    if (rect.width > 0) right = Math.max(right ?? rect.right, rect.right);
+  }
+  for (const icon of root.querySelectorAll("svg")) {
+    const rect = icon.getBoundingClientRect();
+    if (rect.width > 0) right = Math.max(right ?? rect.right, rect.right);
+  }
+  return right;
+}
+
+interface SelectionBarSlot {
+  readonly header: HTMLElement;
+  readonly left: number;
+  readonly compact: boolean;
+  readonly placed: boolean;
+}
+
+/**
+ * Places the selection bar in the chat header, centered on the message column and clear of the
+ * breadcrumb and panel toggles. It drops its labels when the full bar, centered, would overlap either.
+ */
+function useSelectionBarSlot() {
+  const laneRef = useRef<HTMLSpanElement>(null);
+  const barRef = useRef<HTMLDivElement | null>(null);
+  const placeRef = useRef<(() => void) | null>(null);
+  const stopBarRef = useRef<(() => void) | null>(null);
+  const fullWidthRef = useRef(0);
+  const [slot, setSlot] = useState<SelectionBarSlot | null>(null);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the header, breadcrumb, toggles and message column, which live outside this layer
+  useLayoutEffect(() => {
+    const lane = laneRef.current;
+    const header = lane
+      ?.closest("[data-chat-column]")
+      ?.querySelector<HTMLElement>("[data-chat-header]");
+    if (!lane || !header) return;
+    const breadcrumb = header.querySelector("[data-chat-header-content]");
+    const place = () => {
+      const headerRect = header.getBoundingClientRect();
+      const laneRect = lane.getBoundingClientRect();
+      let minLeft = SELECTION_BAR_GAP;
+      const crumbRight = breadcrumb ? inkRight(breadcrumb) : null;
+      if (crumbRight !== null) {
+        minLeft = Math.max(minLeft, crumbRight - headerRect.left + SELECTION_BAR_GAP);
+      }
+      let maxRight = headerRect.width - SELECTION_BAR_GAP;
+      const toggles = header.ownerDocument.querySelector("[data-panel-layout-controls]");
+      const togglesRect = toggles?.getBoundingClientRect();
+      if (
+        togglesRect &&
+        togglesRect.top < headerRect.bottom &&
+        togglesRect.bottom > headerRect.top
+      ) {
+        maxRight = Math.min(maxRight, togglesRect.left - headerRect.left - SELECTION_BAR_GAP);
+      }
+      const bar = barRef.current;
+      const barCompact = bar?.dataset.compact === "true";
+      if (bar && !barCompact) fullWidthRef.current = bar.offsetWidth;
+
+      const center = laneRect.left - headerRect.left + laneRect.width / 2;
+      const fullWidth = fullWidthRef.current;
+      const compact = center - fullWidth / 2 < minLeft || center + fullWidth / 2 > maxRight;
+      const width = bar && barCompact === compact ? bar.offsetWidth : 0;
+      const left = Math.round(Math.max(minLeft, Math.min(center - width / 2, maxRight - width)));
+      const placed = width > 0;
+      setSlot((previous) =>
+        previous?.header === header &&
+        previous.left === left &&
+        previous.compact === compact &&
+        previous.placed === placed
+          ? previous
+          : { header, left, compact, placed },
+      );
+    };
+    placeRef.current = place;
+    const stop = observeResize(breadcrumb ? [header, lane, breadcrumb] : [header, lane], place);
+    place();
+    return () => {
+      stop();
+      placeRef.current = null;
+    };
+  }, []);
+
+  const setBar = (node: HTMLDivElement | null) => {
+    barRef.current = node;
+    stopBarRef.current?.();
+    stopBarRef.current = node && placeRef.current ? observeResize(node, placeRef.current) : null;
+  };
+  return { laneRef, setBar, slot };
 }
 
 export function buildScreenshotExportCommandItem(input: {
@@ -289,6 +440,7 @@ export function ThreadScreenshotExportLayer({
   const [exportedAt, setExportedAt] = useState(() => new Date());
 
   const resolvedExportTheme = resolveScreenshotTheme(options.themeMode, currentAppearance);
+  const barSlot = useSelectionBarSlot();
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Escape key exits bubble selection mode while preview dialog is closed
   useEffect(() => {
@@ -384,111 +536,108 @@ export function ThreadScreenshotExportLayer({
 
   return (
     <>
-      {/* Fades the line under the floating bar; an overlay, so the timeline does not move. */}
-      <div
+      {/* A zero-height copy of the banner lane, so the header bar can center on the message column. */}
+      <span
+        ref={barSlot.laneRef}
         aria-hidden
-        data-testid="screenshot-selection-bar-backdrop"
-        className="pointer-events-none absolute inset-x-0 top-0 z-30 h-18 bg-linear-to-b from-background via-background/75 to-transparent"
+        className="chat-banner-lane pointer-events-none absolute top-0 h-0"
       />
-      <div
-        data-testid="screenshot-selection-bar"
-        // chat-banner-lane insets match the message column's, so the bar centers on it.
-        className="chat-banner-lane pointer-events-none absolute top-2 z-30 flex justify-center px-3"
-      >
-        <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-1.5 rounded-2xl border border-border bg-popover/95 px-3 py-2 text-popover-foreground shadow-lg backdrop-blur-md">
-          <div className="flex items-center gap-2 pr-1 text-xs">
-            <span className="inline-flex size-5 items-center justify-center rounded-full bg-primary/15 text-primary">
-              <CameraIcon aria-hidden className="size-3" />
-            </span>
-            {selectedCount > 0 ? (
-              <span className="font-medium text-foreground tabular-nums">
-                {copy.formatSelectedCount(selectedCount, totalSelectableCount)}
-              </span>
-            ) : (
-              <span className="text-muted-foreground">
-                {copy.emptyPrompt} · {copy.shiftGuide}
-              </span>
-            )}
-          </div>
-
-          <div className="h-4 w-px bg-border/70" aria-hidden />
-
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost"
-            disabled={totalSelectableCount === 0}
-            onClick={() =>
-              allSelected ? clearScreenshotSelection() : selectAllScreenshotRows(selectableRowIds)
-            }
-          >
-            {allSelected ? copy.clearSelection : copy.selectAll}
-          </Button>
-          {selectedCount > 0 && !allSelected ? (
-            <Button
-              type="button"
-              size="xs"
-              variant="ghost-muted"
-              onClick={clearScreenshotSelection}
+      {barSlot.slot
+        ? createPortal(
+            <div
+              ref={barSlot.setBar}
+              data-testid="screenshot-selection-bar"
+              data-compact={barSlot.slot.compact ? "true" : "false"}
+              style={{ left: barSlot.slot.left }}
+              className={cn(
+                "absolute top-1/2 z-10 flex -translate-y-1/2 items-center gap-1 whitespace-nowrap text-xs [-webkit-app-region:no-drag]",
+                !barSlot.slot.placed && "invisible",
+              )}
             >
-              {copy.clearSelection}
-            </Button>
-          ) : null}
-
-          <div className="h-4 w-px bg-border/70" aria-hidden />
-
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            disabled={selectedCount === 0 || busyAction !== null}
-            onClick={() => {
-              setExportedAt(new Date());
-              setScreenshotPreviewOpen(true);
-            }}
-          >
-            <EyeIcon aria-hidden className="size-3.5" />
-            {copy.openPreview}
-          </Button>
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            disabled={selectedCount === 0 || busyAction !== null}
-            onClick={() => triggerInstantExport("copy")}
-          >
-            {busyAction === "copy" ? (
-              <LoaderCircleIcon aria-hidden className="size-3.5 animate-spin" />
-            ) : (
-              <CopyIcon aria-hidden className="size-3.5" />
-            )}
-            {busyAction === "copy" ? copy.exporting : copy.copyPng}
-          </Button>
-          <Button
-            type="button"
-            size="xs"
-            variant="default"
-            disabled={selectedCount === 0 || busyAction !== null}
-            onClick={() => triggerInstantExport("download")}
-          >
-            {busyAction === "download" ? (
-              <LoaderCircleIcon aria-hidden className="size-3.5 animate-spin" />
-            ) : (
-              <DownloadIcon aria-hidden className="size-3.5" />
-            )}
-            {busyAction === "download" ? copy.exporting : copy.savePng}
-          </Button>
-          <Button
-            type="button"
-            size="icon-xs"
-            variant="ghost-muted"
-            aria-label={copy.close}
-            onClick={closeScreenshotExport}
-          >
-            <XIcon aria-hidden className="size-3.5" />
-          </Button>
-        </div>
-      </div>
+              <span className="flex items-center gap-1.5 pr-1">
+                <CameraIcon aria-hidden className="size-3.5 text-primary" />
+                {selectedCount > 0 ? (
+                  <span className="font-medium text-foreground tabular-nums">
+                    {barSlot.slot.compact
+                      ? `${selectedCount}/${totalSelectableCount}`
+                      : copy.formatSelectedCount(selectedCount, totalSelectableCount)}
+                  </span>
+                ) : (
+                  <span className="text-muted-foreground">
+                    {barSlot.slot.compact
+                      ? copy.emptyPrompt
+                      : `${copy.emptyPrompt} · ${copy.shiftGuide}`}
+                  </span>
+                )}
+              </span>
+              <div className="h-4 w-px bg-border/70" aria-hidden />
+              <SelectionBarAction
+                compact={barSlot.slot.compact}
+                variant="ghost"
+                label={allSelected ? copy.clearSelection : copy.selectAll}
+                icon={<ListChecksIcon aria-hidden className="size-3.5" />}
+                disabled={totalSelectableCount === 0}
+                onClick={() =>
+                  allSelected
+                    ? clearScreenshotSelection()
+                    : selectAllScreenshotRows(selectableRowIds)
+                }
+              />
+              <div className="h-4 w-px bg-border/70" aria-hidden />
+              <SelectionBarAction
+                compact={barSlot.slot.compact}
+                variant="ghost"
+                label={copy.openPreview}
+                icon={<EyeIcon aria-hidden className="size-3.5" />}
+                disabled={selectedCount === 0 || busyAction !== null}
+                onClick={() => {
+                  setExportedAt(new Date());
+                  setScreenshotPreviewOpen(true);
+                }}
+              />
+              <SelectionBarAction
+                compact={barSlot.slot.compact}
+                variant="ghost"
+                label={busyAction === "copy" ? copy.exporting : copy.copyPng}
+                icon={
+                  busyAction === "copy" ? (
+                    <LoaderCircleIcon aria-hidden className="size-3.5 animate-spin" />
+                  ) : (
+                    <CopyIcon aria-hidden className="size-3.5" />
+                  )
+                }
+                disabled={selectedCount === 0 || busyAction !== null}
+                onClick={() => triggerInstantExport("copy")}
+              />
+              <SelectionBarAction
+                compact={barSlot.slot.compact}
+                variant="default"
+                label={busyAction === "download" ? copy.exporting : copy.savePng}
+                icon={
+                  busyAction === "download" ? (
+                    <LoaderCircleIcon aria-hidden className="size-3.5 animate-spin" />
+                  ) : (
+                    <DownloadIcon aria-hidden className="size-3.5" />
+                  )
+                }
+                disabled={selectedCount === 0 || busyAction !== null}
+                onClick={() => triggerInstantExport("download")}
+              />
+              <SharedTooltipTrigger render={<span className="flex" />} label={copy.close}>
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  aria-label={copy.close}
+                  onClick={closeScreenshotExport}
+                >
+                  <XIcon aria-hidden className="size-3.5" />
+                </Button>
+              </SharedTooltipTrigger>
+            </div>,
+            barSlot.slot.header,
+          )
+        : null}
 
       {pendingOffscreenAction !== null && !previewOpen && selectedRows.length > 0 ? (
         <div
