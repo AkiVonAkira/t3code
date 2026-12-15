@@ -139,30 +139,25 @@ function Picker(props: { catalog?: ReadonlyArray<ServerProviderModel> }) {
   );
 }
 
-it("puts an agent's reasoning on the slider and its other options in the footer", async () => {
+it("puts an agent's reasoning on segmented levels and its other options in the footer", async () => {
   await using screen = await render(<Picker />, { router: false }); // no routes involved
   const status = screen.getByRole("status");
   expect(status.element().querySelector("[data-composer-effort-glyph]")).not.toBeNull();
   await expect.element(status).toHaveTextContent("");
 
-  const slider = screen.getByRole("slider", { name: "Thinking" });
-  await expect.element(slider).toHaveAttribute("aria-valuetext", "Medium");
-  const knob = slider.element().parentElement!;
-  const knobBox = knob.getBoundingClientRect();
-  const trackBox = knob.parentElement!.parentElement!.getBoundingClientRect();
-  expect(knobBox.top + knobBox.height / 2).toBeCloseTo(trackBox.top + trackBox.height / 2, 0);
+  const levels = screen.getByRole("radiogroup", { name: "Thinking" });
+  const level = (name: string) => levels.getByRole("radio", { name });
+  await expect.element(level("Medium")).toHaveAttribute("aria-checked", "true");
   await userEvent.tab();
-  await expect.element(slider).toHaveFocus();
+  await expect.element(level("Medium")).toHaveFocus();
   await userEvent.keyboard("{ArrowRight}");
-  await expect.element(slider).toHaveAttribute("aria-valuetext", "High");
+  await expect.element(level("High")).toHaveAttribute("aria-checked", "true");
+  await expect.element(level("High")).toHaveFocus();
   await userEvent.keyboard("{ArrowRight}");
-  await expect.element(slider).toHaveAttribute("aria-valuetext", "High");
-  await userEvent.keyboard("{Home}");
-  await expect.element(slider).toHaveAttribute("aria-valuetext", "Low");
-  await userEvent.keyboard("{End}");
-  await expect.element(slider).toHaveAttribute("aria-valuetext", "High");
-  await userEvent.click(screen.getByRole("button", { name: "Low" }));
-  await expect.element(slider).toHaveAttribute("aria-valuetext", "Low");
+  await expect.element(level("High")).toHaveAttribute("aria-checked", "true");
+  await userEvent.click(level("Low"));
+  await expect.element(level("Low")).toHaveAttribute("aria-checked", "true");
+  await expect.element(level("High")).toHaveAttribute("aria-checked", "false");
 
   const fast = screen.getByRole("button", { name: "Fast" });
   await expect.element(fast).toHaveAttribute("aria-pressed", "false");
@@ -183,7 +178,7 @@ it("puts an agent's reasoning on the slider and its other options in the footer"
 
 it("shows tiers and programs a provider configured as its default", async () => {
   await using screen = await render(<Picker catalog={codexModels} />, { router: false }); // no routes involved
-  await expect.element(screen.getByRole("slider")).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("radiogroup")).not.toBeInTheDocument();
 
   const fast = screen.getByRole("button", { name: "Fast" });
   await expect.element(fast).toHaveAttribute("aria-pressed", "true");
