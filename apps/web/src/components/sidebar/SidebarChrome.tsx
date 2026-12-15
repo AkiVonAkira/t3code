@@ -47,6 +47,7 @@ import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { IssueGlyph } from "../issue/issuePresentation";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
+import { SidebarUsageRings, useSidebarUsage } from "./SidebarUsageRings";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
@@ -256,6 +257,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
   const [hiddenEntries] = useHiddenNavigationEntries();
+  const usage = useSidebarUsage();
   const closeMobileSidebar = () => {
     if (isMobile) {
       setOpenMobile(false);
@@ -337,7 +339,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handleIssuesClick}
             />
           ) : null}
-          {!hiddenEntries.includes("usage") ? (
+          {usage.summaries.length === 0 && !hiddenEntries.includes("usage") ? (
             <SidebarUtilityItem
               icon={<ChartNoAxesColumnIcon />}
               label={gt`Usage`}
@@ -359,6 +361,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             label={gt`Wrapped 2026`}
             onClick={handleWrappedClick}
           />
+          <SidebarUsageRings summaries={usage.summaries} now={usage.now} />
         </>
       )}
       <SidebarThreadUndoNotice />
