@@ -13386,5 +13386,6 @@
   "7c25781fb54f6d63": [["count", "plural", { "=1": "Quitado,", "other": ["Quitados ", ["count"], ","] }]],
   "40bd74cc95beb06e": "No se pudo quitar el hilo del capitán",
   "5aabe752b834d77e": "No se pudo mover el hilo al capitán",
-  "3f92c1e624370776": "Cyber"
+  "3f92c1e624370776": "Cyber",
+  "7f1840dd70f0f02b": ["Reordenar ", ["model"]]
 }

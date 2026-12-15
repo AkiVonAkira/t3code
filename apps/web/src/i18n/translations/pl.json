@@ -14264,5 +14264,6 @@
   "7c25781fb54f6d63": [["count", "plural", { "=1": "Zabrane,", "few": ["Zabrane ", ["count"], ","], "many": ["Zabrane ", ["count"], ","], "other": ["Zabrane ", ["count"], ","] }]],
   "40bd74cc95beb06e": "Nie udało się zabrać wątku kapitanowi",
   "5aabe752b834d77e": "Nie udało się przekazać wątku kapitanowi",
-  "3f92c1e624370776": "Cyber"
+  "3f92c1e624370776": "Cyber",
+  "7f1840dd70f0f02b": ["Zmień kolejność: ", ["model"]]
 }
