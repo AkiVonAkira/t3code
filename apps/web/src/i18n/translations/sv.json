@@ -4312,10 +4312,7 @@
   "32cf7644d9c2ba41": "Standard",
   "ec8f64656b3d83a8": "På",
   "5247616dc4bf5c38": "Av",
-  "d8f19562174b57a4": "Alternativ",
-  "3fbd7249c987df12": "Ansträngning",
   "0ed645b93e33d0b7": "Snabb",
-  "12cf096dc7f93d43": "Standard",
   "1ed68d1bf9db2d7a": "Inga ansträngningsnivåer",
   "c4a614427d045f96": "Avbryt",
   "b4707ca271ed6492": "Avböj",
@@ -12881,5 +12878,6 @@
   "bb1270b2126e33f3": ["På ", ["count"], " miljöer"],
   "7411bdeb7cecff5d": ["Logga ut alla andra klienter på ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["Logga ut alla andra klienter på ", ["count"], " miljöer?"],
-  "5effc6199cade99e": ["Länkar från andra datorer slutar fungera: ", ["machines"], "."]
+  "5effc6199cade99e": ["Länkar från andra datorer slutar fungera: ", ["machines"], "."],
+  "3f92c1e624370776": "Cyber"
 }

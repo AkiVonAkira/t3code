@@ -22,9 +22,10 @@ import { resolveComposerTraitsInput } from "./composerProviderState";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import {
-  ComposerEffortColumn,
+  ComposerEffortSection,
   ComposerPickerFooter,
   describeComposerEffort,
+  ModelPickerEffortScope,
 } from "./ComposerModelEffort";
 import type { useComposerProviderModel } from "./useComposerProviderModel";
 import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
@@ -183,7 +184,7 @@ export function ComposerControlsBar(props: {
       ]
     : [];
   // Its own element, so typing (which rebuilds the controls around it) leaves it cached.
-  const composerModelPicker = (
+  const modelPicker = (
     <ComposerModelPicker
       environmentId={environmentId}
       workspaceCwd={props.workspaceCwd}
@@ -223,7 +224,7 @@ export function ComposerControlsBar(props: {
       triggerShortcuts={
         pickerOwnsModeShortcut ? "composer.effort composer.mode" : "composer.effort"
       }
-      effortColumn={<ComposerEffortColumn traits={traitsInput} />}
+      effortSection={<ComposerEffortSection traits={traitsInput} />}
       footer={
         <ComposerPickerFooter
           traits={traitsInput}
@@ -247,6 +248,13 @@ export function ComposerControlsBar(props: {
       onOpenProviderSetup={onOpenProviderSetup}
       {...(onAddProvider ? { onAddProvider } : {})}
     />
+  );
+  const composerModelPicker = traitsInput ? (
+    <ModelPickerEffortScope traits={traitsInput} instanceEntries={providerInstanceEntries}>
+      {modelPicker}
+    </ModelPickerEffortScope>
+  ) : (
+    modelPicker
   );
   return showProviderUnavailable ? (
     <ComposerControl
