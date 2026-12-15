@@ -387,14 +387,46 @@ export interface LimitAccount {
   readonly limits: ServerProviderUsageLimits;
 }
 
+type HttpQuotaAccountSnapshot = NonNullable<UsageLimitSourceSnapshot["quotaAccounts"]>[number];
+type LimitPresentation = LimitPresentations extends ReadonlyMap<EnvironmentId, infer P> ? P : never;
+
+/** The driver of the enabled instance an HTTP quota account names on its environment, if any. */
+function boundQuotaDriver(
+  presentation: LimitPresentation,
+  account: HttpQuotaAccountSnapshot,
+): ServerProvider["driver"] | null {
+  if (!account.providerInstanceId) return null;
+  const provider = presentation.serverConfig?.providers.find(
+    (candidate) => candidate.enabled && candidate.instanceId === account.providerInstanceId,
+  );
+  return provider?.driver ?? null;
+}
+
+// HTTP windows carry no duration. A label or id such as "5h", "7d" or "weekly" names it, which
+// gives the pool its pace marker.
+function quotaWindowMinutes(window: { readonly id: string; readonly label: string }) {
+  const text = `${window.id} ${window.label}`.toLowerCase();
+  const hours = /(?:^|[^\d])(\d+)\s*h\b/.exec(text)?.[1];
+  if (hours) return Number(hours) * 60;
+  const days = /(?:^|[^\d])(\d+)\s*d\b/.exec(text)?.[1];
+  if (days) return Number(days) * 24 * 60;
+  return /\bweekly\b/.test(text) ? 7 * 24 * 60 : undefined;
+}
+
 export function collectHttpQuotaSources(presentations: Parameters<typeof collectLimitAccounts>[0]) {
   const sources = new Map<
     string,
     { source: UsageLimitSourceSnapshot; environmentLabels: Set<string> }
   >();
   for (const [environmentId, presentation] of presentations) {
-    for (const source of presentation.serverConfig?.usageLimitSources ?? []) {
-      if (source.kind !== "http" || !source.quotaAccounts?.length) continue;
+    for (const listed of presentation.serverConfig?.usageLimitSources ?? []) {
+      if (listed.kind !== "http" || !listed.quotaAccounts?.length) continue;
+      // Accounts bound to an instance are rows in that provider's pool instead.
+      const unbound = listed.quotaAccounts.filter(
+        (account) => boundQuotaDriver(presentation, account) === null,
+      );
+      if (unbound.length === 0) continue;
+      const source = { ...listed, quotaAccounts: unbound };
       const key = hubIdentity(environmentId, source);
       const seen = sources.get(key);
       const environmentLabels = seen?.environmentLabels ?? new Set<string>();
@@ -541,6 +573,37 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
               }
             : null,
           limits: account.usageLimits,
+        });
+      }
+      if (source.kind !== "http") continue;
+      for (const account of source.quotaAccounts ?? []) {
+        const driver = boundQuotaDriver(presentation, account);
+        if (!driver || account.windows.length === 0) continue;
+        // A keyless remote source has one identity on every environment, so its readings merge.
+        const key = `${hubIdentity(environmentId, source)}:quota:${account.id}`;
+        const email = account.label.includes("@") ? account.label : undefined;
+        merge(key, {
+          key,
+          driver,
+          displayName: email ? null : account.label,
+          email,
+          plan: undefined,
+          accentColor: undefined,
+          environments: [],
+          sourceLabel,
+          redeem: null,
+          limits: {
+            checkedAt: source.checkedAt,
+            windows: sortUsageWindows(
+              driver,
+              account.windows.map((window) => {
+                const windowDurationMins = quotaWindowMinutes(window);
+                return windowDurationMins === undefined
+                  ? window
+                  : { ...window, windowDurationMins };
+              }),
+            ),
+          },
         });
       }
     }
