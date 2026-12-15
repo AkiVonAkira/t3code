@@ -384,6 +384,12 @@ export function ThreadScreenshotExportLayer({
 
   return (
     <>
+      {/* Fades the line under the floating bar; an overlay, so the timeline does not move. */}
+      <div
+        aria-hidden
+        data-testid="screenshot-selection-bar-backdrop"
+        className="pointer-events-none absolute inset-x-0 top-0 z-30 h-18 bg-linear-to-b from-background via-background/75 to-transparent"
+      />
       <div
         data-testid="screenshot-selection-bar"
         // chat-banner-lane insets match the message column's, so the bar centers on it.
