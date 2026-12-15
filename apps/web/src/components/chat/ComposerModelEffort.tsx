@@ -28,7 +28,7 @@ import {
   SlidersHorizontalIcon,
   WorkflowIcon,
 } from "lucide-react";
-import { type ReactNode, use, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, use, useRef, useState } from "react";
 
 import { useComposerDraftStore } from "~/composerDraftStore";
 import type { MessageResolver } from "~/i18n/messages";
@@ -51,7 +51,6 @@ import { composerFloatingLayerProps, focusPermissionsSlider } from "./composerEv
 import { EffortGlyph, FastBolt, resolveEffortGlyph } from "./EffortGlyph";
 import { ModelPickerEffortContext, type ModelEffortLevels } from "./ModelPickerContent";
 import { DockedPickerContext } from "./ProviderModelPicker";
-import { StepSlider } from "./StepSlider";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import {
   getTraitsSectionVisibility,
@@ -215,26 +214,78 @@ const TONE = {
   cyber: "[--tone:var(--color-emerald-600)] dark:[--tone:var(--color-emerald-400)]",
 } as const;
 
-const HEAT_STOPS: ReadonlyArray<readonly [number, readonly [number, number, number]]> = [
-  [0, [96, 165, 250]],
-  [0.35, [129, 140, 248]],
-  [0.6, [192, 132, 252]],
-  [0.82, [244, 114, 182]],
-  [1, [251, 146, 60]],
-];
-
-function heatColor(progress: number) {
-  const upper = HEAT_STOPS.findIndex(([at]) => at >= progress);
-  const [toAt, to] = HEAT_STOPS[Math.max(upper, 1)]!;
-  const [fromAt, from] = HEAT_STOPS[Math.max(upper, 1) - 1]!;
-  const mix = (progress - fromAt) / (toAt - fromAt);
-  return `rgb(${from.map((channel, index) => Math.round(channel + (to[index]! - channel) * mix)).join(" ")})`;
-}
-
 function NoEffortRow() {
   return (
     <div className="px-0.5 text-muted-foreground text-xs">
       <T>No effort levels</T>
+    </div>
+  );
+}
+
+const EFFORT_SEGMENT =
+  "flex h-6 min-w-0 flex-1 cursor-pointer items-center justify-center rounded-md px-2 text-muted-foreground text-xs outline-none hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 aria-checked:bg-input/72 aria-checked:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset forced-colors:aria-checked:outline-2 forced-colors:aria-checked:outline-solid forced-colors:aria-checked:-outline-offset-2";
+
+/**
+ * Reasoning levels as one segmented row of radios. Themes style it through role="radiogroup" and
+ * each level's data-effort-level, so keep both on these elements.
+ */
+function EffortSegments(props: {
+  label: string;
+  choices: ReadonlyArray<{ id: string; label: string; description?: string | undefined }>;
+  value: string;
+  disabled?: boolean;
+  onChange: (id: string) => void;
+}) {
+  const checkedIndex = props.choices.findIndex((choice) => choice.id === props.value);
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    event.stopPropagation();
+    const step = event.key === "ArrowRight" ? 1 : -1;
+    const index = Math.min(props.choices.length - 1, Math.max(0, checkedIndex + step));
+    const next = props.choices[index];
+    if (!next || index === checkedIndex) return;
+    props.onChange(next.id);
+    event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')[index]?.focus();
+  };
+  return (
+    <div
+      role="radiogroup"
+      aria-label={props.label}
+      className="flex gap-0.5 rounded-lg bg-input/40 p-0.5"
+      onKeyDown={onKeyDown}
+    >
+      {props.choices.map((choice, index) => {
+        const checked = index === checkedIndex;
+        const buttonProps = {
+          type: "button",
+          role: "radio",
+          "aria-checked": checked,
+          "data-effort-level": choice.label,
+          // One tab stop: the checked level, else the first.
+          tabIndex: (checkedIndex < 0 ? index === 0 : checked) ? 0 : -1,
+          disabled: props.disabled,
+          className: EFFORT_SEGMENT,
+          onClick: () => {
+            if (!checked) props.onChange(choice.id);
+          },
+        } as const;
+        const label = <span className="truncate">{choice.label}</span>;
+        return choice.description ? (
+          <SharedTooltipTrigger
+            key={choice.id}
+            render={<button {...buttonProps} />}
+            label={choice.description}
+            className="max-w-56"
+          >
+            {label}
+          </SharedTooltipTrigger>
+        ) : (
+          <button key={choice.id} {...buttonProps}>
+            {label}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -263,14 +314,13 @@ function EffortControl(props: { traits: TraitsSelectionInput }) {
   if (effort.kind === "boolean") {
     const { descriptor } = effort;
     return (
-      <StepSlider
+      <EffortSegments
         label={descriptor.label}
         choices={[
           { id: "off", label: gt({ context: "option state" })`Off` },
           { id: "on", label: gt({ context: "option state" })`On` },
         ]}
         value={descriptor.currentValue === true ? "on" : "off"}
-        toneAt={heatColor}
         onChange={(id) => traits.changeBoolean(descriptor.id, id === "on")}
       />
     );
@@ -294,20 +344,18 @@ function EffortControl(props: { traits: TraitsSelectionInput }) {
           {messages(ULTRATHINK_IN_BODY_NOTE)}
         </div>
       ) : null}
-      <StepSlider
+      <EffortSegments
         label={descriptor.label}
         choices={choices}
         value={value}
-        offScaleLabel={descriptor.options.find((option) => option.id === value)?.label}
         disabled={locked}
-        toneAt={heatColor}
         onChange={(id) => traits.changeSelect(descriptor, id)}
       />
     </>
   );
 }
 
-/** The model picker's effort section: the selected model's reasoning levels on a slider. */
+/** The model picker's effort section: the selected model's reasoning levels as segments. */
 export function ComposerEffortSection(props: { traits: TraitsSelectionInput | null }) {
   const picker = use(DockedPickerContext);
   return (
