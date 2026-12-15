@@ -30,7 +30,7 @@ import {
   type RefObject,
 } from "react";
 import { ChevronRightIcon } from "lucide-react";
-import { ModelListRow } from "./ModelListRow";
+import { ModelListRow, ModelReorderScope } from "./ModelListRow";
 import { ModelPickerSidebar } from "./ModelPickerSidebar";
 import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnapshotRefresh";
 import { getProviderStatusMessage, hasProviderSetup } from "./ProviderStatusBanner";
@@ -63,6 +63,7 @@ import {
 import {
   useEnvironmentModelPreferences,
   useToggleEnvironmentModelFavorite,
+  useUpdateEnvironmentModelPreferences,
 } from "~/hooks/useSettings";
 import { announce } from "~/lib/announce";
 import { cn } from "~/lib/utils";
@@ -411,7 +412,15 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes this picker's mount to global keydown handlers
   useLayoutEffect(() => registerModelPickerContent(view.document), [view]);
   const highlightedModelKeyRef = useRef<string | null>(null);
-  const { favorites } = useEnvironmentModelPreferences(props.environmentId);
+  const { favorites, providerModelPreferences } = useEnvironmentModelPreferences(
+    props.environmentId,
+  );
+  const saveModelPreferences = useUpdateEnvironmentModelPreferences(props.environmentId);
+  // A dragged order shows until the saved preferences it was made from change underneath it.
+  const [pendingOrder, setPendingOrder] = useState<{
+    readonly keys: ReadonlyArray<string>;
+    readonly basis: unknown;
+  } | null>(null);
   const activeEntry = props.instanceEntries.find(
     (entry) => entry.instanceId === props.activeInstanceId,
   );
@@ -726,6 +735,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   const showSidebar = !isSearching && sidebarInstanceEntries.length > 0;
   const instanceOrder = instanceEntries.map((entry) => entry.instanceId);
 
+  const orderBasis = selectedInstanceId === "favorites" ? favorites : providerModelPreferences;
   const filteredModels = (() => {
     let result = flatModels;
 
@@ -756,11 +766,27 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       result = result.filter((m) => m.instanceId === selectedInstanceId);
     }
 
-    return sortProviderModelItems(result, {
+    const sorted = sortProviderModelItems(result, {
       favoriteModelKeys: favoritesSet,
       groupFavorites: selectedInstanceId !== "favorites",
       instanceOrder: selectedInstanceId === "favorites" ? instanceOrder : [],
     });
+    // Favorites keep the order they are saved in, which dragging changes.
+    const savedRank =
+      selectedInstanceId === "favorites"
+        ? new Map(
+            favorites.map((fav, index) => [modelPickerModelKey(fav.provider, fav.model), index]),
+          )
+        : null;
+    const pendingRank =
+      pendingOrder?.basis === orderBasis
+        ? new Map(pendingOrder.keys.map((key, index) => [key, index]))
+        : null;
+    const rank = pendingRank ?? savedRank;
+    if (!rank) return sorted;
+    const rankOf = (model: ModelPickerItem) =>
+      rank.get(modelPickerModelKey(model.instanceId, model.slug)) ?? Number.MAX_SAFE_INTEGER;
+    return sorted.toSorted((a, b) => rankOf(a) - rankOf(b));
   })();
 
   const legacySection = (() => {
@@ -907,6 +933,60 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         (model) => [modelPickerModelKey(model.instanceId, model.slug), model] as const,
       ),
     ))();
+
+  // Favorites and a provider's own list are saved orders; sections and search results are not.
+  // Older models behind "Show more" keep their place below the toggle.
+  const reorderKeys = legacySection
+    ? legacySection.currentModels.map((model) => modelPickerModelKey(model.instanceId, model.slug))
+    : filteredItemKeys;
+  const reorderable =
+    props.environmentId !== null &&
+    props.environmentId !== undefined &&
+    !isSearching &&
+    onToggleModel === undefined &&
+    subProviderSections === null &&
+    reorderKeys.length > 1;
+  const reorderKeySet = new Set(reorderable ? reorderKeys : []);
+  const applyModelOrder = (keys: ReadonlyArray<string>) => {
+    setPendingOrder({ keys, basis: orderBasis });
+    const models = keys.flatMap((key) => {
+      const model = parseModelPickerModelKey(key);
+      return model ? [model] : [];
+    });
+    if (selectedInstanceId === "favorites") {
+      const shown = new Set(keys);
+      void saveModelPreferences({
+        favorites: [
+          ...models.map((model) => ({ provider: model.instanceId, model: model.slug })),
+          ...favorites.filter((fav) => !shown.has(modelPickerModelKey(fav.provider, fav.model))),
+        ],
+      });
+      return;
+    }
+    const slugs = models.map((model) => model.slug);
+    const shownSlugs = new Set(slugs);
+    const savedOrder = providerModelPreferences[selectedInstanceId]?.modelOrder ?? [];
+    void saveModelPreferences({
+      setProviderModelOrder: {
+        provider: selectedInstanceId,
+        modelOrder: [...slugs, ...savedOrder.filter((slug) => !shownSlugs.has(slug))],
+      },
+    });
+  };
+  const moveModelBy = (key: string, step: -1 | 1) => {
+    const from = reorderKeys.indexOf(key);
+    const to = from + step;
+    if (from < 0 || to < 0 || to >= reorderKeys.length) return;
+    const next = [...reorderKeys];
+    next.splice(to, 0, ...next.splice(from, 1));
+    applyModelOrder(next);
+    // The list re-renders the row in its new place; keep the keyboard on its handle.
+    requestAnimationFrame(() =>
+      pickerContentRef.current
+        ?.querySelector<HTMLElement>(`[data-model-reorder-handle="${CSS.escape(key)}"]`)
+        ?.focus({ preventScroll: true }),
+    );
+  };
 
   const modelJumpLabelByKey = modelJumpLabelsByKey(
     modelJumpModelKeys,
@@ -1167,116 +1247,121 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               />
             )}
 
-            <ModelPickerList
-              listRef={modelListRef}
-              itemKeys={filteredItemKeys}
-              extraData={modelListExtraData}
-              renderItem={({ item: modelKey, index }) => {
-                if (legacySection?.key === modelKey) {
-                  return (
-                    <ComboboxItem
-                      hideIndicator
-                      index={index}
-                      value={modelKey}
-                      aria-expanded={legacySection.isExpanded}
-                      className="group w-full cursor-pointer"
-                    >
-                      <span className="text-sm leading-snug text-muted-foreground group-hover:text-foreground group-data-highlighted:text-foreground">
-                        {legacySection.isExpanded
-                          ? gt({ context: "collapses the list of older models" })`Show less`
-                          : gt({ context: "expands the list of older models" })`Show more`}
-                      </span>
-                    </ComboboxItem>
-                  );
-                }
-                const subProviderSection = subProviderSectionByKey.get(modelKey);
-                if (subProviderSection) {
-                  const unavailable = subProviderSection.unavailableReason !== undefined;
-                  return (
-                    <ComboboxItem
-                      hideIndicator
-                      index={index}
-                      value={modelKey}
-                      disabled={unavailable}
-                      aria-expanded={unavailable ? undefined : subProviderSection.isExpanded}
-                      className="group w-full cursor-pointer"
-                    >
-                      <div className="min-w-0 flex-1 text-left">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <div className="min-w-0 truncate text-sm font-normal leading-snug">
-                            {subProviderSection.name}
+            <ModelReorderScope enabled={reorderable} keys={reorderKeys} onReorder={applyModelOrder}>
+              <ModelPickerList
+                listRef={modelListRef}
+                itemKeys={filteredItemKeys}
+                extraData={modelListExtraData}
+                renderItem={({ item: modelKey, index }) => {
+                  if (legacySection?.key === modelKey) {
+                    return (
+                      <ComboboxItem
+                        hideIndicator
+                        index={index}
+                        value={modelKey}
+                        aria-expanded={legacySection.isExpanded}
+                        className="group w-full cursor-pointer"
+                      >
+                        <span className="text-sm leading-snug text-muted-foreground group-hover:text-foreground group-data-highlighted:text-foreground">
+                          {legacySection.isExpanded
+                            ? gt({ context: "collapses the list of older models" })`Show less`
+                            : gt({ context: "expands the list of older models" })`Show more`}
+                        </span>
+                      </ComboboxItem>
+                    );
+                  }
+                  const subProviderSection = subProviderSectionByKey.get(modelKey);
+                  if (subProviderSection) {
+                    const unavailable = subProviderSection.unavailableReason !== undefined;
+                    return (
+                      <ComboboxItem
+                        hideIndicator
+                        index={index}
+                        value={modelKey}
+                        disabled={unavailable}
+                        aria-expanded={unavailable ? undefined : subProviderSection.isExpanded}
+                        className="group w-full cursor-pointer"
+                      >
+                        <div className="min-w-0 flex-1 text-left">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <div className="min-w-0 truncate text-sm font-normal leading-snug">
+                              {subProviderSection.name}
+                            </div>
+                            {unavailable ? (
+                              <Badge variant="outline" size="sm">
+                                {gt({ context: "backend cannot be used right now" })`Unavailable`}
+                              </Badge>
+                            ) : null}
                           </div>
-                          {unavailable ? (
-                            <Badge variant="outline" size="sm">
-                              {gt({ context: "backend cannot be used right now" })`Unavailable`}
-                            </Badge>
-                          ) : null}
+                          <div className="mt-1 text-xs font-normal leading-snug text-muted-foreground">
+                            {subProviderSection.unavailableReason ??
+                              gt`${plural(
+                                { count: subProviderSection.models.length },
+                                {
+                                  one: part`${{ count: subProviderSection.models.length }} model`,
+                                  other: part`${{ count: subProviderSection.models.length }} models`,
+                                },
+                              )}`}
+                          </div>
                         </div>
-                        <div className="mt-1 text-xs font-normal leading-snug text-muted-foreground">
-                          {subProviderSection.unavailableReason ??
-                            gt`${plural(
-                              { count: subProviderSection.models.length },
-                              {
-                                one: part`${{ count: subProviderSection.models.length }} model`,
-                                other: part`${{ count: subProviderSection.models.length }} models`,
-                              },
-                            )}`}
-                        </div>
-                      </div>
-                      {unavailable ? null : (
-                        <ChevronRightIcon
-                          className={cn(
-                            "size-4 shrink-0 transition-transform",
-                            subProviderSection.isExpanded && "rotate-90",
-                          )}
-                        />
-                      )}
-                    </ComboboxItem>
+                        {unavailable ? null : (
+                          <ChevronRightIcon
+                            className={cn(
+                              "size-4 shrink-0 transition-transform",
+                              subProviderSection.isExpanded && "rotate-90",
+                            )}
+                          />
+                        )}
+                      </ComboboxItem>
+                    );
+                  }
+                  const model = filteredModelByKey.get(modelKey);
+                  if (!model) {
+                    return null;
+                  }
+                  const disabledReason =
+                    getModelDisabledReason?.(model.instanceId, model.slug) ?? null;
+                  return (
+                    <ModelListRow
+                      key={modelKey}
+                      index={index}
+                      slug={model.slug}
+                      name={model.name}
+                      subProvider={model.subProvider}
+                      instanceId={model.instanceId}
+                      driverKind={model.driverKind}
+                      providerDisplayName={model.instanceDisplayName}
+                      providerAccentColor={model.instanceAccentColor}
+                      acpRegistryAgentId={model.acpRegistryAgentId}
+                      acpRegistryIconUrl={model.acpRegistryIconUrl}
+                      isFavorite={favoritesSet.has(providerModelKey(model.instanceId, model.slug))}
+                      isSelected={
+                        selectedModelKeys !== undefined
+                          ? selectedModelKeySet.has(modelKey)
+                          : modelKey === activeModelKey
+                      }
+                      favoriteStarOnHover={selectedInstanceId === "favorites" && !isSearching}
+                      showInstanceBadge={badgedInstanceIds.has(model.instanceId)}
+                      providerBadgeText={badgeTextByInstanceId.get(model.instanceId)}
+                      showNewBadge={model.badge === "new"}
+                      unavailable={model.isUnavailable === true}
+                      jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}
+                      disabledReason={disabledReason}
+                      onToggleFavorite={toggleFavorite}
+                      effortLevels={
+                        disabledReason
+                          ? null
+                          : (modelEffort?.levelsFor(model.instanceId, model.slug) ?? null)
+                      }
+                      onPickEffort={pickModelEffort}
+                      reorder={
+                        reorderKeySet.has(modelKey) ? { id: modelKey, onMoveBy: moveModelBy } : null
+                      }
+                    />
                   );
-                }
-                const model = filteredModelByKey.get(modelKey);
-                if (!model) {
-                  return null;
-                }
-                const disabledReason =
-                  getModelDisabledReason?.(model.instanceId, model.slug) ?? null;
-                return (
-                  <ModelListRow
-                    key={modelKey}
-                    index={index}
-                    slug={model.slug}
-                    name={model.name}
-                    subProvider={model.subProvider}
-                    instanceId={model.instanceId}
-                    driverKind={model.driverKind}
-                    providerDisplayName={model.instanceDisplayName}
-                    providerAccentColor={model.instanceAccentColor}
-                    acpRegistryAgentId={model.acpRegistryAgentId}
-                    acpRegistryIconUrl={model.acpRegistryIconUrl}
-                    isFavorite={favoritesSet.has(providerModelKey(model.instanceId, model.slug))}
-                    isSelected={
-                      selectedModelKeys !== undefined
-                        ? selectedModelKeySet.has(modelKey)
-                        : modelKey === activeModelKey
-                    }
-                    favoriteStarOnHover={selectedInstanceId === "favorites" && !isSearching}
-                    showInstanceBadge={badgedInstanceIds.has(model.instanceId)}
-                    providerBadgeText={badgeTextByInstanceId.get(model.instanceId)}
-                    showNewBadge={model.badge === "new"}
-                    unavailable={model.isUnavailable === true}
-                    jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}
-                    disabledReason={disabledReason}
-                    onToggleFavorite={toggleFavorite}
-                    effortLevels={
-                      disabledReason
-                        ? null
-                        : (modelEffort?.levelsFor(model.instanceId, model.slug) ?? null)
-                    }
-                    onPickEffort={pickModelEffort}
-                  />
-                );
-              }}
-            />
+                }}
+              />
+            </ModelReorderScope>
             <ModelPickerProviderNotices
               setupEntries={providerSetupEntries}
               updateRequiredNotices={updateRequiredNotices}
