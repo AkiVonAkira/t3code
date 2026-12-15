@@ -761,6 +761,12 @@ interface ComposerDraftStoreState {
       persistSticky?: boolean;
     },
   ) => void;
+  /** Remembers a model's options for its next pick without changing any draft. */
+  rememberModelOptions: (
+    instanceId: ProviderInstanceId,
+    model: string,
+    options: ReadonlyArray<ProviderOptionSelection>,
+  ) => void;
   setRuntimeMode: (
     threadRef: ComposerThreadTarget,
     runtimeMode: RuntimeMode | null | undefined,
@@ -3766,6 +3772,17 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 : {}),
             };
           });
+        },
+        rememberModelOptions: (instanceId, model, options) => {
+          set((state) => ({
+            stickyOptionsByModelByProvider: {
+              ...state.stickyOptionsByModelByProvider,
+              [instanceId]: {
+                ...state.stickyOptionsByModelByProvider[instanceId],
+                [model]: options,
+              },
+            },
+          }));
         },
         setRuntimeMode: (threadRef, runtimeMode) => {
           const threadKey = resolveComposerDraftKey(get(), threadRef) ?? "";
