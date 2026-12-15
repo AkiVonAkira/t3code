@@ -122,6 +122,7 @@ function ScreenshotUserBubble({
       ) : null}
       {cleanText.length > 0 ? (
         <div
+          data-user-message-bubble=""
           dir={textDirection(cleanText)}
           style={{ maxWidth: "85%" }}
           className="rounded-2xl bg-message px-4 py-2.5 text-sm leading-relaxed text-message-foreground whitespace-pre-wrap break-words"
@@ -430,7 +431,12 @@ export function ThreadScreenshotCard({
         "box-border bg-sidebar p-5 text-foreground antialiased",
       )}
     >
-      <div className="overflow-hidden rounded-2xl border border-border bg-background text-foreground shadow-sm">
+      {/* The live chat's hooks, so a theme styles the card like the thread. The card has no
+          desktop resize lane, so the lane inset a theme reads is zero here. */}
+      <div
+        data-slot="sidebar-inset"
+        className="overflow-hidden rounded-2xl border border-border bg-background text-foreground shadow-sm [--desktop-window-right-resize-inset:0px]"
+      >
         {options.includeHeader ? (
           <div className="flex items-start justify-between gap-3 border-b border-border/70 px-6 py-4">
             <div className="min-w-0 flex-1">
@@ -452,7 +458,7 @@ export function ThreadScreenshotCard({
           </div>
         ) : null}
 
-        <div className="flex flex-col gap-5 px-6 py-5">
+        <div data-chat-canvas className="flex flex-col gap-5 px-6 py-5">
           {rows.map((row) => {
             if (row.kind === "message" && row.message.role === "user") {
               return (
