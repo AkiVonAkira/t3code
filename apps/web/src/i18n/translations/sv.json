@@ -4323,10 +4323,7 @@
   "32cf7644d9c2ba41": "Standard",
   "ec8f64656b3d83a8": "På",
   "5247616dc4bf5c38": "Av",
-  "d8f19562174b57a4": "Alternativ",
-  "3fbd7249c987df12": "Ansträngning",
   "0ed645b93e33d0b7": "Snabb",
-  "12cf096dc7f93d43": "Standard",
   "1ed68d1bf9db2d7a": "Inga ansträngningsnivåer",
   "c4a614427d045f96": "Avbryt",
   "b4707ca271ed6492": "Avböj",
@@ -13114,5 +13111,6 @@
   "d5bca7e6f5971a0d": [["count", "plural", { "=1": "Flyttad,", "other": ["Flyttade ", ["count"], ","] }]],
   "7c25781fb54f6d63": [["count", "plural", { "=1": "Borttagen,", "other": ["Borttagna ", ["count"], ","] }]],
   "40bd74cc95beb06e": "Det gick inte att ta bort tråden från kaptenen",
-  "5aabe752b834d77e": "Det gick inte att flytta tråden till kaptenen"
+  "5aabe752b834d77e": "Det gick inte att flytta tråden till kaptenen",
+  "3f92c1e624370776": "Cyber"
 }

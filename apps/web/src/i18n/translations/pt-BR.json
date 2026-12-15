@@ -4523,10 +4523,7 @@
   "32cf7644d9c2ba41": "Padrão",
   "ec8f64656b3d83a8": "Ativado",
   "5247616dc4bf5c38": "Desativado",
-  "d8f19562174b57a4": "Opções",
-  "3fbd7249c987df12": "Esforço",
   "0ed645b93e33d0b7": "Rápido",
-  "12cf096dc7f93d43": "Padrão",
   "1ed68d1bf9db2d7a": "Nenhum nível de esforço",
   "c4a614427d045f96": "Cancelar",
   "b4707ca271ed6492": "Recusar",
@@ -13342,5 +13339,6 @@
   "d5bca7e6f5971a0d": [["count", "plural", { "=1": "Movida,", "other": [["count"], " movidas,"] }]],
   "7c25781fb54f6d63": [["count", "plural", { "=1": "Removida,", "other": [["count"], " removidas,"] }]],
   "40bd74cc95beb06e": "Não foi possível remover a thread do capitão",
-  "5aabe752b834d77e": "Não foi possível mover a thread para o capitão"
+  "5aabe752b834d77e": "Não foi possível mover a thread para o capitão",
+  "3f92c1e624370776": "Cyber"
 }

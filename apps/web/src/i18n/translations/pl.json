@@ -5117,10 +5117,7 @@
   "32cf7644d9c2ba41": "Domyślne",
   "ec8f64656b3d83a8": "Włączone",
   "5247616dc4bf5c38": "Wyłączone",
-  "d8f19562174b57a4": "Opcje",
-  "3fbd7249c987df12": "Wysiłek",
   "0ed645b93e33d0b7": "Szybki",
-  "12cf096dc7f93d43": "Standardowy",
   "1ed68d1bf9db2d7a": "Brak poziomów wysiłku",
   "c4a614427d045f96": "Anuluj",
   "b4707ca271ed6492": "Odrzuć",
@@ -14266,5 +14263,6 @@
   "d5bca7e6f5971a0d": [["count", "plural", { "=1": "Przekazane,", "few": ["Przekazane ", ["count"], ","], "many": ["Przekazane ", ["count"], ","], "other": ["Przekazane ", ["count"], ","] }]],
   "7c25781fb54f6d63": [["count", "plural", { "=1": "Zabrane,", "few": ["Zabrane ", ["count"], ","], "many": ["Zabrane ", ["count"], ","], "other": ["Zabrane ", ["count"], ","] }]],
   "40bd74cc95beb06e": "Nie udało się zabrać wątku kapitanowi",
-  "5aabe752b834d77e": "Nie udało się przekazać wątku kapitanowi"
+  "5aabe752b834d77e": "Nie udało się przekazać wątku kapitanowi",
+  "3f92c1e624370776": "Cyber"
 }
