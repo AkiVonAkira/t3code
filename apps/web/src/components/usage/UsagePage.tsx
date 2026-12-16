@@ -562,56 +562,66 @@ export function UsagePage() {
           <AppRouteModalClose />
         </header>
 
-        <ScrollArea className="min-h-0 flex-1" observeContent>
-          <WorkspacePageContainer width="wide">
-            {accessPrompts.length > 0 ? (
-              <UsageAccessQuestion prompts={accessPrompts} />
-            ) : selectedEnvironments.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                {environments.length === 0
-                  ? showingLimits
-                    ? gt`Connect an environment to see limits.`
-                    : gt`Connect an environment to see usage.`
-                  : showingLimits
-                    ? gt`Select an environment to see limits.`
-                    : gt`Select an environment to see usage.`}
-              </p>
-            ) : showingLimits ? (
+        {/* Limits fills the dialog, growing its rows into the height; other views scroll. */}
+        {showingLimits && accessPrompts.length === 0 && selectedEnvironments.length > 0 ? (
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <WorkspacePageContainer
+              width="expanded"
+              className="max-w-none flex-1 ps-9 pe-5 pb-8 sm:ps-12 sm:pe-8"
+            >
               <UsageLimitsSection
                 selectedEnvironmentIds={selectedEnvironmentIds}
                 hiddenProviders={hiddenProviders}
                 now={limitsNow}
               />
-            ) : shown === null ? (
-              <UsageSkeleton />
-            ) : !canReadDiagnostics ? (
-              <div className="space-y-2 py-12 text-center text-sm text-muted-foreground">
-                {selectedEnvironments.map((environment) => (
-                  <p key={environment.environmentId}>
-                    {selectedEnvironments.length > 1
-                      ? gt`${{ environment: environment.label }}: ${{ error: environment.error }}`
-                      : environment.error}
-                  </p>
-                ))}
-              </div>
-            ) : (
-              <UsageOverview
-                merged={merged}
-                shownWindow={shownWindow}
-                hour12={hour12}
-                days={days}
-                hours={hours}
-                showingKept={showingKept}
-                metric={metric === "tokens" ? "tokens" : "cost"}
-                selectedEnvironments={selectedEnvironments}
-                hiddenProviders={hiddenProviders}
-                refreshingUsage={refreshingUsage}
-                showChatGptSharing={showChatGptSharing}
-                onSelectModel={selectUsageModel}
-              />
-            )}
-          </WorkspacePageContainer>
-        </ScrollArea>
+            </WorkspacePageContainer>
+          </div>
+        ) : (
+          <ScrollArea className="min-h-0 flex-1" observeContent>
+            <WorkspacePageContainer width="wide">
+              {accessPrompts.length > 0 ? (
+                <UsageAccessQuestion prompts={accessPrompts} />
+              ) : selectedEnvironments.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  {environments.length === 0
+                    ? showingLimits
+                      ? gt`Connect an environment to see limits.`
+                      : gt`Connect an environment to see usage.`
+                    : showingLimits
+                      ? gt`Select an environment to see limits.`
+                      : gt`Select an environment to see usage.`}
+                </p>
+              ) : shown === null ? (
+                <UsageSkeleton />
+              ) : !canReadDiagnostics ? (
+                <div className="space-y-2 py-12 text-center text-sm text-muted-foreground">
+                  {selectedEnvironments.map((environment) => (
+                    <p key={environment.environmentId}>
+                      {selectedEnvironments.length > 1
+                        ? gt`${{ environment: environment.label }}: ${{ error: environment.error }}`
+                        : environment.error}
+                    </p>
+                  ))}
+                </div>
+              ) : (
+                <UsageOverview
+                  merged={merged}
+                  shownWindow={shownWindow}
+                  hour12={hour12}
+                  days={days}
+                  hours={hours}
+                  showingKept={showingKept}
+                  metric={metric === "tokens" ? "tokens" : "cost"}
+                  selectedEnvironments={selectedEnvironments}
+                  hiddenProviders={hiddenProviders}
+                  refreshingUsage={refreshingUsage}
+                  showChatGptSharing={showChatGptSharing}
+                  onSelectModel={selectUsageModel}
+                />
+              )}
+            </WorkspacePageContainer>
+          </ScrollArea>
+        )}
       </div>
       {showingLimits ? null : (
         <UsageModelDialogHost

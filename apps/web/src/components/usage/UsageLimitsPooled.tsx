@@ -428,6 +428,15 @@ function accountColor(account: LimitAccount, fallback: string): string {
   return normalizeProviderAccentColor(account.accentColor) ?? fallback;
 }
 
+/** Text that reads on a bar: the foreground fill flips with the theme, light hex fills get dark text. */
+function textOn(color: string): string {
+  if (color.includes("foreground")) return "text-background";
+  const hex = /^#([0-9a-f]{6})$/i.exec(color)?.[1];
+  if (!hex) return "text-white";
+  const [r, g, b] = [0, 2, 4].map((at) => Number.parseInt(hex.slice(at, at + 2), 16) / 255);
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! > 0.6 ? "text-black/80" : "text-white";
+}
+
 /**
  * Hooks cannot run in a loop, so each redeemable account nests one scope that owns
  * its reset-credit state. The confirm and the outcome live here, outside the popover,
@@ -678,7 +687,11 @@ function LineSegment({
           {inside ? (
             <span
               aria-hidden
-              className="truncate px-1.5 text-3xs leading-none font-semibold text-white tabular-nums"
+              className={cn(
+                "truncate px-2 text-2xs leading-none font-semibold tabular-nums",
+                textOn(color),
+                width < 25 && "max-sm:hidden",
+              )}
             >
               {inside}
             </span>
@@ -772,7 +785,7 @@ function PoolWindowLine({
           <span aria-hidden className="w-3.5" />
         )}
       </span>
-      <div className="relative flex h-5 min-w-0 overflow-hidden rounded-md bg-muted max-sm:order-last max-sm:col-span-3">
+      <div className="relative flex h-full max-h-10 min-h-5 min-w-0 overflow-hidden rounded-md bg-muted max-sm:order-last max-sm:col-span-3">
         {pinned ? (
           own && percent !== null ? (
             <LineSegment
@@ -1016,8 +1029,8 @@ function PoolSection({
   return (
     <section
       ref={sectionRef}
-      style={sectionStyle}
-      className={cn("group/pool relative flex flex-col gap-3", dragging && "z-10")}
+      style={{ ...sectionStyle, flexGrow: windows.length }}
+      className={cn("group/pool relative flex min-h-fit flex-col gap-3", dragging && "z-10")}
     >
       {dragHandle}
       <RedeemScope accounts={pool.accounts.filter((account) => account.redeem)}>
@@ -1115,7 +1128,7 @@ function PoolSection({
                 </div>
               ) : null}
             </div>
-            <div className="grid grid-cols-[minmax(5rem,10rem)_4.5rem_minmax(0,1fr)_minmax(8rem,auto)] items-center gap-x-4 gap-y-3 max-sm:grid-cols-1">
+            <div className="grid flex-1 auto-rows-[minmax(1.25rem,1fr)] grid-cols-[minmax(5rem,10rem)_4.5rem_minmax(0,1fr)_minmax(8rem,auto)] gap-x-4 gap-y-3 max-sm:grid-cols-1">
               {windows.map((window) => {
                 const details =
                   pool.driver === "cursor"
@@ -1220,7 +1233,7 @@ export function UsageLimitsPooled({
     );
   });
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-1 flex-col gap-8">
       {pools.length === 0 &&
       notices.length === 0 &&
       externalLinks.length === 0 &&
