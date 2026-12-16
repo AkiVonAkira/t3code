@@ -2,6 +2,7 @@ import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  driverOrderPatch,
   providerDriverOrder,
   providerOrderPatch,
   reorderInstancesByDriver,
@@ -56,6 +57,30 @@ describe("provider order", () => {
       ],
     ]);
     expect(providerDriverOrder(presentations)).toEqual(["codex", "claudeAgent"]);
+  });
+
+  it("keeps a saved driver order for drivers that only a usage source reports", () => {
+    const { setProviderModelOrder } = driverOrderPatch(["antigravity", "codex", "claudeAgent"]);
+    const presentations = new Map([
+      [
+        "env",
+        {
+          serverConfig: {
+            providers: [],
+            settings: {
+              providerModelPreferences: {
+                ...preferences([]),
+                [setProviderModelOrder!.provider]: {
+                  hiddenModels: [],
+                  modelOrder: setProviderModelOrder!.modelOrder,
+                },
+              },
+            },
+          },
+        },
+      ],
+    ]);
+    expect(providerDriverOrder(presentations)).toEqual(["antigravity", "codex", "claudeAgent"]);
   });
 });
 

@@ -1,5 +1,7 @@
 import {
   CHATGPT_USAGE_URL,
+  CLAUDE_PLAN_TIERS,
+  claudePlanTier,
   collectHttpQuotaSources,
   collectLimitAccounts,
   collectLimitPools,
@@ -8,10 +10,12 @@ import {
   type LimitPool,
   type LimitPoolMember,
   type LimitPoolWindow,
+  limitAccountPlanKey,
   paceRemainingPercent,
   remainingPercent,
   usageLimitDisplayPercent,
   type ResetCreditChoice,
+  withClaudePlanOverrides,
 } from "@t3tools/shared/usageLimits";
 import { T, Var, useGT, useMessages } from "gt-react";
 import {
@@ -65,6 +69,8 @@ import { Button } from "../ui/button";
 import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { useClaudePlanOverrides } from "./limitPlanOverrides";
 import { PaceIcon, ResetCreditDialog, barColor, useResetCredit } from "./UsageLimits";
 import {
   collectExternalUsageLinks,
@@ -161,6 +167,34 @@ function Row({ label, children }: { readonly label: string; readonly children: R
   );
 }
 
+/** Claude hubs report no tier, so the user picks one; the pool then weights by it. */
+function ClaudePlanPicker({ account }: { readonly account: LimitAccount }) {
+  const gt = useGT();
+  const { setTier } = useClaudePlanOverrides();
+  const tier = claudePlanTier(account.plan);
+  const key = limitAccountPlanKey(account);
+  return (
+    <ToggleGroup
+      aria-label={gt`Claude plan`}
+      variant="segmented"
+      value={tier ? [tier] : []}
+      onValueChange={(value) =>
+        setTier(key, CLAUDE_PLAN_TIERS.find((candidate) => candidate === value[0]) ?? null)
+      }
+    >
+      <Toggle value="Pro" aria-label={gt`Claude Pro`}>
+        {gt({ context: "Claude Pro plan, short" })`Pro`}
+      </Toggle>
+      <Toggle value="Max" aria-label={gt`Claude Max 5x`}>
+        {gt({ context: "Claude Max 5x plan, short" })`5x`}
+      </Toggle>
+      <Toggle value="Ultra" aria-label={gt`Claude Max 20x`}>
+        {gt({ context: "Claude Max 20x plan, short" })`20x`}
+      </Toggle>
+    </ToggleGroup>
+  );
+}
+
 function SegmentPopover({
   account,
   window,
@@ -212,7 +246,11 @@ function SegmentPopover({
         ) : null}
       </div>
       <dl className="flex flex-col gap-1 border-t border-border/60 pt-2.5">
-        {account.plan ? (
+        {account.driver === "claudeAgent" ? (
+          <Row label={gt({ context: "subscription plan" })`Plan`}>
+            <ClaudePlanPicker account={account} />
+          </Row>
+        ) : account.plan ? (
           <Row label={gt({ context: "subscription plan" })`Plan`}>{account.plan}</Row>
         ) : null}
         {where ? (
@@ -533,6 +571,10 @@ function LineSegment({
   const name =
     account.displayName ?? (account.email ? accountInitials(account.email) : account.driver);
   const resetsIn = formatResetsIn(window, now, m);
+  const shown = usageLimitDisplayPercent(remaining, showUsed);
+  const short = account.email ? accountInitials(account.email) : null;
+  // Widths are percent of the bar; text shows only where it fits.
+  const inside = width >= 14 && short ? `${short} ${shown}%` : width >= 7 ? `${shown}%` : null;
   return (
     <PopoverTrigger
       handle={popover}
@@ -551,9 +593,18 @@ function LineSegment({
             .join(", ")}
           onPointerEnter={() => onHover(account.key)}
           onPointerLeave={() => onHover(null)}
-          className="h-full min-w-0 shrink-0 cursor-pointer border-e border-background outline-none transition-opacity last:border-e-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[popup-open]:opacity-100!"
+          className="flex h-full min-w-0 shrink-0 cursor-pointer items-center overflow-hidden border-e border-background outline-none transition-opacity last:border-e-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[popup-open]:opacity-100!"
           style={{ width: `${width}%`, backgroundColor: color, opacity }}
-        />
+        >
+          {inside ? (
+            <span
+              aria-hidden
+              className="truncate px-1.5 text-3xs leading-none font-semibold text-white tabular-nums"
+            >
+              {inside}
+            </span>
+          ) : null}
+        </button>
       }
     />
   );
@@ -642,7 +693,7 @@ function PoolWindowLine({
           <span aria-hidden className="w-3.5" />
         )}
       </span>
-      <div className="relative flex h-2.5 min-w-0 overflow-hidden rounded-full bg-muted max-sm:order-last max-sm:col-span-3">
+      <div className="relative flex h-5 min-w-0 overflow-hidden rounded-md bg-muted max-sm:order-last max-sm:col-span-3">
         {pinned ? (
           own && percent !== null ? (
             <LineSegment
@@ -1043,8 +1094,12 @@ export function UsageLimitsPooled({
   const m = useMessages();
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
+  const { overrides: planOverrides } = useClaudePlanOverrides();
   const pools = sortByProviderOrder(
-    collectLimitPools(collectLimitAccounts(presentations), now),
+    collectLimitPools(
+      withClaudePlanOverrides(collectLimitAccounts(presentations), planOverrides),
+      now,
+    ),
     driverOrder,
     (pool) => pool.driver,
   );
