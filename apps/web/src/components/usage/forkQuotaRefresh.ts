@@ -3,9 +3,10 @@ import type { UsageLimitSourceConfig } from "@t3tools/contracts/settings";
 const FORK_QUOTA_PATH = "/fork/t3-quota";
 const FORK_QUOTA_REFRESH_TIMEOUT_MS = 20_000;
 
-/** Refresh URLs for enabled usage-limit sources served by a cpaxi-style `/fork/t3-quota` route. */
-export function forkQuotaRefreshUrls(
+/** URLs of a route beside each enabled usage-limit source served by a cpaxi-style `/fork/t3-quota`. */
+function forkQuotaRouteUrls(
   sources: Readonly<Record<string, UsageLimitSourceConfig>> | undefined,
+  route: string,
 ): string[] {
   const urls = new Set<string>();
   for (const source of Object.values(sources ?? {})) {
@@ -18,12 +19,26 @@ export function forkQuotaRefreshUrls(
     }
     const path = url.pathname.replace(/\/+$/, "");
     if (!path.endsWith(FORK_QUOTA_PATH)) continue;
-    url.pathname = `${path}/refresh`;
+    url.pathname = `${path.slice(0, -FORK_QUOTA_PATH.length)}${route}`;
     url.search = "";
     url.hash = "";
     urls.add(url.toString());
   }
   return [...urls];
+}
+
+/** Refresh URLs for enabled usage-limit sources served by a cpaxi-style `/fork/t3-quota` route. */
+export function forkQuotaRefreshUrls(
+  sources: Readonly<Record<string, UsageLimitSourceConfig>> | undefined,
+): string[] {
+  return forkQuotaRouteUrls(sources, `${FORK_QUOTA_PATH}/refresh`);
+}
+
+/** Plan URLs (`/fork/t3-plans`) beside each enabled cpaxi-style quota source. */
+export function forkPlanUrls(
+  sources: Readonly<Record<string, UsageLimitSourceConfig>> | undefined,
+): string[] {
+  return forkQuotaRouteUrls(sources, "/fork/t3-plans");
 }
 
 /**
