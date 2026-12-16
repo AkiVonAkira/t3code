@@ -546,6 +546,59 @@ function AccountDot({
   );
 }
 
+function AccountProfile({
+  account,
+  left,
+  color,
+  active,
+  dimmed,
+  onHover,
+  onPin,
+}: {
+  readonly account: LimitAccount;
+  readonly left: number | null;
+  readonly color: string;
+  readonly active: boolean;
+  readonly dimmed: boolean;
+  readonly onHover: (key: string | null) => void;
+  readonly onPin: () => void;
+}) {
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const gt = useGT();
+  const name =
+    account.displayName ??
+    (account.email
+      ? accountInitials(account.email)
+      : (providerClients.get(account.driver)?.label ?? String(account.driver)));
+  const detail = account.plan ?? (account.email ? gt`Account` : null);
+  const value = left === null ? null : showUsed ? usageLimitDisplayPercent(left, true) : left;
+  return (
+    <div
+      className={cn(
+        "inline-flex min-w-0 items-center gap-1 rounded-full border border-border/70 bg-muted/25 pe-1.5 ps-0.5 py-0.5 transition-opacity",
+        dimmed && "opacity-40",
+      )}
+    >
+      <AccountDot
+        account={account}
+        left={left}
+        color={color}
+        active={active}
+        dimmed={false}
+        onHover={onHover}
+        onPin={onPin}
+      />
+      <span className="flex min-w-0 flex-col items-start leading-none">
+        <span className="max-w-20 truncate text-3xs font-semibold text-foreground">{name}</span>
+        <span className="flex max-w-20 items-center gap-1 truncate text-4xs text-muted-foreground">
+          {detail ? <span className="truncate">{detail}</span> : null}
+          {value !== null ? <span className="tabular-nums">{value}%</span> : null}
+        </span>
+      </span>
+    </div>
+  );
+}
+
 /** One account's share of a pool bar; hovering opens the shared account popover. */
 function LineSegment({
   payload,
@@ -1007,7 +1060,7 @@ function PoolSection({
               {multi ? (
                 <div className="ms-auto flex flex-wrap items-center justify-end gap-1.5">
                   {strip.map(({ account, left }) => (
-                    <AccountDot
+                    <AccountProfile
                       key={account.key}
                       account={account}
                       left={left}
