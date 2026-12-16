@@ -21859,6 +21859,7 @@
   "4a026afae5f2ff86": "Nothing to reset right now.",
   "31f9b9adac633168": "No reset credit left.",
   "24b652dda26e8062": "That credit was already redeemed.",
+  "928f217389ca6437": "Provider order not saved",
   "db30cb90467b0d08": [["label"], ": ", ["remaining"], "% left, ", ["resetsIn"]],
   "2e9a6585b67178ab": [["label"], ": ", ["remaining"], "% left"],
   "c87fc6747c147890": [
@@ -21880,6 +21881,8 @@
   ],
   "6977df3fb154ad9c": [["remaining"], "% left · ", ["timeLeft"], "% of the window left"],
   "b7d2b3e87fd73e81": [["remaining"], "% left"],
+  "b3f11f03195b5d6b": "Weekly",
+  "9f8b1dc3189467cc": [["provider"], " usage"],
   "8916271b7399914a": ["Resets ", ["resetsAt"], " · ", ["resetsIn"]],
   "655e5ff47f47156c": ["Resets ", ["resetsAt"]],
   "c517732cc9303a51": "Using…",
@@ -21897,32 +21900,26 @@
   "978ddc74c8ebe025": ["+", ["percent"], "% of pool"],
   "1d276746d73a51bd": "Using reset credit…",
   "06ec0d8964fa64d8": [["name"], ": ", ["remaining"], "% left"],
-  "a8a79aa2f38c0d46": "Segment",
-  "6bbf019322d4310a": "$0 cap",
+  "ca61e6c3ed0958af": "Not reported",
+  "5d02c17350296462": [["count"], " out"],
+  "e97405b081139de6": [["count"], " at $0 cap"],
   "809a44f7d19a7a67": "Manage usage",
-  "a00e74aaa421c524": "left",
-  "79dc57b3b1a40f91": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        "↻ +",
-        {
-          "i": 2,
-          "v": "v"
-        },
-        "%"
-      ]
-    },
+  "24db22b8dddd06d3": "Show all accounts",
+  "e3305f5f4f7cadf9": ["next in ", ["duration"]],
+  "ed8b44d7627e5303": "Fewer",
+  "deeb08432d8222dd": ["+", ["count"]],
+  "2515e1e6ff6fc6f4": [
+    { "t": "span", "i": 1, "c": ["↻ +", { "i": 2, "v": "v" }, "%"] },
     " ",
-    "in ",
-    {
-      "i": 3,
-      "v": "v"
-    }
+    { "i": 3, "v": "v" }
   ],
   "8bd6f07136317c8f": "No provider on the selected environments reports subscription limits.",
   "2bebb2c9c65ced7b": "T3 Code cannot show limits for ChatGPT connections. View your usage in ChatGPT, or use a Codex CLI subscription login to see limits here.",
+  "48c73d2d63b38b4d": [
+    { "t": "span", "i": 1, "c": [{ "i": 2, "v": "v" }, "/", { "i": 3, "v": "v" }] },
+    " ",
+    "usable"
+  ],
   "d57eef71f53204b9": "Cost",
   "794c799ae95f95cd": "Unpriced",
   "f22f04439026c7a9": "Tokens",
@@ -23111,7 +23108,6 @@
   "c3a48b9bbe9004ae": "Show usage consumed",
   "3c6389b97a0c96f7": "Fill usage limit bars from 0% to 100% used instead of draining the remaining allowance.",
   "c63e9a5eafa16acb": "usage limits bars direction used remaining quota percent",
-  "8df7cab528d61531": "used",
   "e0baa87d79ec7ed5": [["label"], ": ", ["used"], "% used, ", ["resetsIn"]],
   "ce5c14971ba74aae": [["label"], ": ", ["used"], "% used"],
   "cdf3d054142d3cdc": [
@@ -23245,6 +23241,11 @@
   "f706aecb14cff5d5": ["Input: ", ["tokens"], ", ", ["cached"], " cached"],
   "4dfea773d58f15a8": ["Input: ", ["tokens"]],
   "a9de1f058a7e1f55": ["Output: ", ["tokens"]],
+  "8296ccf2ae489134": "Speed",
+  "517bdc3c3b458828": [["speed"], " tok/s"],
+  "090b3d8af4024674": "Output tokens per second over the last 5 model responses",
+  "eea0b47274ffb01d": "Cache",
+  "5a190bf0965128dc": "Share of the latest request's input read from the prompt cache",
   "eaf3beb8101eccd9": "None selected",
   "6a1d62b29c4562f0": "Labs features are not stable",
   "d35a2f7b216acf35": "Everything in Labs is still being built. Features here can change, break, or go away in any update, and some act on your threads and machines.",

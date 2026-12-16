@@ -20662,6 +20662,7 @@
   "4a026afae5f2ff86": "当前没有可重置的内容。",
   "31f9b9adac633168": "没有可用的重置额度。",
   "24b652dda26e8062": "该重置额度已被使用。",
+  "928f217389ca6437": "Provider order not saved",
   "db30cb90467b0d08": [["label"], "：剩余 ", ["remaining"], "%，", ["resetsIn"]],
   "2e9a6585b67178ab": [["label"], "：剩余 ", ["remaining"], "%"],
   "c87fc6747c147890": [
@@ -20676,6 +20677,8 @@
   "d5f8adfb2413e4cc": [["label"], "：剩余 ", ["remaining"], "%，窗口剩余 ", ["timeLeft"], "%"],
   "6977df3fb154ad9c": ["剩余 ", ["remaining"], "% · 窗口剩余 ", ["timeLeft"], "%"],
   "b7d2b3e87fd73e81": ["剩余 ", ["remaining"], "%"],
+  "b3f11f03195b5d6b": "Weekly",
+  "9f8b1dc3189467cc": [["provider"], " usage"],
   "8916271b7399914a": [["resetsAt"], " 重置 · ", ["resetsIn"]],
   "655e5ff47f47156c": [["resetsAt"], " 重置"],
   "c517732cc9303a51": "正在使用…",
@@ -20693,32 +20696,26 @@
   "978ddc74c8ebe025": ["+", ["percent"], "%（按共享池总额度计算）"],
   "1d276746d73a51bd": "正在使用重置额度…",
   "06ec0d8964fa64d8": [["name"], "：剩余 ", ["remaining"], "%"],
-  "a8a79aa2f38c0d46": "分段",
-  "6bbf019322d4310a": "上限 $0",
+  "ca61e6c3ed0958af": "Not reported",
+  "5d02c17350296462": [["count"], " out"],
+  "e97405b081139de6": [["count"], " at $0 cap"],
   "809a44f7d19a7a67": "管理用量",
-  "a00e74aaa421c524": "剩余",
-  "79dc57b3b1a40f91": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        "↻ +",
-        {
-          "i": 2,
-          "v": "v"
-        },
-        "%"
-      ]
-    },
+  "24db22b8dddd06d3": "Show all accounts",
+  "e3305f5f4f7cadf9": ["next in ", ["duration"]],
+  "ed8b44d7627e5303": "Fewer",
+  "deeb08432d8222dd": ["+", ["count"]],
+  "2515e1e6ff6fc6f4": [
+    { "t": "span", "i": 1, "c": ["↻ +", { "i": 2, "v": "v" }, "%"] },
     " ",
-    "还需 ",
-    {
-      "i": 3,
-      "v": "v"
-    }
+    { "i": 3, "v": "v" }
   ],
   "8bd6f07136317c8f": "选中的环境上没有提供方报告订阅限制。",
   "2bebb2c9c65ced7b": "T3 Code 无法显示 ChatGPT 连接的限制。请在 ChatGPT 中查看用量，或改用 Codex CLI 订阅登录以在这里查看限制。",
+  "48c73d2d63b38b4d": [
+    { "t": "span", "i": 1, "c": [{ "i": 2, "v": "v" }, "/", { "i": 3, "v": "v" }] },
+    " ",
+    "usable"
+  ],
   "d57eef71f53204b9": "费用",
   "794c799ae95f95cd": "未定价",
   "f22f04439026c7a9": "token",
@@ -21823,7 +21820,6 @@
   "c3a48b9bbe9004ae": "显示已用比例",
   "3c6389b97a0c96f7": "让用量限制条从已用 0% 增长到 100%，而不是随剩余额度减少。",
   "c63e9a5eafa16acb": "用量 限制 进度条 方向 已用 剩余 额度 百分比",
-  "8df7cab528d61531": "已用",
   "e0baa87d79ec7ed5": [["label"], "：已用 ", ["used"], "%，", ["resetsIn"]],
   "ce5c14971ba74aae": [["label"], "：已用 ", ["used"], "%"],
   "cdf3d054142d3cdc": [
@@ -21958,6 +21954,11 @@
   "f706aecb14cff5d5": ["输入：", ["tokens"], ", ", ["cached"], " 已缓存"],
   "4dfea773d58f15a8": ["输入：", ["tokens"]],
   "a9de1f058a7e1f55": ["输出：", ["tokens"]],
+  "8296ccf2ae489134": "Speed",
+  "517bdc3c3b458828": [["speed"], " tok/s"],
+  "090b3d8af4024674": "Output tokens per second over the last 5 model responses",
+  "eea0b47274ffb01d": "Cache",
+  "5a190bf0965128dc": "Share of the latest request's input read from the prompt cache",
   "eaf3beb8101eccd9": "未选择任何选项",
   "6a1d62b29c4562f0": "Labs 功能尚不稳定",
   "d35a2f7b216acf35": "Labs 中的所有功能仍在开发中。这些功能可能在任何更新中发生变化、出现故障或被移除，其中一些会影响你的线程和机器。",

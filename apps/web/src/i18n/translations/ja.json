@@ -21197,6 +21197,7 @@
   "4a026afae5f2ff86": "現在リセットするものはありません。",
   "31f9b9adac633168": "リセットクレジットが残っていません。",
   "24b652dda26e8062": "そのクレジットはすでに使用済みです。",
+  "928f217389ca6437": "Provider order not saved",
   "db30cb90467b0d08": [["label"], ": 残り ", ["remaining"], "%、", ["resetsIn"]],
   "2e9a6585b67178ab": [["label"], ": 残り ", ["remaining"], "%"],
   "c87fc6747c147890": [
@@ -21211,6 +21212,8 @@
   "d5f8adfb2413e4cc": [["label"], ": 残り ", ["remaining"], "%、期間の残り ", ["timeLeft"], "%"],
   "6977df3fb154ad9c": ["残り ", ["remaining"], "% · 期間の残り ", ["timeLeft"], "%"],
   "b7d2b3e87fd73e81": ["残り ", ["remaining"], "%"],
+  "b3f11f03195b5d6b": "Weekly",
+  "9f8b1dc3189467cc": [["provider"], " usage"],
   "8916271b7399914a": [["resetsAt"], " にリセット · ", ["resetsIn"]],
   "655e5ff47f47156c": [["resetsAt"], " にリセット"],
   "c517732cc9303a51": "使用中…",
@@ -21228,32 +21231,26 @@
   "978ddc74c8ebe025": ["プールの +", ["percent"], "%"],
   "1d276746d73a51bd": "リセットクレジットを使用しています…",
   "06ec0d8964fa64d8": [["name"], ": 残り ", ["remaining"], "%"],
-  "a8a79aa2f38c0d46": "セグメント",
-  "6bbf019322d4310a": "上限 $0",
+  "ca61e6c3ed0958af": "Not reported",
+  "5d02c17350296462": [["count"], " out"],
+  "e97405b081139de6": [["count"], " at $0 cap"],
   "809a44f7d19a7a67": "使用量を管理",
-  "a00e74aaa421c524": "残り",
-  "79dc57b3b1a40f91": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        "↻ +",
-        {
-          "i": 2,
-          "v": "v"
-        },
-        "%"
-      ]
-    },
+  "24db22b8dddd06d3": "Show all accounts",
+  "e3305f5f4f7cadf9": ["next in ", ["duration"]],
+  "ed8b44d7627e5303": "Fewer",
+  "deeb08432d8222dd": ["+", ["count"]],
+  "2515e1e6ff6fc6f4": [
+    { "t": "span", "i": 1, "c": ["↻ +", { "i": 2, "v": "v" }, "%"] },
     " ",
-    {
-      "i": 3,
-      "v": "v"
-    },
-    "後"
+    { "i": 3, "v": "v" }
   ],
   "8bd6f07136317c8f": "選択した環境には、サブスクリプションの上限を報告するプロバイダーがありません。",
   "2bebb2c9c65ced7b": "T3 Code では ChatGPT 接続の上限を表示できません。使用量は ChatGPT で確認するか、Codex CLI のサブスクリプションログインを使用するとここに上限が表示されます。",
+  "48c73d2d63b38b4d": [
+    { "t": "span", "i": 1, "c": [{ "i": 2, "v": "v" }, "/", { "i": 3, "v": "v" }] },
+    " ",
+    "usable"
+  ],
   "d57eef71f53204b9": "コスト",
   "794c799ae95f95cd": "価格不明",
   "f22f04439026c7a9": "トークン",
@@ -22380,7 +22377,6 @@
   "c3a48b9bbe9004ae": "使用済みの割合を表示",
   "3c6389b97a0c96f7": "使用制限バーを残量に応じて減らす代わりに、使用量に応じて0%から100%まで増やします。",
   "c63e9a5eafa16acb": "使用量 制限 バー 方向 使用済み 残量 割り当て パーセント",
-  "8df7cab528d61531": "使用済み",
   "e0baa87d79ec7ed5": [["label"], ": ", ["used"], "% 使用済み、", ["resetsIn"]],
   "ce5c14971ba74aae": [["label"], ": ", ["used"], "% 使用済み"],
   "cdf3d054142d3cdc": [
@@ -22512,6 +22508,11 @@
   "f706aecb14cff5d5": ["入力: ", ["tokens"], ", ", ["cached"], " キャッシュ済み"],
   "4dfea773d58f15a8": ["入力: ", ["tokens"]],
   "a9de1f058a7e1f55": ["出力: ", ["tokens"]],
+  "8296ccf2ae489134": "Speed",
+  "517bdc3c3b458828": [["speed"], " tok/s"],
+  "090b3d8af4024674": "Output tokens per second over the last 5 model responses",
+  "eea0b47274ffb01d": "Cache",
+  "5a190bf0965128dc": "Share of the latest request's input read from the prompt cache",
   "eaf3beb8101eccd9": "選択なし",
   "6a1d62b29c4562f0": "Labs の機能は安定していません",
   "d35a2f7b216acf35": "Labs の機能はすべて開発中です。アップデートのたびに変更されたり、動かなくなったり、削除されたりすることがあり、スレッドやマシンに影響するものもあります。",
