@@ -5,7 +5,7 @@ import {
   displayLimitWindows,
   type LimitPool,
   type LimitPoolWindow,
-  withClaudePlanOverrides,
+  withAccountPlans,
 } from "@t3tools/shared/usageLimits";
 import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 import { useNavigate } from "@tanstack/react-router";
@@ -17,7 +17,7 @@ import { providerDriverOrder, sortByProviderOrder } from "../../providerOrder";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { ClaudeAI, OpenAI } from "../Icons";
 import { providerClients } from "../settings/providerDriverMeta";
-import { useClaudePlanOverrides } from "../usage/limitPlanOverrides";
+import { useAccountPlans } from "../usage/accountPlans";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarMenuButton, SidebarMenuItem, useSidebarMobile } from "../ui/sidebar";
 
@@ -76,7 +76,7 @@ export function useSidebarUsage(): {
   readonly now: number;
 } {
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
-  const { overrides } = useClaudePlanOverrides();
+  const plans = useAccountPlans();
   const [now, setNow] = useState(() => Date.now());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a minute timer keeps reset countdowns current while mounted
   useEffect(() => {
@@ -84,7 +84,7 @@ export function useSidebarUsage(): {
     return () => window.clearInterval(id);
   }, []);
   const summaries = sortByProviderOrder(
-    collectLimitPools(withClaudePlanOverrides(collectLimitAccounts(presentations), overrides), now),
+    collectLimitPools(withAccountPlans(collectLimitAccounts(presentations), plans), now),
     providerDriverOrder(presentations),
     (pool) => pool.driver,
   ).flatMap((pool) => {
