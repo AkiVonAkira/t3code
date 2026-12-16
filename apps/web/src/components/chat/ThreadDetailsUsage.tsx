@@ -41,6 +41,7 @@ import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
+import { useClaudePlanOverrides } from "../usage/limitPlanOverrides";
 import { AccountChip, accountInitials } from "../usage/UsageLimitsPooled";
 import { readUsagePagePreferences, saveUsagePagePreferences } from "../usage/usagePagePreferences";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
@@ -108,7 +109,15 @@ export function ThreadDetailsUsage({
   const limitsRef = useRef<HTMLDivElement>(null);
   const nowMinute = useNowMinute();
   const now = Date.parse(`${nowMinute}:00Z`);
-  const resolved = resolveThreadDetailsLimits(providerInstanceId, model, providers, sources, now);
+  const { overrides: planOverrides } = useClaudePlanOverrides();
+  const resolved = resolveThreadDetailsLimits(
+    providerInstanceId,
+    model,
+    providers,
+    sources,
+    now,
+    planOverrides,
+  );
   const quotas = resolveThreadHttpQuotas(providerInstanceId, sources);
 
   const provider = providers.find((entry) => entry.instanceId === providerInstanceId);
@@ -463,12 +472,7 @@ function limitReading(
     pool?.kind === "weekly" && pool.columns.length > 1
       ? pool.columns.filter((column) => column.window !== null)
       : null;
-  let left = pool ? pool.remainingPercent : remainingPercent(window);
-  if (weeklyMembers) {
-    // The Usage page weights some plans by capacity. Here each reporting account counts once.
-    const used = weeklyMembers.reduce((sum, member) => sum + member.window.usedPercent, 0);
-    left = Math.round(100 - used / weeklyMembers.length);
-  }
+  const left = pool ? pool.remainingPercent : remainingPercent(window);
   const displayed = usageLimitDisplayPercent(left, showUsed);
   const pace = pool ? pool.pace : paceOf(window, now);
   const timeLeft = pool ? pool.paceRemainingPercent : paceRemainingPercent(window, now);
