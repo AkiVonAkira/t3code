@@ -986,9 +986,9 @@ function PoolSection({
   return (
     <section
       ref={sectionRef}
-      style={{ ...sectionStyle, flexGrow: windows.length }}
+      style={sectionStyle}
       className={cn(
-        "group/pool relative flex min-h-fit flex-col gap-3 rounded-2xl bg-card px-5 py-4 shadow-xl dark:shadow-black/70 max-sm:px-3.5 max-sm:py-3 ring-1 ring-border/60 ring-inset inset-shadow-2xs inset-shadow-white/5 transition-shadow",
+        "group/pool relative col-span-full grid grid-cols-subgrid grid-rows-[auto_1fr] gap-y-3 rounded-2xl bg-card px-5 py-4 shadow-xl dark:shadow-black/70 max-sm:px-3.5 max-sm:py-3 ring-1 ring-border/60 ring-inset inset-shadow-2xs inset-shadow-white/5 transition-shadow",
         // Lifted while dragged, so it reads as picked up off the page.
         dragging && "z-10 shadow-2xl ring-border",
       )}
@@ -997,7 +997,7 @@ function PoolSection({
       <RedeemScope accounts={pool.accounts.filter((account) => account.redeem)}>
         {(redeems) => (
           <>
-            <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1.5">
+            <div className="col-span-full flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1.5">
               <h2 className="flex items-center gap-2 text-base font-medium text-foreground">
                 <ProviderInstanceIcon
                   driverKind={pool.driver}
@@ -1089,7 +1089,7 @@ function PoolSection({
                 </div>
               ) : null}
             </div>
-            <div className="grid flex-1 auto-rows-[minmax(1.25rem,1fr)] grid-cols-[minmax(10rem,16rem)_minmax(0,1fr)_minmax(8rem,auto)] gap-x-4 gap-y-3 max-sm:grid-cols-1">
+            <div className="col-span-full grid auto-rows-[minmax(1.25rem,1fr)] grid-cols-subgrid gap-y-3">
               {windows.map((window) => {
                 const details =
                   pool.driver === "cursor"
@@ -1190,6 +1190,15 @@ export function UsageLimitsPooled({
       <PoolSection key={pool.driver} pool={pool} now={now} links={links} />
     );
   });
+  // One column grid for every card, so the label column fits the longest label anywhere and
+  // bars start at the same place in each card. Auto rows stretch to share the spare height;
+  // weighted fr rows would inflate the grid's minimum height past the page.
+  const poolGrid =
+    pools.length > 0 ? (
+      <div className="grid flex-1 grid-cols-[minmax(10rem,max-content)_minmax(0,1fr)_auto] content-stretch gap-x-4 gap-y-5 max-sm:grid-cols-1">
+        {poolSections}
+      </div>
+    ) : null;
   return (
     <div className="flex flex-1 flex-col gap-5">
       {pools.length === 0 &&
@@ -1214,11 +1223,11 @@ export function UsageLimitsPooled({
             }}
           >
             <SortableContext items={poolDrivers} strategy={verticalListSortingStrategy}>
-              {poolSections}
+              {poolGrid}
             </SortableContext>
           </DndContext>
         ) : (
-          poolSections
+          poolGrid
         )}
       </SegmentPopoverContext>
       <Popover handle={segmentPopover} actionsRef={segmentPopoverActions}>
