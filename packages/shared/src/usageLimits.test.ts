@@ -974,6 +974,14 @@ describe("pools", () => {
     // Pro 20x holds 20 of the pool's 21 capacity parts.
     expect(pooledWeekly?.remainingPercent).toBe(5);
     expect(
+      [...(pooledWeekly?.shares ?? [])].map(([key, share]) => [key.split(":").at(-1), share]),
+    ).toEqual(
+      expect.arrayContaining([
+        ["pro", 20 / 21],
+        ["plus", 1 / 21],
+      ]),
+    );
+    expect(
       pooledWeekly?.resets.map(({ member, restoresPercent }) => [
         member.account.email,
         restoresPercent,
