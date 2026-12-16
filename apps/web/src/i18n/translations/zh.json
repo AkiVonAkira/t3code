@@ -12167,7 +12167,6 @@
   "b3f11f03195b5d6b": "Weekly",
   "9f8b1dc3189467cc": [["provider"], " usage"],
   "ca61e6c3ed0958af": "Not reported",
-  "5d02c17350296462": [["count"], " out"],
   "e97405b081139de6": [["count"], " at $0 cap"],
   "24db22b8dddd06d3": "Show all accounts",
   "e3305f5f4f7cadf9": ["next in ", ["duration"]],
@@ -12186,5 +12185,7 @@
   "6130e27a2e5a4635": "Claude Max 5x",
   "0c81f51248a8e903": "5x",
   "f2abddebd42f1421": "Claude Max 20x",
-  "a90399e11c73e799": "20x"
+  "a90399e11c73e799": "20x",
+  "64bacb78cc0d3778": [["name"], ": no limit"],
+  "84b7f012ec317799": "No limit"
 }
