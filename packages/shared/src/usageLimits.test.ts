@@ -1235,6 +1235,37 @@ describe("pooled account columns", () => {
     },
   );
 
+  it("counts a Codex account with only a weekly window as untouched session quota", () => {
+    const codex = (key: string, plan: string, windows: LimitAccount["limits"]["windows"]) => ({
+      ...account(key, windows),
+      driver: ProviderDriverKind.make("codex"),
+      plan,
+    });
+    const [pool] = collectLimitPools(
+      [
+        codex("plus", "ChatGPT Plus Subscription", [
+          { ...window, id: "primary", usedPercent: 100 },
+          { ...weekly, id: "secondary", usedPercent: 40 },
+        ]),
+        codex("pro", "ChatGPT Pro 100 Subscription", [
+          { ...weekly, id: "secondary", usedPercent: 10 },
+        ]),
+        codex("blocked", "ChatGPT Plus Subscription", [
+          { ...weekly, id: "secondary", usedPercent: 100 },
+        ]),
+      ],
+      now,
+    );
+    const session = pool?.windows.find((row) => row.kind === "session");
+    // Plus 1 spent, Pro 5 uncapped, blocked Plus 1 spent: 5 of 7 parts left.
+    expect.soft(session?.remainingPercent).toBe(71);
+    expect(
+      Object.fromEntries(
+        session?.members.map((member) => [member.account.key, member.unlimited ?? false]) ?? [],
+      ),
+    ).toEqual({ plus: false, pro: true, blocked: false });
+  });
+
   it("excludes weekly-blocked sessions from the pool without changing snapshots or model allowances", () => {
     const blocked = account("blocked", [
       window,

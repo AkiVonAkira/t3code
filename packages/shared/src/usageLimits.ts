@@ -665,6 +665,8 @@ export interface LimitPoolMember {
   readonly account: LimitAccount;
   readonly window: ServerProviderUsageWindow;
   readonly refillPercent: number;
+  /** The account reports no session cap, so it joins the session pool with its full share. */
+  readonly unlimited?: true;
 }
 
 export interface LimitPoolWindow {
@@ -939,6 +941,32 @@ function compensatedSum(values: readonly number[]): number {
   return sum + correction;
 }
 
+// A Codex or Claude account that reports a weekly window but no session window has no session
+// cap, so it counts as untouched session quota instead of leaving the pool to the capped accounts.
+function addUncappedSessionMembers(
+  accounts: readonly LimitAccount[],
+  byKey: Map<string, LimitPoolMember[]>,
+  now: number,
+) {
+  const driver = accounts[0]?.driver;
+  if (driver !== "codex" && driver !== "claudeAgent") return;
+  const sessions = [...byKey.values()].filter((members) => members[0]!.window.kind === "session");
+  if (sessions.length !== 1) return;
+  const members = sessions[0]!;
+  const template = members[0]!.window;
+  for (const account of accounts) {
+    if (members.some((member) => member.account === account)) continue;
+    if (!account.limits.windows.some((window) => window.kind === "weekly")) continue;
+    const member = poolMember(
+      account,
+      { id: template.id, kind: "session", label: template.label, usedPercent: 0 },
+      now,
+    );
+    // A spent weekly window still blocks it, which poolMember already reports as used.
+    members.push(member.window.usedPercent === 0 ? { ...member, unlimited: true } : member);
+  }
+}
+
 function poolWindows(accounts: readonly LimitAccount[], now: number): readonly LimitPoolWindow[] {
   const byKey = new Map<string, LimitPoolMember[]>();
   for (const account of accounts) {
@@ -954,6 +982,7 @@ function poolWindows(accounts: readonly LimitAccount[], now: number): readonly L
       else byKey.set(key, [member]);
     }
   }
+  addUncappedSessionMembers(accounts, byKey, now);
   const pools = [...byKey].map(([key, members]): LimitPoolWindow => {
     const memberByAccount = new Map(members.map((member) => [member.account.key, member]));
     const first = members[0]!.window;
