@@ -50,6 +50,7 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
+import { toastManager } from "../ui/toast";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
 import { formatResetsIn, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
 import { PROVIDER_PRESENTATION } from "./usageProviders";
@@ -443,24 +444,36 @@ export function UsageLimitsSection({
       ];
     }),
   );
+  const m = useMessages();
   const saveSettings = useAtomCommand(serverEnvironment.updateSettings, "provider order update");
   // One drag here writes each shown environment's provider order, so its picker tabs follow.
   const saveDriverOrder = (driverOrder: ReadonlyArray<string>) => {
     for (const [environmentId, presentation] of selected) {
       const config = presentation.serverConfig;
       if (!config) continue;
-      const preferences = config.settings.providerModelPreferences;
-      const current = sortByProviderOrder(
-        config.providers,
-        savedProviderOrder(preferences),
-        (provider) => provider.instanceId,
-      ).map((provider) => ({ id: provider.instanceId as string, driver: provider.driver }));
-      const next = reorderInstancesByDriver(current, driverOrder);
-      if (next.every((id, index) => id === current[index]?.id)) continue;
-      void prepareModelPreferencesPatch(
-        config.settings,
-        providerOrderPatch(next, preferences),
-      ).then((patch) => saveSettings({ environmentId, input: { patch } }));
+      // One environment that cannot save must not stop the others, and must say so.
+      const saveOne = async () => {
+        const preferences = config.settings.providerModelPreferences;
+        const current = sortByProviderOrder(
+          config.providers,
+          savedProviderOrder(preferences),
+          (provider) => provider.instanceId,
+        ).map((provider) => ({ id: provider.instanceId as string, driver: provider.driver }));
+        const next = reorderInstancesByDriver(current, driverOrder);
+        if (next.every((id, index) => id === current[index]?.id)) return;
+        const patch = await prepareModelPreferencesPatch(
+          config.settings,
+          providerOrderPatch(next, preferences),
+        );
+        await saveSettings({ environmentId, input: { patch } });
+      };
+      saveOne().catch((error: unknown) => {
+        toastManager.add({
+          type: "error",
+          title: m(msg("Provider order not saved")),
+          description: `${presentation.entry.target.label}: ${error instanceof Error ? error.message : String(error)}`,
+        });
+      });
     }
   };
   return (
