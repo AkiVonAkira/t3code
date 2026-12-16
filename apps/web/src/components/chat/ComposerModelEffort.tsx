@@ -355,6 +355,13 @@ function EffortControl(props: { traits: TraitsSelectionInput }) {
   );
 }
 
+/** An unavailable model's name stays out of the effort header; the body says why. */
+function SectionModelLabel(props: { traits: TraitsSelectionInput; label: string }) {
+  const traits = useTraitsSelection(props.traits);
+  if (traits.modelIsUnavailable) return null;
+  return <span className="min-w-0 truncate">{props.label}</span>;
+}
+
 /** The model picker's effort section: the selected model's reasoning levels as segments. */
 export function ComposerEffortSection(props: { traits: TraitsSelectionInput | null }) {
   const picker = use(DockedPickerContext);
@@ -372,7 +379,9 @@ export function ComposerEffortSection(props: { traits: TraitsSelectionInput | nu
             iconClassName="size-3.5"
           />
         ) : null}
-        {props.traits?.modelIsUnavailable ? null : (
+        {props.traits ? (
+          <SectionModelLabel traits={props.traits} label={picker.modelLabel} />
+        ) : (
           <span className="min-w-0 truncate">{picker.modelLabel}</span>
         )}
       </div>
