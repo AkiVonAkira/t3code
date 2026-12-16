@@ -29,6 +29,7 @@ import {
 } from "react";
 
 import { ensureLocalApi } from "../../localApi";
+import { providerDriverOrder, sortByProviderOrder } from "../../providerOrder";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
@@ -804,7 +805,8 @@ export function UsageLimitsPooled({
   presentations,
   now,
 }: {
-  readonly presentations: Parameters<typeof collectLimitAccounts>[0];
+  readonly presentations: Parameters<typeof collectLimitAccounts>[0] &
+    Parameters<typeof providerDriverOrder>[0];
   readonly now: number;
 }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
@@ -812,7 +814,11 @@ export function UsageLimitsPooled({
   const m = useMessages();
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
-  const pools = collectLimitPools(collectLimitAccounts(presentations), now);
+  const pools = sortByProviderOrder(
+    collectLimitPools(collectLimitAccounts(presentations), now),
+    providerDriverOrder(presentations),
+    (pool) => pool.driver,
+  );
   const quotaSources = collectHttpQuotaSources(presentations);
   const notices = collectLimitNotices(presentations, m);
   const externalLinks = collectExternalUsageLinks(presentations, m);
