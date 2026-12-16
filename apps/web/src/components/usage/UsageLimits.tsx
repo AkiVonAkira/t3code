@@ -29,6 +29,7 @@ import {
   usePrimarySettings,
 } from "../../hooks/useSettings";
 import {
+  driverOrderPatch,
   providerOrderPatch,
   reorderInstancesByDriver,
   savedProviderOrder,
@@ -459,6 +460,15 @@ export function UsageLimitsSection({
           savedProviderOrder(preferences),
           (provider) => provider.instanceId,
         ).map((provider) => ({ id: provider.instanceId as string, driver: provider.driver }));
+        await saveSettings({
+          environmentId,
+          input: {
+            patch: await prepareModelPreferencesPatch(
+              config.settings,
+              driverOrderPatch(driverOrder),
+            ),
+          },
+        });
         const next = reorderInstancesByDriver(current, driverOrder);
         if (next.every((id, index) => id === current[index]?.id)) return;
         const patch = await prepareModelPreferencesPatch(
