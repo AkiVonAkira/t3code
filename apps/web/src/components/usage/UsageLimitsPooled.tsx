@@ -592,14 +592,15 @@ function PoolWindowLine({
     reset: restores.get(account.key),
     redeem: redeems.get(account.key) ?? null,
   });
-  // Widest share first, so the bar reads left to right; used mode stacks what each account spent.
+  // Widest segment first, so the bar reads left to right; used mode stacks what each account spent.
+  // A segment's width is its percent scaled by its plan's share of the pool, matching the headline.
   const members = window.members
-    .map((member) => ({
-      member,
-      left: remainingPercent(member.window),
-      shown: usageLimitDisplayPercent(remainingPercent(member.window), showUsed),
-    }))
-    .toSorted((a, b) => b.shown - a.shown);
+    .map((member) => {
+      const left = remainingPercent(member.window);
+      const shown = usageLimitDisplayPercent(left, showUsed);
+      return { member, left, width: shown * (window.shares.get(member.account.key) ?? 0) };
+    })
+    .toSorted((a, b) => b.width - a.width);
   const empty = members.filter(({ left }) => left === 0).length;
   const capped =
     window.kind === "monthly"
@@ -654,12 +655,12 @@ function PoolWindowLine({
             />
           ) : null
         ) : (
-          members.map(({ member, shown }, index) => (
+          members.map(({ member, width }, index) => (
             <LineSegment
               key={member.account.key}
               payload={payloadFor(member.account, member.window)}
               now={now}
-              width={slots > 0 ? shown / slots : 0}
+              width={width}
               color={accountColor(member.account, color)}
               opacity={
                 focus === null

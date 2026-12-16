@@ -678,6 +678,8 @@ export interface LimitPoolWindow {
   >;
   readonly remainingPercent: number;
   readonly usedPercent: number;
+  /** Each member's share of the pool by plan capacity, keyed by account key; sums to 1. */
+  readonly shares: ReadonlyMap<string, number>;
   readonly pace: LimitPace | null;
   readonly paceRemainingPercent: number | null;
   readonly resets: ReadonlyArray<{
@@ -985,6 +987,7 @@ function poolWindows(accounts: readonly LimitAccount[], now: number): readonly L
       ),
       usedPercent: Math.round(clampedUsed),
       remainingPercent: Math.round(100 - clampedUsed),
+      shares: new Map(members.map((m) => [m.account.key, weightOf.get(m)! / totalWeight])),
       pace: meanElapsed === null ? null : paceOfShares(timedUsed, meanElapsed),
       paceRemainingPercent: meanElapsed === null ? null : Math.round((1 - meanElapsed) * 100),
       resets,
