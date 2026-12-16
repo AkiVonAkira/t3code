@@ -664,7 +664,7 @@ function LineSegment({
             <span
               aria-hidden
               className={cn(
-                "relative flex min-w-0 items-center gap-1.5 px-2 text-sm leading-none font-semibold text-foreground tabular-nums text-shadow-xs text-shadow-background",
+                "relative z-10 flex min-w-0 items-center gap-1.5 px-2 text-sm leading-none font-semibold text-foreground tabular-nums text-shadow-xs text-shadow-background",
                 width < 25 && "max-sm:hidden",
               )}
             >
@@ -778,10 +778,8 @@ function PoolWindowLine({
         ref={barRef}
         className="relative h-full max-h-10 min-h-7 min-w-0 max-sm:order-last max-sm:col-span-2"
       >
-        <div
-          className="absolute inset-0 flex overflow-hidden rounded-md bg-muted"
-          style={paceMark?.gap}
-        >
+        {/* Stacked bottom to top: fills, the pace tick, then each segment's badge and figure. */}
+        <div className="absolute inset-0 isolate flex overflow-hidden rounded-md bg-muted">
           {pinned ? (
             own && percent !== null ? (
               <LineSegment
@@ -821,14 +819,14 @@ function PoolWindowLine({
               style={{ width: `${refillBand}%`, ...hatch(color) }}
             />
           ) : null}
+          {paceMark ? (
+            <span
+              aria-hidden
+              className="pointer-events-none absolute inset-y-1 w-1 -translate-x-1/2 rounded-full bg-foreground/70 shadow-md"
+              style={paceMark.tick}
+            />
+          ) : null}
         </div>
-        {paceMark ? (
-          <span
-            aria-hidden
-            className="pointer-events-none absolute inset-y-1 w-0.5 -translate-x-1/2 rounded-full bg-foreground"
-            style={paceMark.tick}
-          />
-        ) : null}
       </div>
       <span className="flex min-w-0 items-center justify-end gap-1.5 truncate text-xs whitespace-nowrap text-muted-foreground tabular-nums">
         {pinned ? (
