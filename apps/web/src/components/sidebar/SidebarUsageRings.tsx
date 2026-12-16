@@ -12,6 +12,7 @@ import { useGT, useMessages } from "gt-react";
 import { memo, useEffect, useState } from "react";
 
 import { environmentPresentations } from "../../state/presentation";
+import { providerDriverOrder, sortByProviderOrder } from "../../providerOrder";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { ClaudeAI, OpenAI } from "../Icons";
 import { providerClients } from "../settings/providerDriverMeta";
@@ -79,7 +80,11 @@ export function useSidebarUsage(): {
     const id = window.setInterval(() => setNow(Date.now()), 60_000);
     return () => window.clearInterval(id);
   }, []);
-  const summaries = collectLimitPools(collectLimitAccounts(presentations), now).flatMap((pool) => {
+  const summaries = sortByProviderOrder(
+    collectLimitPools(collectLimitAccounts(presentations), now),
+    providerDriverOrder(presentations),
+    (pool) => pool.driver,
+  ).flatMap((pool) => {
     const summary = summarize(pool);
     return summary ? [summary] : [];
   });

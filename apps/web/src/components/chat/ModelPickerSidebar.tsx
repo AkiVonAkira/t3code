@@ -1,9 +1,29 @@
 import { Toolbar } from "@base-ui/react/toolbar";
+import { closestCenter, DndContext, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
+import { restrictToHorizontalAxis, restrictToParentElement } from "@dnd-kit/modifiers";
+import {
+  arrayMove,
+  horizontalListSortingStrategy,
+  SortableContext,
+  useSortable,
+} from "@dnd-kit/sortable";
+import { CSS as DndCSS } from "@dnd-kit/utilities";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { memo, type Dispatch, type SetStateAction, useState } from "react";
+import {
+  type CSSProperties,
+  type Dispatch,
+  type KeyboardEvent,
+  memo,
+  type PointerEvent,
+  type Ref,
+  type SetStateAction,
+  useRef,
+  useState,
+} from "react";
 import { msg, T, useMessages } from "gt-react";
 import { PlusIcon, StarIcon } from "lucide-react";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import { unpreventedPointerDown } from "./ModelListRow";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "~/lib/utils";
 import type { MessageResolver } from "../../i18n/messages";
@@ -49,7 +69,7 @@ const PICKER_TOOLTIP_SIDE_OFFSET = 6;
 const RAIL_BUTTON_CLASS_NAME =
   "relative isolate flex h-8 w-8.5 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors hover:bg-foreground/10 focus-visible:bg-foreground/10 focus-visible:outline-none aria-pressed:bg-primary/30 forced-colors:aria-pressed:outline-2 forced-colors:aria-pressed:outline-solid forced-colors:aria-pressed:-outline-offset-2";
 
-const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
+type ModelPickerSidebarItemProps = {
   entry: ProviderInstanceEntry;
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
   badgeText: string | undefined;
@@ -61,7 +81,60 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
   messageResolver: MessageResolver;
   onSelectInstance: (instanceId: ProviderInstanceId | "favorites") => void;
   setHoveredInstanceId: Dispatch<SetStateAction<ProviderInstanceId | null>>;
-}) {
+  /** Set inside the sortable rail: the tab drags and moves with Alt+Left/Right. */
+  onMoveBy?: ((instanceId: ProviderInstanceId, step: -1 | 1) => void) | undefined;
+};
+
+const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(
+  props: ModelPickerSidebarItemProps,
+) {
+  return props.onMoveBy ? (
+    <SortableModelPickerSidebarItem {...props} onMoveBy={props.onMoveBy} />
+  ) : (
+    <ModelPickerSidebarItemView {...props} />
+  );
+});
+
+function SortableModelPickerSidebarItem(
+  props: ModelPickerSidebarItemProps & {
+    onMoveBy: NonNullable<ModelPickerSidebarItemProps["onMoveBy"]>;
+  },
+) {
+  const { instanceId } = props.entry;
+  const sortable = useSortable({ id: instanceId });
+  const sortablePointerDown = sortable.listeners?.onPointerDown;
+  return (
+    <ModelPickerSidebarItemView
+      {...props}
+      itemRef={sortable.setNodeRef}
+      buttonRef={sortable.setActivatorNodeRef}
+      itemStyle={{
+        transform: DndCSS.Translate.toString(sortable.transform),
+        transition: sortable.transition,
+      }}
+      dragging={sortable.isDragging}
+      onButtonPointerDown={(event) => sortablePointerDown?.(unpreventedPointerDown(event))}
+      onButtonKeyDown={(event) => {
+        if (!event.altKey || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+        event.preventDefault();
+        event.stopPropagation();
+        (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
+        props.onMoveBy(instanceId, event.key === "ArrowLeft" ? -1 : 1);
+      }}
+    />
+  );
+}
+
+function ModelPickerSidebarItemView(
+  props: ModelPickerSidebarItemProps & {
+    itemRef?: Ref<HTMLDivElement>;
+    buttonRef?: (element: HTMLElement | null) => void;
+    itemStyle?: CSSProperties;
+    dragging?: boolean;
+    onButtonPointerDown?: (event: PointerEvent<HTMLElement>) => void;
+    onButtonKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
+  },
+) {
   const isUnavailable = !isProviderInstancePickerReady(props.entry);
   const isContextDisabled = props.disabledInstanceIds?.has(props.entry.instanceId) ?? false;
   const unavailableSelectionIsReachable =
@@ -76,6 +149,10 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
 
   const button = (
     <Toolbar.Button
+      ref={props.buttonRef}
+      {...(props.onMoveBy ? { "aria-keyshortcuts": "Alt+ArrowLeft Alt+ArrowRight" } : {})}
+      onPointerDown={props.onButtonPointerDown}
+      onKeyDown={props.onButtonKeyDown}
       className={cn(
         RAIL_BUTTON_CLASS_NAME,
         isDisabled && "opacity-50 cursor-not-allowed hover:bg-transparent",
@@ -124,7 +201,12 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
   const trigger = isDisabled ? <span className="relative block">{button}</span> : button;
 
   return (
-    <div className="relative shrink-0" data-model-picker-provider={props.entry.instanceId}>
+    <div
+      ref={props.itemRef}
+      style={props.itemStyle}
+      className={cn("relative shrink-0", props.dragging && "z-10")}
+      data-model-picker-provider={props.entry.instanceId}
+    >
       <Tooltip>
         <TooltipTrigger render={trigger} />
         <TooltipPopup
@@ -137,7 +219,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
       </Tooltip>
     </div>
   );
-});
+}
 
 export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
   selectedInstanceId: ProviderInstanceId | "favorites";
@@ -152,10 +234,48 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
   getDisabledInstanceTooltip?: (entry: ProviderInstanceEntry) => string;
   /** Pins an Add provider action after the scrolling provider list. */
   onAddProvider?: () => void;
+  /** Lets the provider tabs drag, or move with Alt+Left/Right, into a new order. */
+  onReorder?: (instanceIds: ReadonlyArray<string>) => void;
 }) {
   const m = useMessages();
-  const showFavorites = props.showFavorites ?? true;
   const [hoveredInstanceId, setHoveredInstanceId] = useState<ProviderInstanceId | null>(null);
+  const railRef = useRef<HTMLDivElement>(null);
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const { onReorder } = props;
+  const ids = props.instanceEntries.map((entry) => entry.instanceId as string);
+  const reorderable = onReorder !== undefined && ids.length > 1;
+  const moveBy = (instanceId: ProviderInstanceId, step: -1 | 1) => {
+    const from = ids.indexOf(instanceId);
+    const to = from + step;
+    if (!onReorder || from < 0 || to < 0 || to >= ids.length) return;
+    onReorder(arrayMove(ids, from, to));
+    // The rail re-renders the tab in its new place; keep the keyboard on it.
+    requestAnimationFrame(() =>
+      railRef.current
+        ?.querySelector<HTMLElement>(
+          `[data-model-picker-provider="${CSS.escape(instanceId)}"] button`,
+        )
+        ?.focus({ preventScroll: true }),
+    );
+  };
+  const items = props.instanceEntries.map((entry) => (
+    <ModelPickerSidebarItem
+      key={entry.instanceId}
+      entry={entry}
+      instanceEntries={props.instanceEntries}
+      badgeText={props.badgeTextByInstanceId.get(entry.instanceId)}
+      selected={props.selectedInstanceId === entry.instanceId}
+      hovered={hoveredInstanceId === entry.instanceId}
+      disabledInstanceIds={props.disabledInstanceIds}
+      selectableUnavailableInstanceIds={props.selectableUnavailableInstanceIds}
+      getDisabledInstanceTooltip={props.getDisabledInstanceTooltip}
+      messageResolver={m}
+      onSelectInstance={props.onSelectInstance}
+      setHoveredInstanceId={setHoveredInstanceId}
+      onMoveBy={reorderable ? moveBy : undefined}
+    />
+  ));
+  const showFavorites = props.showFavorites ?? true;
   return (
     <Toolbar.Root
       className="flex shrink-0 items-center gap-0.5 px-2 pt-1.5 pb-1"
@@ -199,22 +319,27 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
             </div>
           ) : null}
 
-          {props.instanceEntries.map((entry) => (
-            <ModelPickerSidebarItem
-              key={entry.instanceId}
-              entry={entry}
-              instanceEntries={props.instanceEntries}
-              badgeText={props.badgeTextByInstanceId.get(entry.instanceId)}
-              selected={props.selectedInstanceId === entry.instanceId}
-              hovered={hoveredInstanceId === entry.instanceId}
-              disabledInstanceIds={props.disabledInstanceIds}
-              selectableUnavailableInstanceIds={props.selectableUnavailableInstanceIds}
-              getDisabledInstanceTooltip={props.getDisabledInstanceTooltip}
-              messageResolver={m}
-              onSelectInstance={props.onSelectInstance}
-              setHoveredInstanceId={setHoveredInstanceId}
-            />
-          ))}
+          {reorderable ? (
+            <DndContext
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              modifiers={[restrictToHorizontalAxis, restrictToParentElement]}
+              onDragEnd={({ active, over }) => {
+                if (!over || active.id === over.id) return;
+                const from = ids.indexOf(String(active.id));
+                const to = ids.indexOf(String(over.id));
+                if (from >= 0 && to >= 0) onReorder(arrayMove(ids, from, to));
+              }}
+            >
+              <SortableContext items={ids} strategy={horizontalListSortingStrategy}>
+                <div ref={railRef} className="flex items-center gap-0.5">
+                  {items}
+                </div>
+              </SortableContext>
+            </DndContext>
+          ) : (
+            items
+          )}
         </div>
       </div>
       {props.onAddProvider ? (

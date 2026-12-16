@@ -78,6 +78,7 @@ import {
   type ProviderInstanceEntry,
 } from "../../providerInstances";
 import { providerModelKey, sortProviderModelItems } from "@t3tools/client-runtime/model-ordering";
+import { providerOrderPatch, savedProviderOrder, sortByProviderOrder } from "../../providerOrder";
 import { hasRuntimeModelCatalog } from "../../providerModels";
 
 export interface ModelEffortLevels {
@@ -399,7 +400,6 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     searchInputRef,
     keybindings: providedKeybindings,
     modelOptionsByInstance,
-    instanceEntries,
     getModelDisabledReason,
     onInstanceModelChange,
     onToggleModel,
@@ -426,6 +426,23 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     readonly keys: ReadonlyArray<string>;
     readonly basis: unknown;
   } | null>(null);
+  const [pendingProviderOrder, setPendingProviderOrder] = useState<{
+    readonly ids: ReadonlyArray<string>;
+    readonly basis: unknown;
+  } | null>(null);
+  const providerOrder =
+    pendingProviderOrder?.basis === providerModelPreferences
+      ? pendingProviderOrder.ids
+      : savedProviderOrder(providerModelPreferences);
+  const instanceEntries = sortByProviderOrder(
+    props.instanceEntries,
+    providerOrder,
+    (entry) => entry.instanceId,
+  );
+  const reorderProviders = (ids: ReadonlyArray<string>) => {
+    setPendingProviderOrder({ ids, basis: providerModelPreferences });
+    void saveModelPreferences(providerOrderPatch(ids, providerModelPreferences));
+  };
   const activeEntry = props.instanceEntries.find(
     (entry) => entry.instanceId === props.activeInstanceId,
   );
@@ -956,7 +973,6 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     props.environmentId !== null &&
     props.environmentId !== undefined &&
     !isSearching &&
-    onToggleModel === undefined &&
     subProviderSections === null &&
     reorderKeys.length > 1;
   const reorderKeySet = new Set(reorderable ? reorderKeys : []);
@@ -1258,6 +1274,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 instanceEntries={sidebarInstanceEntries}
                 badgeTextByInstanceId={badgeTextByInstanceId}
                 showFavorites
+                {...(props.environmentId && !isLocked ? { onReorder: reorderProviders } : {})}
                 {...(props.onAddProvider ? { onAddProvider: props.onAddProvider } : {})}
                 {...(selectableUnavailableInstanceIds ? { selectableUnavailableInstanceIds } : {})}
                 {...(lockedDisabledInstanceIds

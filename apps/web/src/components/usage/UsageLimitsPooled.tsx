@@ -37,6 +37,7 @@ import {
 
 import { ensureLocalApi } from "../../localApi";
 import { useLocalStorage, writeLocalStorageValue } from "../../hooks/useLocalStorage";
+import { providerDriverOrder, sortByProviderOrder } from "../../providerOrder";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import {
@@ -901,7 +902,7 @@ export function UsageLimitsPooled({
   presentations,
   now,
 }: {
-  readonly presentations: LimitPresentations;
+  readonly presentations: LimitPresentations & Parameters<typeof providerDriverOrder>[0];
   readonly now: number;
 }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
@@ -910,7 +911,11 @@ export function UsageLimitsPooled({
   const [showOtherModels] = useLocalStorage(SHOW_OTHER_MODELS_KEY, false, Schema.Boolean);
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
-  const pools = collectLimitPools(collectLimitAccounts(presentations), now);
+  const pools = sortByProviderOrder(
+    collectLimitPools(collectLimitAccounts(presentations), now),
+    providerDriverOrder(presentations),
+    (pool) => pool.driver,
+  );
   const quotaSources = collectHttpQuotaSources(presentations);
   const notices = collectLimitNotices(presentations, m);
   const externalLinks = collectExternalUsageLinks(presentations, m);
