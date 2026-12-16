@@ -22,6 +22,7 @@ import {
   usageLimitDisplayPercent,
   resolveNewThreadModelSelection,
   unshownFailedHubAccounts,
+  withClaudePlanOverrides,
 } from "./usageLimits.ts";
 
 const now = Date.parse("2026-09-03T12:00:00.000Z");
@@ -987,6 +988,46 @@ describe("pools", () => {
         restoresPercent,
       ]),
     ).toContainEqual(["pro@example.com", 95]);
+  });
+
+  it("weights Claude accounts by their plan label or the tier the user picked", () => {
+    const accounts = collectLimitAccounts(
+      new Map([
+        [
+          EnvironmentId.make("env-a"),
+          {
+            ...laptop,
+            serverConfig: {
+              providers: [],
+              usageLimitSources: [
+                {
+                  ...source,
+                  accounts: [
+                    ["max", "Claude Ultra Subscription", 0],
+                    ["hub", "Claude Subscription", 100],
+                  ].map(([id, plan, usedPercent]) => ({
+                    id: String(id),
+                    email: `${id}@example.com`,
+                    driver: ProviderDriverKind.make("claudeAgent"),
+                    plan: String(plan),
+                    usageLimits: {
+                      checkedAt,
+                      windows: [{ ...weekly, id: "seven_day", usedPercent: Number(usedPercent) }],
+                    },
+                  })),
+                },
+              ],
+            },
+          },
+        ],
+      ]),
+    );
+    const weeklyLeft = (overrides: Parameters<typeof withClaudePlanOverrides>[1]) =>
+      collectLimitPools(withClaudePlanOverrides(accounts, overrides), now)[0]?.windows[0]
+        ?.remainingPercent;
+    // "Claude Subscription" names no tier, so it counts as Pro: Max 20x full beside it is 20 of 21.
+    expect(weeklyLeft({})).toBe(95);
+    expect(weeklyLeft({ "claudeAgent:hub@example.com": "Ultra" })).toBe(50);
   });
 
   it("pools windows by id across accounts and orders resets by when they land", () => {
