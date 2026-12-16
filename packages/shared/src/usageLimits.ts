@@ -839,16 +839,40 @@ const CODEX_PLAN_CAPACITY: Record<string, number> = {
   "ChatGPT Pro 100 Subscription": 5,
   "ChatGPT Pro 200 Subscription": 20,
 };
-// Claude's published plan multipliers describe the session allowance only.
-const CLAUDE_SESSION_CAPACITY: Record<string, number> = { Pro: 1, Max: 5, Ultra: 20 };
+// Claude's Max 5x and 20x multipliers, applied to the weekly windows too. T3 labels Max 20x "Ultra".
+const CLAUDE_PLAN_CAPACITY: Record<ClaudePlanTier, number> = { Pro: 1, Max: 5, Ultra: 20 };
+export const CLAUDE_PLAN_TIERS = ["Pro", "Max", "Ultra"] as const;
+export type ClaudePlanTier = (typeof CLAUDE_PLAN_TIERS)[number];
+
+/** The tier in a Claude plan label such as "Claude Max Subscription", or undefined. */
+export function claudePlanTier(plan: string | undefined): ClaudePlanTier | undefined {
+  const tier = plan?.replace(/^Claude\s+/i, "").replace(/\s+Subscription$/i, "");
+  return CLAUDE_PLAN_TIERS.find((candidate) => candidate === tier);
+}
+
+/** Identity for a user-chosen plan, stable across environments that list the same account. */
+export function limitAccountPlanKey(account: Pick<LimitAccount, "driver" | "email" | "key">) {
+  return `${account.driver}:${(account.email ?? account.key).toLowerCase()}`;
+}
+
+/** Applies user-chosen Claude tiers, keyed by `limitAccountPlanKey`, over the reported plans. */
+export function withClaudePlanOverrides(
+  accounts: readonly LimitAccount[],
+  overrides: Readonly<Record<string, ClaudePlanTier>>,
+): readonly LimitAccount[] {
+  return accounts.map((account) => {
+    const tier =
+      account.driver === "claudeAgent" ? overrides[limitAccountPlanKey(account)] : undefined;
+    return tier ? { ...account, plan: `Claude ${tier} Subscription` } : account;
+  });
+}
 
 function planCapacity(account: LimitAccount, kind: ServerProviderUsageWindow["kind"]) {
-  if (!account.plan) return undefined;
-  if (account.driver === "codex" && (kind === "session" || kind === "weekly")) {
-    return CODEX_PLAN_CAPACITY[account.plan];
-  }
-  if (account.driver === "claudeAgent" && kind === "session") {
-    return CLAUDE_SESSION_CAPACITY[account.plan];
+  if (!account.plan || (kind !== "session" && kind !== "weekly")) return undefined;
+  if (account.driver === "codex") return CODEX_PLAN_CAPACITY[account.plan];
+  if (account.driver === "claudeAgent") {
+    const tier = claudePlanTier(account.plan);
+    return tier ? CLAUDE_PLAN_CAPACITY[tier] : undefined;
   }
   return undefined;
 }
@@ -935,11 +959,8 @@ function poolWindows(accounts: readonly LimitAccount[], now: number): readonly L
     const memberByAccount = new Map(members.map((member) => [member.account.key, member]));
     const first = members[0]!.window;
     const id = members[0]!.account.driver === "codex" ? key : first.id;
-    // One unknown plan makes the pool incomparable by plan, so every member then counts once.
-    const capacities = members.map((m) => planCapacity(m.account, first.kind));
-    const weights = capacities.every((capacity) => capacity !== undefined)
-      ? capacities
-      : members.map(() => 1);
+    // An unknown plan counts as the base tier, so one unlabeled account cannot undo the others.
+    const weights = members.map((m) => planCapacity(m.account, first.kind) ?? 1);
     const weightOf = new Map(members.map((m, index) => [m, weights[index]!]));
     const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
     // Sum in value order so reset order cannot change the rounded result.
