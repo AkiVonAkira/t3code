@@ -603,7 +603,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         }}
         initialFocus={isCoarsePointer ? popupRef : docked ? focusSearchOnOpen : searchInputRef}
         align={props.popupAlign ?? "start"}
-        disableAnchorTracking
+        disableAnchorTracking={docked}
         // Docked, the popup opens above the composer and slides over it when that space is short,
         // so a short window gets its full height (Floating UI sizes to the viewport) instead of a sliver.
         {...(docked
