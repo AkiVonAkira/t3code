@@ -424,17 +424,16 @@ function tightestWindow(windows: readonly LimitPoolWindow[], accountKey: string)
   return lowest;
 }
 
-function accountColor(account: LimitAccount, fallback: string): string {
-  return normalizeProviderAccentColor(account.accentColor) ?? fallback;
+// A bare 45° gradient repeats every 5√2px, so some stripes rasterize thinner; a whole-pixel tile doesn't.
+function hatch(color: string): CSSProperties {
+  return {
+    backgroundImage: `repeating-linear-gradient(135deg, transparent 0 1px, ${color} 1px 2px, transparent 2px 50%)`,
+    backgroundSize: "7px 7px",
+  };
 }
 
-/** Text that reads on a bar: the foreground fill flips with the theme, light hex fills get dark text. */
-function textOn(color: string): string {
-  if (color.includes("foreground")) return "text-background";
-  const hex = /^#([0-9a-f]{6})$/i.exec(color)?.[1];
-  if (!hex) return "text-white";
-  const [r, g, b] = [0, 2, 4].map((at) => Number.parseInt(hex.slice(at, at + 2), 16) / 255);
-  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! > 0.6 ? "text-black/80" : "text-white";
+function accountColor(account: LimitAccount, fallback: string): string {
+  return normalizeProviderAccentColor(account.accentColor) ?? fallback;
 }
 
 /**
@@ -581,59 +580,6 @@ function AccountDot({
   );
 }
 
-function AccountProfile({
-  account,
-  left,
-  color,
-  active,
-  dimmed,
-  onHover,
-  onPin,
-}: {
-  readonly account: LimitAccount;
-  readonly left: number | null;
-  readonly color: string;
-  readonly active: boolean;
-  readonly dimmed: boolean;
-  readonly onHover: (key: string | null) => void;
-  readonly onPin: () => void;
-}) {
-  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
-  const gt = useGT();
-  const name =
-    account.displayName ??
-    (account.email
-      ? accountInitials(account.email)
-      : (providerClients.get(account.driver)?.label ?? String(account.driver)));
-  const detail = account.plan ?? (account.email ? gt`Account` : null);
-  const value = left === null ? null : showUsed ? usageLimitDisplayPercent(left, true) : left;
-  return (
-    <div
-      className={cn(
-        "inline-flex min-w-0 items-center gap-1 rounded-full border border-border/70 bg-muted/25 pe-1.5 ps-0.5 py-0.5 transition-opacity",
-        dimmed && "opacity-40",
-      )}
-    >
-      <AccountDot
-        account={account}
-        left={left}
-        color={color}
-        active={active}
-        dimmed={false}
-        onHover={onHover}
-        onPin={onPin}
-      />
-      <span className="flex min-w-0 flex-col items-start leading-none">
-        <span className="max-w-20 truncate text-3xs font-semibold text-foreground">{name}</span>
-        <span className="flex max-w-20 items-center gap-1 truncate text-4xs text-muted-foreground">
-          {detail ? <span className="truncate">{detail}</span> : null}
-          {value !== null ? <span className="tabular-nums">{value}%</span> : null}
-        </span>
-      </span>
-    </div>
-  );
-}
-
 /** One account's share of a pool bar; hovering opens the shared account popover. */
 function LineSegment({
   payload,
@@ -660,9 +606,8 @@ function LineSegment({
     account.displayName ?? (account.email ? accountInitials(account.email) : account.driver);
   const resetsIn = formatResetsIn(window, now, m);
   const shown = usageLimitDisplayPercent(remaining, showUsed);
-  const short = account.email ? accountInitials(account.email) : null;
-  // Widths are percent of the bar; text shows only where it fits.
-  const inside = width >= 14 && short ? `${short} ${shown}%` : width >= 7 ? `${shown}%` : null;
+  // Widths are percent of the bar; the chip and the figure show only where they fit.
+  const chip = width >= 10 && account.email ? account.email : null;
   return (
     <PopoverTrigger
       handle={popover}
@@ -681,19 +626,24 @@ function LineSegment({
             .join(", ")}
           onPointerEnter={() => onHover(account.key)}
           onPointerLeave={() => onHover(null)}
-          className="flex h-full min-w-0 shrink-0 cursor-pointer items-center overflow-hidden border-e border-background outline-none transition-opacity last:border-e-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[popup-open]:opacity-100!"
-          style={{ width: `${width}%`, backgroundColor: color, opacity }}
+          className="group/segment relative flex h-full min-w-0 shrink-0 cursor-pointer items-center overflow-hidden border-e-2 border-background outline-none last:border-e-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          style={{ width: `${width}%` }}
         >
-          {inside ? (
+          <span
+            aria-hidden
+            className="absolute inset-0 transition-opacity group-data-[popup-open]/segment:opacity-70!"
+            style={{ backgroundColor: color, opacity }}
+          />
+          {width >= 8 ? (
             <span
               aria-hidden
               className={cn(
-                "truncate px-2 text-2xs leading-none font-semibold tabular-nums",
-                textOn(color),
+                "relative flex min-w-0 items-center gap-1.5 px-1.5 text-xs leading-none font-semibold text-foreground tabular-nums",
                 width < 25 && "max-sm:hidden",
               )}
             >
-              {inside}
+              {chip ? <AccountChip email={chip} /> : null}
+              <span className="truncate">{shown}%</span>
             </span>
           ) : null}
         </button>
@@ -751,6 +701,10 @@ function PoolWindowLine({
           .length
       : 0;
   const nextRefill = window.resets.find((reset) => reset.at > now && reset.restoresPercent > 0);
+  const filled = members.reduce((sum, { width }) => sum + width, 0);
+  // Striped space after the fill is what the next reset gives back.
+  const refillBand =
+    pinned || showUsed || !nextRefill ? 0 : Math.min(nextRefill.restoresPercent, 100 - filled);
   const ownLeft = own ? remainingPercent(own) : null;
   const percent = pinned
     ? ownLeft === null
@@ -793,7 +747,7 @@ function PoolWindowLine({
               now={now}
               width={percent}
               color={accountColor(pinned, color)}
-              opacity={0.85}
+              opacity={0.5}
               onHover={() => undefined}
             />
           ) : null
@@ -808,16 +762,23 @@ function PoolWindowLine({
               opacity={
                 focus === null
                   ? index % 2 === 0
-                    ? 0.85
-                    : 0.6
+                    ? 0.45
+                    : 0.32
                   : focus === member.account.key
-                    ? 1
-                    : 0.2
+                    ? 0.7
+                    : 0.12
               }
               onHover={onHover}
             />
           ))
         )}
+        {refillBand > 0 ? (
+          <span
+            aria-hidden
+            className="pointer-events-none h-full shrink-0 opacity-40"
+            style={{ width: `${refillBand}%`, ...hatch(color) }}
+          />
+        ) : null}
         {!pinned && window.paceRemainingPercent !== null ? (
           <span
             aria-hidden
@@ -966,7 +927,7 @@ function SortablePoolSection(
         }
         sortableKeyDown?.(event);
       }}
-      className="absolute -start-7 top-0 flex h-5 w-5 cursor-grab touch-none items-center justify-center rounded-sm text-muted-foreground opacity-0 outline-none transition-opacity group-hover/pool:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:cursor-grabbing aria-pressed:opacity-100 pointer-coarse:opacity-100"
+      className="absolute -start-7 top-1 flex h-5 w-5 cursor-grab touch-none items-center justify-center rounded-sm text-muted-foreground opacity-0 outline-none transition-opacity group-hover/pool:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:cursor-grabbing aria-pressed:opacity-100 pointer-coarse:opacity-100"
     >
       <GripVerticalIcon aria-hidden className="size-4" />
     </button>
@@ -1030,7 +991,11 @@ function PoolSection({
     <section
       ref={sectionRef}
       style={{ ...sectionStyle, flexGrow: windows.length }}
-      className={cn("group/pool relative flex min-h-fit flex-col gap-3", dragging && "z-10")}
+      className={cn(
+        "group/pool relative flex min-h-fit flex-col gap-3 rounded-xl",
+        // Lifted while dragged, so it does not slide transparently over the rows it passes.
+        dragging && "z-10 -mx-3 -my-2 bg-popover px-3 py-2 shadow-lg ring-1 ring-border ring-inset",
+      )}
     >
       {dragHandle}
       <RedeemScope accounts={pool.accounts.filter((account) => account.redeem)}>
@@ -1099,7 +1064,7 @@ function PoolSection({
               {multi ? (
                 <div className="ms-auto flex flex-wrap items-center justify-end gap-1.5">
                   {strip.map(({ account, left }) => (
-                    <AccountProfile
+                    <AccountDot
                       key={account.key}
                       account={account}
                       left={left}
