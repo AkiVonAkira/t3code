@@ -12892,13 +12892,6 @@
   "090b3d8af4024674": "Output tokens per second over the last 5 model responses",
   "eea0b47274ffb01d": "Cache",
   "5a190bf0965128dc": "Share of the latest request's input read from the prompt cache",
-  "024cdf9da22d54d9": "Claude plan",
-  "8202f75a70702e50": "Claude Pro",
-  "e86bcdf855deea56": "Pro",
-  "6130e27a2e5a4635": "Claude Max 5x",
-  "0c81f51248a8e903": "5x",
-  "f2abddebd42f1421": "Claude Max 20x",
-  "a90399e11c73e799": "20x",
   "64bacb78cc0d3778": [["name"], ": no limit"],
   "84b7f012ec317799": "No limit"
 }

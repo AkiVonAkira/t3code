@@ -390,6 +390,8 @@ export interface LimitAccount {
     | undefined;
   readonly email: string | undefined;
   readonly plan: string | undefined;
+  /** The plan's quota as a multiple of the provider's base paid plan, when a hub reports it. */
+  readonly capacity?: number;
   readonly accentColor: string | undefined;
   readonly environments: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
@@ -860,35 +862,45 @@ const CODEX_PLAN_CAPACITY: Record<string, number> = {
   "ChatGPT Pro 200 Subscription": 20,
 };
 // Claude's Max 5x and 20x multipliers, applied to the weekly windows too. T3 labels Max 20x "Ultra".
+const CLAUDE_PLAN_TIERS = ["Pro", "Max", "Ultra"] as const;
+type ClaudePlanTier = (typeof CLAUDE_PLAN_TIERS)[number];
 const CLAUDE_PLAN_CAPACITY: Record<ClaudePlanTier, number> = { Pro: 1, Max: 5, Ultra: 20 };
-export const CLAUDE_PLAN_TIERS = ["Pro", "Max", "Ultra"] as const;
-export type ClaudePlanTier = (typeof CLAUDE_PLAN_TIERS)[number];
 
 /** The tier in a Claude plan label such as "Claude Max Subscription", or undefined. */
-export function claudePlanTier(plan: string | undefined): ClaudePlanTier | undefined {
+function claudePlanTier(plan: string | undefined): ClaudePlanTier | undefined {
   const tier = plan?.replace(/^Claude\s+/i, "").replace(/\s+Subscription$/i, "");
   return CLAUDE_PLAN_TIERS.find((candidate) => candidate === tier);
 }
 
-/** Identity for a user-chosen plan, stable across environments that list the same account. */
-export function limitAccountPlanKey(account: Pick<LimitAccount, "driver" | "email" | "key">) {
-  return `${account.driver}:${(account.email ?? account.key).toLowerCase()}`;
+/** A plan a hub reports for an account, with its quota as a multiple of the base paid plan. */
+export interface LimitAccountPlan {
+  readonly plan: string;
+  readonly capacity: number;
 }
 
-/** Applies user-chosen Claude tiers, keyed by `limitAccountPlanKey`, over the reported plans. */
-export function withClaudePlanOverrides(
+/** Identity for a hub-reported plan, stable across environments that list the same account. */
+export function limitAccountPlanKey(driver: string, email: string) {
+  return `${driver}:${email.toLowerCase()}`;
+}
+
+/** Applies hub-reported plans, keyed by `limitAccountPlanKey`, over the plans T3 reports. */
+export function withAccountPlans(
   accounts: readonly LimitAccount[],
-  overrides: Readonly<Record<string, ClaudePlanTier>>,
+  plans: ReadonlyMap<string, LimitAccountPlan>,
 ): readonly LimitAccount[] {
+  if (plans.size === 0) return accounts;
   return accounts.map((account) => {
-    const tier =
-      account.driver === "claudeAgent" ? overrides[limitAccountPlanKey(account)] : undefined;
-    return tier ? { ...account, plan: `Claude ${tier} Subscription` } : account;
+    const found = account.email
+      ? plans.get(limitAccountPlanKey(account.driver, account.email))
+      : undefined;
+    return found ? { ...account, plan: found.plan, capacity: found.capacity } : account;
   });
 }
 
 function planCapacity(account: LimitAccount, kind: ServerProviderUsageWindow["kind"]) {
-  if (!account.plan || (kind !== "session" && kind !== "weekly")) return undefined;
+  if (kind !== "session" && kind !== "weekly") return undefined;
+  if (account.capacity) return account.capacity;
+  if (!account.plan) return undefined;
   if (account.driver === "codex") return CODEX_PLAN_CAPACITY[account.plan];
   if (account.driver === "claudeAgent") {
     const tier = claudePlanTier(account.plan);

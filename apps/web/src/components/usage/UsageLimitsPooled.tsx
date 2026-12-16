@@ -1,7 +1,5 @@
 import {
   CHATGPT_USAGE_URL,
-  CLAUDE_PLAN_TIERS,
-  claudePlanTier,
   collectHttpQuotaSources,
   collectLimitAccounts,
   collectLimitPools,
@@ -10,12 +8,11 @@ import {
   type LimitPool,
   type LimitPoolMember,
   type LimitPoolWindow,
-  limitAccountPlanKey,
   paceRemainingPercent,
   remainingPercent,
   usageLimitDisplayPercent,
   type ResetCreditChoice,
-  withClaudePlanOverrides,
+  withAccountPlans,
 } from "@t3tools/shared/usageLimits";
 import { T, Var, useGT, useMessages } from "gt-react";
 import {
@@ -74,8 +71,7 @@ import { Button } from "../ui/button";
 import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
-import { Toggle, ToggleGroup } from "../ui/toggle-group";
-import { useClaudePlanOverrides } from "./limitPlanOverrides";
+import { useAccountPlans } from "./accountPlans";
 import { PaceIcon, ResetCreditDialog, barColor, usePaceMark, useResetCredit } from "./UsageLimits";
 import {
   collectExternalUsageLinks,
@@ -188,34 +184,6 @@ function Row({ label, children }: { readonly label: string; readonly children: R
   );
 }
 
-/** Claude hubs report no tier, so the user picks one; the pool then weights by it. */
-function ClaudePlanPicker({ account }: { readonly account: LimitAccount }) {
-  const gt = useGT();
-  const { setTier } = useClaudePlanOverrides();
-  const tier = claudePlanTier(account.plan);
-  const key = limitAccountPlanKey(account);
-  return (
-    <ToggleGroup
-      aria-label={gt`Claude plan`}
-      variant="segmented"
-      value={tier ? [tier] : []}
-      onValueChange={(value) =>
-        setTier(key, CLAUDE_PLAN_TIERS.find((candidate) => candidate === value[0]) ?? null)
-      }
-    >
-      <Toggle value="Pro" aria-label={gt`Claude Pro`}>
-        {gt({ context: "Claude Pro plan, short" })`Pro`}
-      </Toggle>
-      <Toggle value="Max" aria-label={gt`Claude Max 5x`}>
-        {gt({ context: "Claude Max 5x plan, short" })`5x`}
-      </Toggle>
-      <Toggle value="Ultra" aria-label={gt`Claude Max 20x`}>
-        {gt({ context: "Claude Max 20x plan, short" })`20x`}
-      </Toggle>
-    </ToggleGroup>
-  );
-}
-
 function NoLimit() {
   return <T context="an account has no cap in this usage window">No limit</T>;
 }
@@ -275,11 +243,7 @@ function SegmentPopover({
         ) : null}
       </div>
       <dl className="flex flex-col gap-1 border-t border-border/60 pt-2.5">
-        {account.driver === "claudeAgent" ? (
-          <Row label={gt({ context: "subscription plan" })`Plan`}>
-            <ClaudePlanPicker account={account} />
-          </Row>
-        ) : account.plan ? (
+        {account.plan ? (
           <Row label={gt({ context: "subscription plan" })`Plan`}>{account.plan}</Row>
         ) : null}
         {where ? (
@@ -1182,12 +1146,9 @@ export function UsageLimitsPooled({
   const m = useMessages();
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
-  const { overrides: planOverrides } = useClaudePlanOverrides();
+  const plans = useAccountPlans();
   const pools = sortByProviderOrder(
-    collectLimitPools(
-      withClaudePlanOverrides(collectLimitAccounts(presentations), planOverrides),
-      now,
-    ),
+    collectLimitPools(withAccountPlans(collectLimitAccounts(presentations), plans), now),
     driverOrder,
     (pool) => pool.driver,
   );

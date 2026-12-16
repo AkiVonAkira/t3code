@@ -22,7 +22,8 @@ import {
   usageLimitDisplayPercent,
   resolveNewThreadModelSelection,
   unshownFailedHubAccounts,
-  withClaudePlanOverrides,
+  withAccountPlans,
+  limitAccountPlanKey,
 } from "./usageLimits.ts";
 
 const now = Date.parse("2026-09-03T12:00:00.000Z");
@@ -990,7 +991,7 @@ describe("pools", () => {
     ).toContainEqual(["pro@example.com", 95]);
   });
 
-  it("weights Claude accounts by their plan label or the tier the user picked", () => {
+  it("weights Claude accounts by their plan label or the plan the hub reports", () => {
     const accounts = collectLimitAccounts(
       new Map([
         [
@@ -1022,12 +1023,21 @@ describe("pools", () => {
         ],
       ]),
     );
-    const weeklyLeft = (overrides: Parameters<typeof withClaudePlanOverrides>[1]) =>
-      collectLimitPools(withClaudePlanOverrides(accounts, overrides), now)[0]?.windows[0]
-        ?.remainingPercent;
+    const weeklyLeft = (plans: Parameters<typeof withAccountPlans>[1]) =>
+      collectLimitPools(withAccountPlans(accounts, plans), now)[0]?.windows[0]?.remainingPercent;
     // "Claude Subscription" names no tier, so it counts as Pro: Max 20x full beside it is 20 of 21.
-    expect(weeklyLeft({})).toBe(95);
-    expect(weeklyLeft({ "claudeAgent:hub@example.com": "Ultra" })).toBe(50);
+    expect(weeklyLeft(new Map())).toBe(95);
+    // The hub's plan read says the spent account is Max 20x too, keyed case-insensitively by email.
+    expect(
+      weeklyLeft(
+        new Map([
+          [
+            limitAccountPlanKey("claudeAgent", "HUB@example.com"),
+            { plan: "Max 20x", capacity: 20 },
+          ],
+        ]),
+      ),
+    ).toBe(50);
   });
 
   it("pools windows by id across accounts and orders resets by when they land", () => {
@@ -1275,6 +1285,19 @@ describe("pooled account columns", () => {
         session?.members.map((member) => [member.account.key, member.unlimited ?? false]) ?? [],
       ),
     ).toEqual({ plus: false, pro: true, blocked: false });
+  });
+
+  it("weights Antigravity accounts by the capacity a hub reports", () => {
+    const agy = (key: string, usedPercent: number, capacity?: number): LimitAccount => ({
+      ...account(key, [{ ...weekly, id: "gemini-weekly", usedPercent }]),
+      driver: ProviderDriverKind.make("antigravity"),
+      ...(capacity ? { capacity } : {}),
+    });
+    const weeklyLeft = (accounts: LimitAccount[]) =>
+      collectLimitPools(accounts, now)[0]?.windows[0]?.remainingPercent;
+    expect.soft(weeklyLeft([agy("pro", 0), agy("ultra", 100)])).toBe(50);
+    // AI Ultra holds 20 of the pool's 21 parts, so its spent week leaves 1 part.
+    expect(weeklyLeft([agy("pro", 0, 1), agy("ultra", 100, 20)])).toBe(5);
   });
 
   it("excludes weekly-blocked sessions from the pool without changing snapshots or model allowances", () => {
