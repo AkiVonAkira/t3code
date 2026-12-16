@@ -72,3 +72,21 @@ export function providerDriverOrder(
   }
   return [...drivers];
 }
+
+/**
+ * Moves instances into `driverOrder`, one driver's instances together, using only the positions
+ * those drivers already hold. Drivers it does not name keep their places.
+ */
+export function reorderInstancesByDriver(
+  instances: ReadonlyArray<{ readonly id: string; readonly driver: string }>,
+  driverOrder: ReadonlyArray<string>,
+): ReadonlyArray<string> {
+  const named = new Set(driverOrder);
+  const moved = driverOrder.flatMap((driver) =>
+    instances.filter((instance) => instance.driver === driver),
+  );
+  let next = 0;
+  return instances.map((instance) =>
+    named.has(instance.driver) ? (moved[next++] as (typeof moved)[number]).id : instance.id,
+  );
+}

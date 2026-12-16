@@ -23,7 +23,17 @@ import { GaugeIcon, TrendingDownIcon, TrendingUpIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { Fragment, useLayoutEffect, useState } from "react";
 
-import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
+import {
+  prepareModelPreferencesPatch,
+  useClientSettings,
+  usePrimarySettings,
+} from "../../hooks/useSettings";
+import {
+  providerOrderPatch,
+  reorderInstancesByDriver,
+  savedProviderOrder,
+  sortByProviderOrder,
+} from "../../providerOrder";
 import { observeResize } from "../../lib/observeResize";
 import { environmentPresentations } from "../../state/presentation";
 import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
@@ -450,5 +460,27 @@ export function UsageLimitsSection({
       ];
     }),
   );
-  return <UsageLimitsPooled presentations={selected} now={now} />;
+  const saveSettings = useAtomCommand(serverEnvironment.updateSettings, "provider order update");
+  // One drag here writes each shown environment's provider order, so its picker tabs follow.
+  const saveDriverOrder = (driverOrder: ReadonlyArray<string>) => {
+    for (const [environmentId, presentation] of selected) {
+      const config = presentation.serverConfig;
+      if (!config) continue;
+      const preferences = config.settings.providerModelPreferences;
+      const current = sortByProviderOrder(
+        config.providers,
+        savedProviderOrder(preferences),
+        (provider) => provider.instanceId,
+      ).map((provider) => ({ id: provider.instanceId as string, driver: provider.driver }));
+      const next = reorderInstancesByDriver(current, driverOrder);
+      if (next.every((id, index) => id === current[index]?.id)) continue;
+      void prepareModelPreferencesPatch(
+        config.settings,
+        providerOrderPatch(next, preferences),
+      ).then((patch) => saveSettings({ environmentId, input: { patch } }));
+    }
+  };
+  return (
+    <UsageLimitsPooled presentations={selected} now={now} onReorderDrivers={saveDriverOrder} />
+  );
 }
