@@ -99,23 +99,14 @@ function accountHue(email: string): number {
   return Math.abs(hash) % 360;
 }
 
-export function AccountChip({
-  email,
-  className,
-}: {
-  readonly email: string;
-  readonly className?: string;
-}) {
+export function AccountChip({ email }: { readonly email: string }) {
   const hue = accountHue(email);
   const gt = useGT();
   return (
     <span
       role="img"
       aria-label={gt`Account ${{ initials: accountInitials(email) }}`}
-      className={cn(
-        "inline-flex size-4 shrink-0 items-center justify-center rounded-full text-3xs leading-none font-semibold",
-        className,
-      )}
+      className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-3xs leading-none font-semibold"
       style={{ backgroundColor: `oklch(0.85 0.08 ${hue})`, color: `oklch(0.35 0.1 ${hue})` }}
     >
       {accountInitials(email)}
@@ -542,7 +533,6 @@ function AccountDot({
     (account.email
       ? accountInitials(account.email)
       : (providerClients.get(account.driver)?.label ?? String(account.driver)));
-  const hue = account.email ? accountHue(account.email) : null;
   return (
     <button
       type="button"
@@ -560,27 +550,46 @@ function AccountDot({
       onFocus={() => onHover(account.key)}
       onBlur={() => onHover(null)}
       className={cn(
-        "grid size-6 shrink-0 place-items-center rounded-full outline-none transition-opacity focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+        "shrink-0 rounded-full outline-none transition-opacity focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
         dimmed && "opacity-40",
         left === 0 && !dimmed && !active && "opacity-45 grayscale",
       )}
+    >
+      <AccountBadge account={account} name={name} left={left} color={color} />
+    </button>
+  );
+}
+
+/** An account's initials inside a ring filled to what it has left, in the header and in bars. */
+function AccountBadge({
+  account,
+  name,
+  left,
+  color,
+}: {
+  readonly account: LimitAccount;
+  readonly name: string;
+  readonly left: number | null;
+  readonly color: string;
+}) {
+  const hue = account.email ? accountHue(account.email) : null;
+  return (
+    <span
+      aria-hidden
+      className="grid size-[26px] shrink-0 place-items-center rounded-full"
       style={{
         background: `conic-gradient(${color} ${(left ?? 0) * 3.6}deg, var(--muted) 0)`,
       }}
     >
       {account.email && hue !== null ? (
         <span
-          aria-hidden
-          className="grid size-[18px] place-items-center rounded-full text-4xs leading-none font-semibold"
+          className="grid size-5 place-items-center rounded-full text-2xs leading-none font-semibold"
           style={{ backgroundColor: `oklch(0.85 0.08 ${hue})`, color: `oklch(0.35 0.1 ${hue})` }}
         >
           {accountInitials(account.email)}
         </span>
       ) : (
-        <span
-          aria-hidden
-          className="grid size-[18px] place-items-center rounded-full bg-background"
-        >
+        <span className="grid size-5 place-items-center rounded-full bg-background">
           <ProviderInstanceIcon
             driverKind={account.driver}
             displayName={name}
@@ -591,7 +600,7 @@ function AccountDot({
           />
         </span>
       )}
-    </button>
+    </span>
   );
 }
 
@@ -621,8 +630,8 @@ function LineSegment({
     account.displayName ?? (account.email ? accountInitials(account.email) : account.driver);
   const resetsIn = formatResetsIn(window, now, m);
   const shown = usageLimitDisplayPercent(remaining, showUsed);
-  // Widths are percent of the bar; the chip and the figure show only where they fit.
-  const chip = width >= 10 && account.email ? account.email : null;
+  // Widths are percent of the bar; the badge and the figure show only where they fit.
+  const badge = width >= 10;
   return (
     <PopoverTrigger
       handle={popover}
@@ -659,7 +668,9 @@ function LineSegment({
                 width < 25 && "max-sm:hidden",
               )}
             >
-              {chip ? <AccountChip email={chip} className="size-5 text-2xs" /> : null}
+              {badge ? (
+                <AccountBadge account={account} name={name} left={remaining} color={color} />
+              ) : null}
               <span className="truncate">{unlimited ? <NoLimit /> : `${shown}%`}</span>
             </span>
           ) : null}
@@ -765,7 +776,7 @@ function PoolWindowLine({
       </span>
       <div
         ref={barRef}
-        className="relative h-full max-h-10 min-h-5 min-w-0 max-sm:order-last max-sm:col-span-2"
+        className="relative h-full max-h-10 min-h-7 min-w-0 max-sm:order-last max-sm:col-span-2"
       >
         <div
           className="absolute inset-0 flex overflow-hidden rounded-md bg-muted"
