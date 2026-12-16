@@ -12,7 +12,9 @@ export function useClaudePlanOverrides() {
   const [overrides, setOverrides] = useLocalStorage(STORAGE_KEY, NONE, PlanOverrides);
   const setTier = (accountKey: string, tier: ClaudePlanTier | null) =>
     setOverrides((current) => {
-      const { [accountKey]: _previous, ...rest } = current;
+      const rest = Object.fromEntries(
+        Object.entries(current).filter(([key]) => key !== accountKey),
+      );
       return tier ? { ...rest, [accountKey]: tier } : rest;
     });
   return { overrides, setTier };
