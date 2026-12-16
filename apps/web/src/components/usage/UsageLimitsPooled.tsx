@@ -514,7 +514,7 @@ function AccountBadge({
   return (
     <span
       aria-hidden
-      className="grid size-[26px] shrink-0 place-items-center rounded-full"
+      className="grid size-[26px] shrink-0 place-items-center rounded-full shadow-sm shadow-black/40"
       style={{
         background: `conic-gradient(${color} ${(left ?? 0) * 3.6}deg, var(--muted) 0)`,
       }}
@@ -597,6 +597,10 @@ function LineSegment({
             aria-hidden
             className="absolute inset-0 transition-opacity group-data-[popup-open]/segment:opacity-70!"
             style={{ backgroundColor: color, opacity }}
+          />
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-0 bg-linear-to-b from-white/12 via-transparent to-black/20"
           />
           {width >= 8 ? (
             <span
@@ -757,10 +761,14 @@ function PoolWindowLine({
               style={{ width: `${refillBand}%`, ...hatch(color) }}
             />
           ) : null}
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-0 rounded-md inset-shadow-sm inset-shadow-black/25 dark:inset-shadow-black/50"
+          />
           {paceMark ? (
             <span
               aria-hidden
-              className="pointer-events-none absolute inset-y-1 w-1 -translate-x-1/2 rounded-full bg-foreground/70 shadow-md"
+              className="pointer-events-none absolute inset-y-1 w-1 -translate-x-1/2 rounded-full bg-foreground/70 shadow-md shadow-black/50"
               style={paceMark.tick}
             />
           ) : null}
@@ -962,9 +970,9 @@ function PoolSection({
       ref={sectionRef}
       style={{ ...sectionStyle, flexGrow: windows.length }}
       className={cn(
-        "group/pool relative flex min-h-fit flex-col gap-3 rounded-xl",
-        // Lifted while dragged, so it does not slide transparently over the rows it passes.
-        dragging && "z-10 -mx-3 -my-2 bg-popover px-3 py-2 shadow-lg ring-1 ring-border ring-inset",
+        "group/pool relative flex min-h-fit flex-col gap-3 rounded-2xl bg-card px-5 py-4 shadow-md max-sm:px-3.5 max-sm:py-3 ring-1 ring-border/60 ring-inset inset-shadow-2xs inset-shadow-white/5 transition-shadow",
+        // Lifted while dragged, so it reads as picked up off the page.
+        dragging && "z-10 shadow-2xl ring-border",
       )}
     >
       {dragHandle}
@@ -1166,7 +1174,7 @@ export function UsageLimitsPooled({
     );
   });
   return (
-    <div className="flex flex-1 flex-col gap-8">
+    <div className="flex flex-1 flex-col gap-5">
       {pools.length === 0 &&
       notices.length === 0 &&
       externalLinks.length === 0 &&
