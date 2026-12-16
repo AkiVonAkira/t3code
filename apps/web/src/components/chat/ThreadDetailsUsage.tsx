@@ -41,7 +41,7 @@ import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
-import { useClaudePlanOverrides } from "../usage/limitPlanOverrides";
+import { useAccountPlans } from "../usage/accountPlans";
 import { AccountChip, accountInitials } from "../usage/UsageLimitsPooled";
 import { readUsagePagePreferences, saveUsagePagePreferences } from "../usage/usagePagePreferences";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
@@ -109,14 +109,14 @@ export function ThreadDetailsUsage({
   const limitsRef = useRef<HTMLDivElement>(null);
   const nowMinute = useNowMinute();
   const now = Date.parse(`${nowMinute}:00Z`);
-  const { overrides: planOverrides } = useClaudePlanOverrides();
+  const plans = useAccountPlans();
   const resolved = resolveThreadDetailsLimits(
     providerInstanceId,
     model,
     providers,
     sources,
     now,
-    planOverrides,
+    plans,
   );
   const quotas = resolveThreadHttpQuotas(providerInstanceId, sources);
 
