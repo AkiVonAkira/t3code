@@ -150,19 +150,7 @@ function SortableModelListRow(
       {...listeners}
       data-model-reorder-handle={id}
       aria-label={gt`Reorder ${{ model: props.name }}`}
-      onPointerDown={(event) => {
-        // The combobox popup prevents default on every pointerdown to keep input focus,
-        // and dnd-kit ignores prevented events, so hand it a view that reads as unprevented.
-        const native = event.nativeEvent;
-        const unprevented = new Proxy(native, {
-          get: (target, key) => {
-            if (key === "defaultPrevented") return false;
-            const value: unknown = Reflect.get(target, key, target);
-            return typeof value === "function" ? value.bind(target) : value;
-          },
-        });
-        sortablePointerDown?.({ ...event, nativeEvent: unprevented });
-      }}
+      onPointerDown={(event) => sortablePointerDown?.(unpreventedPointerDown(event))}
       onClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
         if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
@@ -191,6 +179,21 @@ function SortableModelListRow(
       dragging={sortable.isDragging}
     />
   );
+}
+
+/**
+ * The picker popup prevents default on every pointerdown to keep input focus, and dnd-kit
+ * ignores prevented events, so its sensors get a view of the event that reads as unprevented.
+ */
+export function unpreventedPointerDown<E extends { nativeEvent: Event }>(event: E): E {
+  const unprevented = new Proxy(event.nativeEvent, {
+    get: (target, key) => {
+      if (key === "defaultPrevented") return false;
+      const value: unknown = Reflect.get(target, key, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  return { ...event, nativeEvent: unprevented };
 }
 
 /** Lets the rows inside drag into a new order; `keys` are the rows' reorder ids, in order. */

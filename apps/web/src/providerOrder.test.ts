@@ -1,0 +1,59 @@
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  providerDriverOrder,
+  providerOrderPatch,
+  savedProviderOrder,
+  sortByProviderOrder,
+} from "./providerOrder";
+
+const ORDER_ENTRY = ProviderInstanceId.make("t3-fork-provider-order");
+const preferences = (order: string[]) => ({
+  [ORDER_ENTRY]: { hiddenModels: [], modelOrder: order },
+});
+
+describe("provider order", () => {
+  it("saves through setProviderModelOrder and keeps hidden ids after the shown ones", () => {
+    expect(
+      providerOrderPatch(["codex", "claudeAgent"], preferences(["claudeAgent", "qwen"])),
+    ).toEqual({
+      setProviderModelOrder: {
+        provider: ORDER_ENTRY,
+        modelOrder: ["codex", "claudeAgent", "qwen"],
+      },
+    });
+    expect(savedProviderOrder(preferences(["codex"]))).toEqual(["codex"]);
+    expect(savedProviderOrder(null)).toEqual([]);
+  });
+
+  it("puts listed items first and keeps the rest in their original order", () => {
+    expect(
+      sortByProviderOrder(
+        ["claudeAgent", "qwen", "codex", "grok"],
+        ["codex", "claudeAgent"],
+        (id) => id,
+      ),
+    ).toEqual(["codex", "claudeAgent", "qwen", "grok"]);
+  });
+
+  it("orders Limits drivers by the saved instance order", () => {
+    const provider = (instanceId: string, driver: string) =>
+      ({
+        instanceId: ProviderInstanceId.make(instanceId),
+        driver: ProviderDriverKind.make(driver),
+      }) as never;
+    const presentations = new Map([
+      [
+        "env",
+        {
+          serverConfig: {
+            providers: [provider("claudeAgent", "claudeAgent"), provider("codex-work", "codex")],
+            settings: { providerModelPreferences: preferences(["codex-work", "claudeAgent"]) },
+          },
+        },
+      ],
+    ]);
+    expect(providerDriverOrder(presentations)).toEqual(["codex", "claudeAgent"]);
+  });
+});
