@@ -598,10 +598,6 @@ function LineSegment({
             className="absolute inset-0 transition-opacity group-data-[popup-open]/segment:opacity-70!"
             style={{ backgroundColor: color, opacity }}
           />
-          <span
-            aria-hidden
-            className="pointer-events-none absolute inset-0 bg-linear-to-b from-white/12 via-transparent to-black/20"
-          />
           {width >= 8 ? (
             <span
               aria-hidden
@@ -691,7 +687,7 @@ function PoolWindowLine({
       : usageLimitDisplayPercent(window.paceRemainingPercent, showUsed),
   );
   return (
-    <div className="col-span-full grid grid-cols-subgrid items-center gap-y-1.5 max-sm:grid-cols-[minmax(0,1fr)_auto]">
+    <div className="col-span-full grid grid-cols-subgrid items-center gap-y-1.5 max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-x-3">
       <span className="flex min-w-0 items-center gap-2">
         <span
           className={cn(
@@ -705,23 +701,23 @@ function PoolWindowLine({
         >
           {percent === null ? "–" : `${percent}%`}
         </span>
-        {!pinned && window.pace ? (
-          <PaceIcon pace={window.pace} className="size-4" />
-        ) : (
-          <span aria-hidden className="w-4 shrink-0" />
-        )}
         <span
           className={cn("truncate text-sm text-muted-foreground", pinned && !own && "opacity-40")}
         >
           {label}
         </span>
+        {!pinned && window.pace ? (
+          <span className="ms-auto flex shrink-0">
+            <PaceIcon pace={window.pace} className="size-4" />
+          </span>
+        ) : null}
       </span>
       <div
         ref={barRef}
         className="relative h-full max-h-10 min-h-7 min-w-0 max-sm:order-last max-sm:col-span-2"
       >
-        {/* Stacked bottom to top: fills, the pace tick, then each segment's badge and figure. */}
-        <div className="absolute inset-0 isolate flex overflow-hidden rounded-md bg-muted">
+        {/* Stacked bottom to top: the sunken track, fills, the pace tick, then badges and figures. */}
+        <div className="absolute inset-0 isolate flex overflow-hidden rounded-md bg-muted inset-shadow-sm inset-shadow-black/25 dark:inset-shadow-black/50">
           {pinned ? (
             own && percent !== null ? (
               <LineSegment
@@ -761,10 +757,6 @@ function PoolWindowLine({
               style={{ width: `${refillBand}%`, ...hatch(color) }}
             />
           ) : null}
-          <span
-            aria-hidden
-            className="pointer-events-none absolute inset-0 rounded-md inset-shadow-sm inset-shadow-black/25 dark:inset-shadow-black/50"
-          />
           {paceMark ? (
             <span
               aria-hidden
@@ -791,7 +783,7 @@ function PoolWindowLine({
           )
         ) : (
           <>
-            {nextRefill && slots > 1 ? (
+            {nextRefill ? (
               <T context="usage limit refill">
                 <span className="text-foreground">
                   ↻ +<Var>{nextRefill.restoresPercent}</Var>%
@@ -970,7 +962,7 @@ function PoolSection({
       ref={sectionRef}
       style={{ ...sectionStyle, flexGrow: windows.length }}
       className={cn(
-        "group/pool relative flex min-h-fit flex-col gap-3 rounded-2xl bg-card px-5 py-4 shadow-md max-sm:px-3.5 max-sm:py-3 ring-1 ring-border/60 ring-inset inset-shadow-2xs inset-shadow-white/5 transition-shadow",
+        "group/pool relative flex min-h-fit flex-col gap-3 rounded-2xl bg-card px-5 py-4 shadow-xl dark:shadow-black/70 max-sm:px-3.5 max-sm:py-3 ring-1 ring-border/60 ring-inset inset-shadow-2xs inset-shadow-white/5 transition-shadow",
         // Lifted while dragged, so it reads as picked up off the page.
         dragging && "z-10 shadow-2xl ring-border",
       )}
