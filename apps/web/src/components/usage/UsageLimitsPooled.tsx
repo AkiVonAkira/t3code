@@ -14,13 +14,37 @@ import {
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
 import { T, Var, useGT, useMessages, plural, part } from "gt-react";
+import {
+  closestCenter,
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
+import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
+import {
+  arrayMove,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS as DndCSS } from "@dnd-kit/utilities";
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
-import { AlertTriangleIcon, ExternalLinkIcon, InfoIcon, TicketIcon } from "lucide-react";
+import {
+  AlertTriangleIcon,
+  ExternalLinkIcon,
+  GripVerticalIcon,
+  InfoIcon,
+  TicketIcon,
+} from "lucide-react";
 import {
   createContext,
-  Fragment,
+  type CSSProperties,
   type ReactNode,
+  type Ref,
   type RefObject,
   use,
   useLayoutEffect,
@@ -753,21 +777,83 @@ function ExternalUsageInfo({ link }: { readonly link: ExternalUsageLink }) {
   );
 }
 
+type PoolSectionProps = {
+  readonly pool: LimitPool;
+  readonly now: number;
+  readonly links: readonly ExternalUsageLink[];
+};
+
+function poolLabel(pool: LimitPool): string {
+  return providerClients.get(pool.driver)?.label ?? String(pool.driver);
+}
+
+/** A pool section with a grip before its heading; Alt+Up/Down on the grip moves it too. */
+function SortablePoolSection(
+  props: PoolSectionProps & { readonly onMoveBy: (driver: string, step: -1 | 1) => void },
+) {
+  const gt = useGT();
+  const sortable = useSortable({ id: props.pool.driver });
+  const { onKeyDown: sortableKeyDown, ...listeners } = sortable.listeners ?? {};
+  const handle = (
+    <button
+      type="button"
+      ref={sortable.setActivatorNodeRef}
+      {...sortable.attributes}
+      {...listeners}
+      data-limit-pool-reorder-handle={props.pool.driver}
+      aria-label={gt`Reorder ${{ model: poolLabel(props.pool) }}`}
+      onKeyDown={(event) => {
+        if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+          event.preventDefault();
+          props.onMoveBy(props.pool.driver, event.key === "ArrowUp" ? -1 : 1);
+          return;
+        }
+        sortableKeyDown?.(event);
+      }}
+      className="absolute -start-7 top-0 flex h-5 w-5 cursor-grab touch-none items-center justify-center rounded-sm text-muted-foreground opacity-0 outline-none transition-opacity group-hover/pool:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:cursor-grabbing aria-pressed:opacity-100 pointer-coarse:opacity-100"
+    >
+      <GripVerticalIcon aria-hidden className="size-4" />
+    </button>
+  );
+  return (
+    <PoolSection
+      {...props}
+      dragHandle={handle}
+      sectionRef={sortable.setNodeRef}
+      sectionStyle={{
+        transform: DndCSS.Translate.toString(sortable.transform),
+        transition: sortable.transition,
+      }}
+      dragging={sortable.isDragging}
+    />
+  );
+}
+
 function PoolSection({
   pool,
   now,
   links,
-}: {
-  readonly pool: LimitPool;
-  readonly now: number;
-  readonly links: readonly ExternalUsageLink[];
+  dragHandle,
+  sectionRef,
+  sectionStyle,
+  dragging,
+}: PoolSectionProps & {
+  readonly dragHandle?: ReactNode;
+  readonly sectionRef?: Ref<HTMLElement>;
+  readonly sectionStyle?: CSSProperties;
+  readonly dragging?: boolean;
 }) {
   const color = barColor(pool.driver);
-  const label = providerClients.get(pool.driver)?.label ?? String(pool.driver);
+  const label = poolLabel(pool);
   const windows = displayLimitWindows(pool);
   const m = useMessages();
   return (
-    <section className="flex flex-col gap-3">
+    <section
+      ref={sectionRef}
+      style={sectionStyle}
+      className={cn("group/pool relative flex flex-col gap-3", dragging && "z-10")}
+    >
+      {dragHandle}
       <div className="flex items-center gap-1">
         <h2 className="flex items-center gap-2 text-sm font-medium text-foreground">
           <ProviderInstanceIcon
@@ -804,11 +890,27 @@ function PoolSection({
 export function UsageLimitsPooled({
   presentations,
   now,
+  onReorderDrivers,
 }: {
   readonly presentations: Parameters<typeof collectLimitAccounts>[0] &
     Parameters<typeof providerDriverOrder>[0];
   readonly now: number;
+  /** Saves a new provider order; the sections get grips when set. */
+  readonly onReorderDrivers?: (driverOrder: ReadonlyArray<string>) => void;
 }) {
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  const savedDriverOrder = providerDriverOrder(presentations);
+  const savedKey = savedDriverOrder.join(",");
+  // A dragged order shows until the saved order it was made from changes.
+  const [pendingDriverOrder, setPendingDriverOrder] = useState<{
+    readonly order: ReadonlyArray<string>;
+    readonly basis: string;
+  } | null>(null);
+  const driverOrder =
+    pendingDriverOrder?.basis === savedKey ? pendingDriverOrder.order : savedDriverOrder;
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const gt = useGT();
   const m = useMessages();
@@ -816,15 +918,47 @@ export function UsageLimitsPooled({
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
   const pools = sortByProviderOrder(
     collectLimitPools(collectLimitAccounts(presentations), now),
-    providerDriverOrder(presentations),
+    driverOrder,
     (pool) => pool.driver,
   );
+  const poolDrivers = pools.map((pool) => pool.driver as string);
+  const reorderable = onReorderDrivers !== undefined && poolDrivers.length > 1;
+  const reorder = (order: ReadonlyArray<string>) => {
+    setPendingDriverOrder({ order, basis: savedKey });
+    onReorderDrivers?.(order);
+  };
+  const moveBy = (driver: string, step: -1 | 1) => {
+    const from = poolDrivers.indexOf(driver);
+    const to = from + step;
+    if (from < 0 || to < 0 || to >= poolDrivers.length) return;
+    reorder(arrayMove(poolDrivers, from, to));
+    // The section re-renders in its new place; keep the keyboard on its grip.
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>(`[data-limit-pool-reorder-handle="${CSS.escape(driver)}"]`)
+        ?.focus({ preventScroll: true }),
+    );
+  };
   const quotaSources = collectHttpQuotaSources(presentations);
   const notices = collectLimitNotices(presentations, m);
   const externalLinks = collectExternalUsageLinks(presentations, m);
   const unplacedLinks = externalLinks.filter(
     (link) => !pools.some((pool) => pool.driver === link.driver),
   );
+  const poolSections = pools.map((pool) => {
+    const links = externalLinks.filter((link) => link.driver === pool.driver);
+    return reorderable ? (
+      <SortablePoolSection
+        key={pool.driver}
+        pool={pool}
+        now={now}
+        links={links}
+        onMoveBy={moveBy}
+      />
+    ) : (
+      <PoolSection key={pool.driver} pool={pool} now={now} links={links} />
+    );
+  });
   return (
     <div className="flex flex-col gap-8">
       {pools.length === 0 &&
@@ -836,15 +970,25 @@ export function UsageLimitsPooled({
         </p>
       ) : null}
       <SegmentPopoverContext value={segmentPopover}>
-        {pools.map((pool) => (
-          <Fragment key={pool.driver}>
-            <PoolSection
-              pool={pool}
-              now={now}
-              links={externalLinks.filter((link) => link.driver === pool.driver)}
-            />
-          </Fragment>
-        ))}
+        {reorderable ? (
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            modifiers={[restrictToVerticalAxis]}
+            onDragEnd={({ active, over }) => {
+              if (!over || active.id === over.id) return;
+              const from = poolDrivers.indexOf(String(active.id));
+              const to = poolDrivers.indexOf(String(over.id));
+              if (from >= 0 && to >= 0) reorder(arrayMove(poolDrivers, from, to));
+            }}
+          >
+            <SortableContext items={poolDrivers} strategy={verticalListSortingStrategy}>
+              {poolSections}
+            </SortableContext>
+          </DndContext>
+        ) : (
+          poolSections
+        )}
       </SegmentPopoverContext>
       <Popover handle={segmentPopover} actionsRef={segmentPopoverActions}>
         {({ payload }) =>
