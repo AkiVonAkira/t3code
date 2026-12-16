@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   providerDriverOrder,
   providerOrderPatch,
+  reorderInstancesByDriver,
   savedProviderOrder,
   sortByProviderOrder,
 } from "./providerOrder";
@@ -55,5 +56,22 @@ describe("provider order", () => {
       ],
     ]);
     expect(providerDriverOrder(presentations)).toEqual(["codex", "claudeAgent"]);
+  });
+});
+
+describe("reorderInstancesByDriver", () => {
+  it("swaps drivers in the slots they hold and leaves other providers in place", () => {
+    const instances = [
+      { id: "claudeAgent", driver: "claudeAgent" },
+      { id: "qwen", driver: "qwen" },
+      { id: "codex", driver: "codex" },
+      { id: "codex-work", driver: "codex" },
+    ];
+    expect(reorderInstancesByDriver(instances, ["codex", "claudeAgent"])).toEqual([
+      "codex",
+      "qwen",
+      "codex-work",
+      "claudeAgent",
+    ]);
   });
 });
