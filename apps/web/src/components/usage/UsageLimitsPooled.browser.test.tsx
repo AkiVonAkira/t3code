@@ -2,8 +2,9 @@ import { RegistryContext } from "@effect/atom-react";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
+import { useState } from "react";
 import { expect, it } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
@@ -87,4 +88,91 @@ it.each([
     default: await popoverBadge(/12% left/, "12%"),
     second: await popoverBadge(/100% left/, "100%"),
   }).toEqual({ default: defaultBadge, second: secondBadge });
+});
+
+const reorderNow = Date.parse("2026-09-03T12:00:00.000Z");
+const reorderCheckedAt = "2026-09-03T11:59:00.000Z";
+
+function provider(driver: string, usedPercent: number): ServerProvider {
+  return {
+    instanceId: ProviderInstanceId.make(driver),
+    driver: ProviderDriverKind.make(driver),
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated", email: `${driver}@example.com` },
+    checkedAt: reorderCheckedAt,
+    models: [],
+    slashCommands: [],
+    skills: [],
+    usageLimits: {
+      checkedAt: reorderCheckedAt,
+      windows: [
+        {
+          id: "five_hour",
+          kind: "session",
+          label: "Session",
+          usedPercent,
+          windowDurationMins: 300,
+          resetsAt: "2026-09-03T14:00:00.000Z",
+        },
+      ],
+    },
+  };
+}
+
+function Limits(props: { readonly saved: string[][] }) {
+  const [order, setOrder] = useState<ReadonlyArray<string> | null>(null);
+  return (
+    <div className="p-10">
+      <UsageLimitsPooled
+        presentations={
+          new Map([
+            [
+              EnvironmentId.make("primary"),
+              {
+                entry: { target: { label: "Primary" } },
+                serverConfig: {
+                  providers: [provider("claudeAgent", 8), provider("codex", 100)],
+                  ...(order ? { settings: { providerModelPreferences: preferences(order) } } : {}),
+                },
+              },
+            ],
+          ])
+        }
+        now={reorderNow}
+        onReorderDrivers={(next) => {
+          props.saved.push([...next]);
+          setOrder(next);
+        }}
+      />
+    </div>
+  );
+}
+
+const preferences = (order: ReadonlyArray<string>) => ({
+  [ProviderInstanceId.make("t3-fork-provider-order")]: {
+    hiddenModels: [],
+    modelOrder: [...order],
+  },
+});
+
+const sectionOrder = () =>
+  [...document.querySelectorAll<HTMLElement>("[data-limit-pool-reorder-handle]")].map(
+    (handle) => handle.dataset.limitPoolReorderHandle,
+  );
+
+it("gives each Limits section a grip that moves it with Alt+Down", async () => {
+  const saved: string[][] = [];
+  await using _screen = await render(<Limits saved={saved} />);
+  const claudeGrip = page.getByRole("button", { name: "Reorder Claude" });
+  await expect.element(claudeGrip).toBeInTheDocument();
+  expect(sectionOrder()).toEqual(["claudeAgent", "codex"]);
+
+  claudeGrip.element().focus();
+  await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
+
+  expect(saved).toEqual([["codex", "claudeAgent"]]);
+  await expect.poll(sectionOrder).toEqual(["codex", "claudeAgent"]);
 });
