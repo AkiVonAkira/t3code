@@ -1097,7 +1097,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         ref={pickerContentRef}
         className={cn(
           "relative flex flex-col overflow-hidden",
-          props.docked ? "min-h-0 flex-1" : "w-screen max-w-90 max-h-97",
+          props.docked ? "min-h-0 flex-1" : "w-screen max-w-108 max-h-97",
         )}
         // Docked, the popup sets the height; a minimum here would overflow short windows.
         style={
