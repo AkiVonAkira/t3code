@@ -36,6 +36,7 @@ import {
   sortByProviderOrder,
 } from "../../providerOrder";
 import { observeResize } from "../../lib/observeResize";
+import { cn } from "../../lib/utils";
 import { environmentPresentations } from "../../state/presentation";
 import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
@@ -76,7 +77,13 @@ export function barColor(driver: ServerProvider["driver"]): string {
   return presentation?.color ?? "var(--foreground)";
 }
 
-export function PaceIcon({ pace }: { readonly pace: LimitPace }) {
+export function PaceIcon({
+  pace,
+  className,
+}: {
+  readonly pace: LimitPace;
+  readonly className?: string;
+}) {
   const Icon = PACE[pace].icon;
   const m = useMessages();
   return (
@@ -90,7 +97,7 @@ export function PaceIcon({ pace }: { readonly pace: LimitPace }) {
       }
       label={m(PACE[pace].label)}
     >
-      <Icon className="size-3.5" aria-hidden />
+      <Icon className={cn("size-3.5", className)} aria-hidden />
     </SharedTooltipTrigger>
   );
 }
