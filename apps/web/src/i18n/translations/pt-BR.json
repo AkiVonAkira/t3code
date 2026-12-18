@@ -13105,7 +13105,6 @@
   "e3305f5f4f7cadf9": ["next in ", ["duration"]],
   "ed8b44d7627e5303": "Fewer",
   "deeb08432d8222dd": ["+", ["count"]],
-  "2515e1e6ff6fc6f4": [{ "t": "span", "i": 1, "c": ["↻ +", { "i": 2, "v": "v" }, "%"] }, " ", { "i": 3, "v": "v" }],
   "48c73d2d63b38b4d": [{ "t": "span", "i": 1, "c": [{ "i": 2, "v": "v" }, "/", { "i": 3, "v": "v" }] }, " ", "usable"],
   "8296ccf2ae489134": "Speed",
   "517bdc3c3b458828": [["speed"], " tok/s"],
@@ -13113,5 +13112,14 @@
   "eea0b47274ffb01d": "Cache",
   "5a190bf0965128dc": "Share of the latest request's input read from the prompt cache",
   "64bacb78cc0d3778": [["name"], ": no limit"],
-  "84b7f012ec317799": "No limit"
+  "84b7f012ec317799": "No limit",
+  "19514803987cdc9d": "Nenhuma redefinição informada",
+  "c7544b1b91c150cf": "Usado",
+  "8566079a9b29c819": "Restante",
+  "160189be3ab6ae91": [{ "t": "span", "i": 1, "c": ["↻ +", { "i": 2, "v": "v" }, "%"] }, " ", { "t": "span", "i": 3, "c": { "i": 4, "v": "v" } }],
+  "a8f7a533ff658141": [{ "i": 1, "v": "v" }, "/", { "i": 2, "v": "v" }, " usable"],
+  "01fc9f76f59fca54": "Contas",
+  "cd02fddfd56eedd1": "Layout dos limites de uso",
+  "fffb25474b3f96fa": "Visualização em anéis",
+  "a202e2569bd75081": "Visualização em lista"
 }
