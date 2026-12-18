@@ -1,5 +1,6 @@
 import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   type ProviderConsumeResetCreditOutcome,
   ProviderConsumeResetCreditInput,
@@ -10,6 +11,7 @@ import { ServerProvider } from "@t3tools/contracts/server";
 import { UsageProviderKind } from "@t3tools/contracts/usage";
 import { useAtomValue } from "@effect/atom-react";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
+import type { EnvironmentPresentationWithProviders } from "@t3tools/client-runtime/state/presentation";
 import { resetCreditFailureText } from "@t3tools/client-runtime/state/usage";
 import {
   type LimitPace,
@@ -429,23 +431,288 @@ export function ResetCredits({
   );
 }
 
-/** Advance now only on explicit refresh to avoid page repaints from ticking. */
+function makeLimitsFixture(
+  presentations: ReadonlyMap<EnvironmentId, EnvironmentPresentationWithProviders>,
+  now: number,
+  fixture: number | "reference",
+  providerCount: number,
+  labels: Readonly<
+    Record<
+      | "session"
+      | "weekly"
+      | "fable"
+      | "claudeGptSession"
+      | "claudeGptWeekly"
+      | "probeError"
+      | "environment",
+      string
+    >
+  >,
+) {
+  const entry = presentations.entries().next().value;
+  if (!entry || !entry[1].serverConfig)
+    return new Map<EnvironmentId, EnvironmentPresentationWithProviders>();
+  const [id, first] = entry;
+  const checkedAt = new Date(now).toISOString();
+  const names = [
+    "iris@studio",
+    "nova@lab",
+    "echo@north",
+    "oak@field",
+    "sky@wave",
+    "reed@park",
+    "ash@arc",
+    "june@kite",
+    "luna@blue",
+    "moss@vale",
+  ];
+  const count = fixture === "reference" ? 2 : fixture;
+  const providers: ServerProvider[] = [];
+  for (let i = 0; i < count; i++) {
+    const account = (
+      driver: string,
+      label: string,
+      windows: readonly ServerProviderUsageWindow[],
+      offset: number,
+    ): ServerProvider => ({
+      instanceId: ProviderInstanceId.make(`fixture-${driver}-${i}`),
+      driver: ProviderDriverKind.make(driver),
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      auth: {
+        status: "authenticated",
+        email: `${names[(i + offset) % names.length]}.example`,
+        label,
+      },
+      checkedAt,
+      models: [],
+      slashCommands: [],
+      skills: [],
+      usageLimits: { checkedAt, windows },
+    });
+    const quota = (
+      id: string,
+      kind: ServerProviderUsageWindow["kind"],
+      label: string,
+      used: number,
+      minutes: number,
+    ): ServerProviderUsageWindow => {
+      const windowDurationMins = kind === "session" ? 300 : kind === "weekly" ? 10080 : 1440;
+      return {
+        id,
+        kind,
+        label,
+        windowDurationMins,
+        usedPercent: i < 2 ? used : (used + 37 * i + minutes) % 101,
+        resetsAt: new Date(
+          now + (i < 2 ? minutes : 1 + ((minutes + 851 * i) % windowDurationMins)) * 60000,
+        ).toISOString(),
+      };
+    };
+    const alt = i % 2 !== 0;
+    if (fixture === "reference") {
+      providers.push(
+        account(
+          "codex",
+          alt ? "ChatGPT Plus Subscription" : "ChatGPT Pro 100 Subscription",
+          [
+            ...(alt ? [quota("five_hour", "session", labels.session, 100, 54)] : []),
+            quota("weekly", "weekly", labels.weekly, alt ? 100 : 10, alt ? 2040 : 7210),
+          ],
+          0,
+        ),
+      );
+      if (!alt) {
+        providers.push(
+          account(
+            "claudeAgent",
+            "Claude Max Subscription",
+            [
+              { ...quota("five_hour", "session", labels.session, 0, 300), resetsAt: undefined },
+              quota("seven_day", "weekly", labels.weekly, 66, 3180),
+              quota("fable", "weekly", labels.fable, 1, 3180),
+            ],
+            2,
+          ),
+        );
+      }
+      providers.push(
+        account(
+          "antigravity",
+          "Google AI Pro",
+          [
+            {
+              ...quota("session", "session", labels.session, alt ? 100 : 0, alt ? 3120 : 295),
+              windowDurationMins: alt ? undefined : 300,
+            },
+            quota("weekly", "weekly", labels.weekly, alt ? 100 : 94, alt ? 3120 : 4220),
+            {
+              ...quota("claude_gpt_session", "session", labels.claudeGptSession, 0, 300),
+              resetsAt: undefined,
+            },
+            {
+              ...quota("claude_gpt_weekly", "weekly", labels.claudeGptWeekly, 0, 10080),
+              resetsAt: undefined,
+            },
+          ],
+          4,
+        ),
+      );
+      if (alt)
+        providers.push({
+          ...account("antigravity", "Google AI Pro", [], 6),
+          instanceId: ProviderInstanceId.make("fixture-unavailable"),
+          displayName: "Antigravity",
+          usageLimits: {
+            checkedAt,
+            windows: [],
+            unavailable: {
+              reason: "probeFailed",
+              message: labels.probeError,
+            },
+          },
+        });
+      continue;
+    }
+    providers.push(
+      account(
+        "codex",
+        i === 4 ? "Pro Lite" : alt ? "ChatGPT Plus Subscription" : "ChatGPT Pro 100 Subscription",
+        [
+          ...(i === 4
+            ? []
+            : [quota("five_hour", "session", labels.session, alt ? 74 : 18, alt ? 106 : 243)]),
+          quota("weekly", "weekly", labels.weekly, alt ? 92 : 38, alt ? 1101 : 2520),
+        ],
+        0,
+      ),
+      account(
+        "claudeAgent",
+        alt ? "Claude Pro Subscription" : "Claude Max Subscription",
+        [
+          quota("five_hour", "session", labels.session, alt ? 5 : 34, alt ? 282 : 173),
+          quota("seven_day", "weekly", labels.weekly, alt ? 43 : 68, alt ? 2941 : 3180),
+          ...(!alt ? [quota("fable", "weekly", labels.fable, 21, 3720)] : []),
+        ],
+        2,
+      ),
+      account(
+        "antigravity",
+        alt ? "Google AI Pro" : "Google AI Ultra",
+        [
+          quota("session", "session", labels.session, alt ? 100 : 49, alt ? 56 : 228),
+          quota("weekly", "weekly", labels.weekly, alt ? 100 : 16, alt ? 1440 : 5520),
+          quota(
+            "claude_gpt_session",
+            "session",
+            labels.claudeGptSession,
+            alt ? 0 : 32,
+            alt ? 108 : 209,
+          ),
+          quota(
+            "claude_gpt_weekly",
+            "weekly",
+            labels.claudeGptWeekly,
+            alt ? 11 : 27,
+            alt ? 1440 : 5520,
+          ),
+        ],
+        4,
+      ),
+    );
+    if (providerCount >= 4) {
+      providers.push(
+        account(
+          "cursor",
+          "Cursor Pro",
+          [
+            quota("session", "session", labels.session, alt ? 64 : 28, alt ? 92 : 214),
+            quota("weekly", "weekly", labels.weekly, alt ? 42 : 18, alt ? 1840 : 5100),
+            quota("models", "other", labels.fable, alt ? 18 : 32, alt ? 1840 : 5100),
+          ],
+          6,
+        ),
+      );
+    }
+    if (providerCount >= 5) {
+      providers.push(
+        account(
+          "grok",
+          "Grok SuperGrok",
+          [
+            quota("session", "session", labels.session, alt ? 79 : 22, alt ? 84 : 198),
+            quota("weekly", "weekly", labels.weekly, alt ? 31 : 12, alt ? 2110 : 6020),
+          ],
+          8,
+        ),
+      );
+    }
+    if (providerCount >= 6) {
+      providers.push(
+        account(
+          "opencode",
+          "OpenCode Pro",
+          [
+            quota("session", "session", labels.session, alt ? 46 : 14, alt ? 116 : 251),
+            quota("weekly", "weekly", labels.weekly, alt ? 28 : 9, alt ? 2630 : 6930),
+            quota("models", "other", labels.fable, alt ? 63 : 27, alt ? 1930 : 5430),
+            quota("burst", "other", labels.claudeGptSession, alt ? 18 : 5, alt ? 550 : 790),
+          ],
+          10,
+        ),
+      );
+    }
+  }
+  return new Map([
+    [
+      id,
+      {
+        ...first,
+        entry: { ...first.entry, target: { ...first.entry.target, label: labels.environment } },
+        serverConfig: { ...entry[1].serverConfig, providers, usageLimitSources: [] },
+      },
+    ],
+  ]);
+}
+
 export function UsageLimitsSection({
+  fixtureAccounts,
+  fixtureProviders,
+  layout,
   selectedEnvironmentIds,
   hiddenProviders,
   now,
 }: {
+  readonly fixtureAccounts: number | "reference" | null;
+  readonly fixtureProviders: number;
+  readonly layout: "rings" | "list";
   readonly selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null;
   readonly hiddenProviders: ReadonlySet<UsageProviderKind>;
   readonly now: number;
 }) {
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const m = useMessages();
+  const sourcePresentations =
+    import.meta.env.DEV && fixtureAccounts !== null
+      ? makeLimitsFixture(presentations, now, fixtureAccounts, fixtureProviders, {
+          session: m(msg("Session")),
+          weekly: m(msg("Weekly")),
+          // Dev-only fixture data, written as a provider would report it.
+          fable: "Fable",
+          claudeGptSession: "Claude and GPT Session",
+          claudeGptWeekly: "Claude and GPT Weekly",
+          environment: "Studio",
+          probeError: "Could not read Antigravity limits. Refresh provider status to retry.",
+        })
+      : presentations;
   const hiddenDrivers = new Set<ServerProvider["driver"]>(
     [...hiddenProviders].map((provider) => PROVIDER_PRESENTATION[provider].driverKind),
   );
   const isVisible = (driver: ServerProvider["driver"]) => !hiddenDrivers.has(driver);
   const selected = new Map(
-    [...presentations].flatMap(([id, presentation]) => {
+    [...sourcePresentations].flatMap(([id, presentation]) => {
       if (selectedEnvironmentIds !== null && !selectedEnvironmentIds.has(id)) return [];
       const config = presentation.serverConfig;
       if (hiddenDrivers.size === 0 || config === null) return [[id, presentation] as const];
@@ -469,10 +736,10 @@ export function UsageLimitsSection({
       ];
     }),
   );
-  const m = useMessages();
   const saveSettings = useAtomCommand(serverEnvironment.updateSettings, "provider order update");
   // One drag here writes each shown environment's provider order, so its picker tabs follow.
   const saveDriverOrder = (driverOrder: ReadonlyArray<string>) => {
+    if (fixtureAccounts !== null) return;
     for (const [environmentId, presentation] of selected) {
       const config = presentation.serverConfig;
       if (!config) continue;
@@ -520,6 +787,7 @@ export function UsageLimitsSection({
     <UsageLimitsPooled
       presentations={selected}
       now={now}
+      layout={layout}
       onReorderDrivers={saveDriverOrder}
       disconnectedEnvironmentIds={disconnectedEnvironmentIds}
     />
