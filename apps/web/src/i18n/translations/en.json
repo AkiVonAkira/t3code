@@ -21855,6 +21855,7 @@
   "7c9ec5cf59c9dbda": "Ahead of pace: spending faster than the window elapses",
   "5c8b7faca2aff2b3": "On pace with the window",
   "3ea87db0d6b77043": "Under pace: headroom left for the rest of the window",
+  "3d618ec95d1e455c": "Not started: pace shows after the first use starts the window's clock",
   "00820760aab71c06": "Reset applied. Your windows have cleared.",
   "4a026afae5f2ff86": "Nothing to reset right now.",
   "31f9b9adac633168": "No reset credit left.",
