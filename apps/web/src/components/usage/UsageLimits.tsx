@@ -510,7 +510,18 @@ export function UsageLimitsSection({
       });
     }
   };
+  // An offline or reconnecting machine's last provider snapshot is stale, not a current failure.
+  const disconnectedEnvironmentIds = new Set(
+    [...selected].flatMap(([id, presentation]) =>
+      presentation.connection.phase === "connected" ? [] : [id],
+    ),
+  );
   return (
-    <UsageLimitsPooled presentations={selected} now={now} onReorderDrivers={saveDriverOrder} />
+    <UsageLimitsPooled
+      presentations={selected}
+      now={now}
+      onReorderDrivers={saveDriverOrder}
+      disconnectedEnvironmentIds={disconnectedEnvironmentIds}
+    />
   );
 }
