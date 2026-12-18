@@ -14,6 +14,8 @@ On web and desktop, `F6` and `Shift+F6` cycle workspace or Settings areas. Add `
 
 In the command palette on web and desktop, `mod+c` copies the highlighted thread link and closes the palette. If you select any search text, `mod+c` copies just that text and leaves the palette open.
 
+On desktop, `Ctrl+Tab` and `Ctrl+Shift+Tab` switch threads by recent use: tap to go back to the last thread, or hold Ctrl to see the list, press Tab to move, and release Ctrl to open the selected thread. Browsers reserve these shortcuts for tabs.
+
 With focus in the right panel, a `Ctrl+Tab` binding switches between the panel's tabs in the order you last used them: tap to go back one tab, or hold Ctrl and press Tab again to go further back.
 
 Set **Settings → Chat → Send shortcut** for Enter. Shift+Enter inserts a newline. See [queueing and steering](./composer.md#send-while-the-agent-is-working).
