@@ -21907,11 +21907,14 @@
   "e3305f5f4f7cadf9": ["next in ", ["duration"]],
   "ed8b44d7627e5303": "Fewer",
   "deeb08432d8222dd": ["+", ["count"]],
+  "19514803987cdc9d": "No reset reported",
+  "c7544b1b91c150cf": "Used",
+  "8566079a9b29c819": "Remaining",
   "84b7f012ec317799": "No limit",
-  "2515e1e6ff6fc6f4": [
+  "160189be3ab6ae91": [
     { "t": "span", "i": 1, "c": ["↻ +", { "i": 2, "v": "v" }, "%"] },
     " ",
-    { "i": 3, "v": "v" }
+    { "t": "span", "i": 3, "c": { "i": 4, "v": "v" } }
   ],
   "8bd6f07136317c8f": "No provider on the selected environments reports subscription limits.",
   "2bebb2c9c65ced7b": "T3 Code cannot show limits for ChatGPT connections. View your usage in ChatGPT, or use a Codex CLI subscription login to see limits here.",
@@ -21920,6 +21923,8 @@
     " ",
     "usable"
   ],
+  "a8f7a533ff658141": [{ "i": 1, "v": "v" }, "/", { "i": 2, "v": "v" }, " usable"],
+  "01fc9f76f59fca54": "Accounts",
   "d57eef71f53204b9": "Cost",
   "794c799ae95f95cd": "Unpriced",
   "f22f04439026c7a9": "Tokens",
@@ -21954,6 +21959,9 @@
   ],
   "982fab1ffc4881b4": [["label"], " (", ["shortcut"], ")"],
   "8b0f4fd2fc72dc41": [["start"], " to ", ["end"]],
+  "cd02fddfd56eedd1": "Usage limits layout",
+  "fffb25474b3f96fa": "Ring layout",
+  "a202e2569bd75081": "List layout",
   "40093c0b46900f0d": "Usage breadcrumb",
   "5adbe01453656c71": "Usage period",
   "8751a5e7387b6e20": "Usage metric",

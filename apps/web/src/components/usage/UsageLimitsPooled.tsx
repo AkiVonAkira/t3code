@@ -26,11 +26,12 @@ import {
 } from "@dnd-kit/core";
 import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import {
+  verticalListSortingStrategy,
   arrayMove,
   SortableContext,
   sortableKeyboardCoordinates,
   useSortable,
-  verticalListSortingStrategy,
+  rectSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS as DndCSS } from "@dnd-kit/utilities";
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
@@ -63,6 +64,7 @@ import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { providerClients } from "../settings/providerDriverMeta";
 import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Button } from "../ui/button";
 import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
@@ -210,6 +212,7 @@ function SegmentPopover({
             {account.displayName ?? providerClients.get(account.driver)?.label ?? account.driver}
           </span>
         </span>
+        <span className="text-muted-foreground">{window.label}</span>
         {account.email ? (
           <RedactedSensitiveText
             value={account.email}
@@ -453,7 +456,7 @@ function AccountDot({
   left,
   color,
   active,
-  dimmed,
+  dimmed = false,
   onHover,
   onPin,
 }: {
@@ -461,7 +464,7 @@ function AccountDot({
   readonly left: number | null;
   readonly color: string;
   readonly active: boolean;
-  readonly dimmed: boolean;
+  readonly dimmed?: boolean;
   readonly onHover: (key: string | null) => void;
   readonly onPin: () => void;
 }) {
@@ -569,8 +572,6 @@ function LineSegment({
     account.displayName ?? (account.email ? accountInitials(account.email) : account.driver);
   const resetsIn = formatResetsIn(window, now, m);
   const shown = usageLimitDisplayPercent(remaining, showUsed);
-  // Widths are percent of the bar; the badge and the figure show only where they fit.
-  const badge = width >= 10;
   return (
     <PopoverTrigger
       handle={popover}
@@ -591,7 +592,7 @@ function LineSegment({
             .join(", ")}
           onPointerEnter={() => onHover(account.key)}
           onPointerLeave={() => onHover(null)}
-          className="group/segment relative flex h-full min-w-0 shrink-0 cursor-pointer items-center overflow-hidden border-e-2 border-background outline-none last:border-e-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          className="group/segment @container/segment relative flex h-full min-w-0 shrink-0 cursor-pointer items-center overflow-hidden border-e-2 border-background outline-none last:border-e-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           style={{ width: `${width}%` }}
         >
           <span
@@ -599,20 +600,15 @@ function LineSegment({
             className="absolute inset-0 transition-opacity group-data-[popup-open]/segment:opacity-70!"
             style={{ backgroundColor: color, opacity }}
           />
-          {width >= 8 ? (
-            <span
-              aria-hidden
-              className={cn(
-                "relative z-10 flex min-w-0 items-center gap-1.5 px-2 text-sm leading-none font-semibold text-foreground tabular-nums text-shadow-xs text-shadow-background",
-                width < 25 && "max-sm:hidden",
-              )}
-            >
-              {badge ? (
-                <AccountBadge account={account} name={name} left={remaining} color={color} />
-              ) : null}
-              <span className="truncate">{unlimited ? <NoLimit /> : `${shown}%`}</span>
+          <span
+            aria-hidden
+            className="relative z-10 hidden min-w-0 items-center gap-1 px-1.5 text-xs leading-none font-semibold text-foreground tabular-nums text-shadow-xs text-shadow-background @min-[3rem]/segment:flex @min-[8rem]/segment:text-sm"
+          >
+            <span className="hidden @min-[5rem]/segment:block group-data-[dense]/pool:[&>span]:size-5 group-data-[dense]/pool:[&>span>span]:size-4">
+              <AccountBadge account={account} name={name} left={remaining} color={color} />
             </span>
-          ) : null}
+            <span>{unlimited ? <NoLimit /> : `${shown}%`}</span>
+          </span>
         </button>
       }
     />
@@ -692,7 +688,7 @@ function PoolWindowLine({
       <span className="flex min-w-0 items-center gap-2">
         <span
           className={cn(
-            "w-12 shrink-0 text-base font-semibold tabular-nums",
+            "w-12 shrink-0 text-base font-semibold tabular-nums max-sm:w-[4ch] max-sm:text-sm",
             percent === null
               ? "text-muted-foreground"
               : out
@@ -703,7 +699,10 @@ function PoolWindowLine({
           {percent === null ? "–" : `${percent}%`}
         </span>
         <span
-          className={cn("truncate text-sm text-muted-foreground", pinned && !own && "opacity-40")}
+          className={cn(
+            "text-sm text-muted-foreground max-sm:text-xs max-sm:leading-tight",
+            pinned && !own && "opacity-40",
+          )}
         >
           {label}
         </span>
@@ -715,7 +714,7 @@ function PoolWindowLine({
       </span>
       <div
         ref={barRef}
-        className="relative h-full max-h-10 min-h-7 min-w-0 max-sm:order-last max-sm:col-span-2"
+        className="relative h-full max-h-10 min-h-6 min-w-0 max-sm:order-last max-sm:col-span-2"
       >
         {/* Stacked bottom to top: the sunken track, fills, the pace tick, then badges and figures. */}
         <div className="absolute inset-0 isolate flex overflow-hidden rounded-md bg-muted inset-shadow-sm inset-shadow-black/25 dark:inset-shadow-black/50">
@@ -761,7 +760,7 @@ function PoolWindowLine({
           {paceMark ? (
             <span
               aria-hidden
-              className="pointer-events-none absolute inset-y-1 w-1 -translate-x-1/2 rounded-full bg-foreground/70 shadow-md shadow-black/50"
+              className="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 border-y-4 border-foreground bg-foreground/20"
               style={paceMark.tick}
             />
           ) : null}
@@ -786,10 +785,12 @@ function PoolWindowLine({
           <>
             {nextRefill ? (
               <T context="usage limit refill">
-                <span className="text-foreground">
+                <span className="min-w-[7ch] grow text-start text-foreground">
                   ↻ +<Var>{nextRefill.restoresPercent}</Var>%
                 </span>{" "}
-                <Var>{formatDuration(nextRefill.at - now, m)}</Var>
+                <span className="min-w-[7ch] text-end">
+                  <Var>{formatDuration(nextRefill.at - now, m)}</Var>
+                </span>
               </T>
             ) : slots === 1 && window.members[0] ? (
               formatResetsIn(window.members[0].window, now, m)
@@ -804,6 +805,173 @@ function PoolWindowLine({
         </p>
       ) : null}
     </div>
+  );
+}
+
+const RING_COLORS = [
+  "var(--stillwater-accent-hover, #499fae)",
+  "var(--stillwater-warning, #d6aa52)",
+  "#b797df",
+  "#e48670",
+];
+
+function QuotaDial({
+  pool,
+  windows,
+  showUsed,
+  dense,
+}: {
+  readonly pool: LimitPool;
+  readonly windows: readonly LimitPoolWindow[];
+  readonly showUsed: boolean;
+  readonly dense: boolean;
+}) {
+  const pitch = Math.min(16, 60 / windows.length);
+  const stroke = pitch * 0.72;
+  return (
+    <div
+      aria-hidden
+      className={cn(
+        "relative grid min-h-0 min-w-0 place-items-center [container-type:size]",
+        !dense && "@min-[54rem]/board:min-h-24 @min-[54rem]/board:w-full",
+      )}
+    >
+      <svg viewBox="0 0 200 200" className="absolute size-full" fill="none">
+        <circle
+          cx="100"
+          cy="100"
+          r="97"
+          stroke="currentColor"
+          opacity=".38"
+          strokeWidth="3"
+          pathLength="120"
+          strokeDasharray=".22 1.78"
+        />
+        {windows.map((window, index) => {
+          const radius = 92 - index * pitch - stroke / 2;
+          const shown = usageLimitDisplayPercent(window.remainingPercent, showUsed);
+          const pace = window.paceRemainingPercent;
+          const color = RING_COLORS[index % RING_COLORS.length];
+          return (
+            <g
+              key={window.kind + window.id}
+              transform="rotate(-90 100 100)"
+              stroke={color}
+              strokeWidth={stroke}
+            >
+              <circle cx="100" cy="100" r={radius} opacity=".14" />
+              {shown > 0 ? (
+                <circle
+                  cx="100"
+                  cy="100"
+                  r={radius}
+                  pathLength="100"
+                  strokeDasharray={`${shown} 100`}
+                  strokeLinecap={shown >= 96 || shown <= 4 ? "butt" : "round"}
+                />
+              ) : null}
+              {pace !== null ? (
+                <g transform={`rotate(${usageLimitDisplayPercent(pace, showUsed) * 3.6} 100 100)`}>
+                  <path
+                    d={`M${100 + radius - stroke / 2 - 1} 100 h${stroke + 2}`}
+                    stroke="var(--card)"
+                    strokeWidth="4.5"
+                  />
+                  <path
+                    d={`M${100 + radius - stroke / 2} 100 h${stroke}`}
+                    stroke="var(--foreground)"
+                    strokeWidth="1.5"
+                  />
+                </g>
+              ) : null}
+            </g>
+          );
+        })}
+      </svg>
+      <ProviderInstanceIcon
+        driverKind={pool.driver}
+        displayName={poolLabel(pool)}
+        indicatorBackground="var(--card)"
+        className="absolute size-[23cqmin]"
+        iconClassName="size-full text-foreground"
+      />
+    </div>
+  );
+}
+
+function AccountWindowCell({
+  account,
+  window,
+  color,
+  now,
+  redeem,
+  showUsed,
+  compact,
+}: {
+  readonly account: LimitAccount;
+  readonly window: LimitPoolWindow;
+  readonly color: string;
+  readonly now: number;
+  readonly redeem: RedeemState | null;
+  readonly showUsed: boolean;
+  readonly compact: boolean;
+}) {
+  const popover = use(SegmentPopoverContext) ?? undefined;
+  const gt = useGT();
+  const m = useMessages();
+  const member = window.members.find((candidate) => candidate.account.key === account.key);
+  if (!member) return <span className="text-center text-xs text-muted-foreground/60">–</span>;
+  const remaining = remainingPercent(member.window);
+  const shown = usageLimitDisplayPercent(remaining, showUsed);
+  const name =
+    account.displayName ?? (account.email ? accountInitials(account.email) : account.driver);
+  const resetsIn =
+    member.window.resetsAt && Date.parse(member.window.resetsAt) > now
+      ? formatDuration(Date.parse(member.window.resetsAt) - now, m)
+      : formatResetsIn(member.window, now, m);
+  const payload: SegmentPayload = {
+    account,
+    window: member.window,
+    unlimited: member.unlimited ?? false,
+    reset: window.resets.find((candidate) => candidate.member.account.key === account.key),
+    redeem,
+  };
+  return (
+    <PopoverTrigger
+      handle={popover}
+      payload={payload}
+      openOnHover
+      render={
+        <button
+          type="button"
+          aria-label={[
+            window.label,
+            member.unlimited
+              ? gt({ context: "an account has no cap in this usage window" })`${{ name }}: no limit`
+              : showUsed
+                ? gt`${{ name }}: ${{ used: shown }}% used`
+                : gt`${{ name }}: ${{ remaining }}% left`,
+            resetsIn,
+          ]
+            .filter(Boolean)
+            .join(", ")}
+          className="flex h-full min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-md text-xs font-medium tabular-nums outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[popup-open]:bg-foreground/10"
+        >
+          <span style={{ color }}>{member.unlimited ? "∞" : `${shown}%`}</span>
+          <span className="relative h-[3px] w-3/4 overflow-hidden rounded-full bg-foreground/10">
+            <span
+              className="absolute inset-y-0 start-0 rounded-full"
+              style={{ width: `${member.unlimited ? 100 : shown}%`, backgroundColor: color }}
+            />
+          </span>
+          {!compact && resetsIn ? (
+            <span className="hidden text-2xs font-normal text-muted-foreground @min-[54rem]/board:block">
+              {resetsIn}
+            </span>
+          ) : null}
+        </button>
+      }
+    />
   );
 }
 
@@ -869,6 +1037,9 @@ type PoolSectionProps = {
   readonly pool: LimitPool;
   readonly now: number;
   readonly links: readonly ExternalUsageLink[];
+  readonly compact: boolean;
+  readonly dense: boolean;
+  readonly layout: "rings" | "list";
 };
 
 function poolLabel(pool: LimitPool): string {
@@ -898,7 +1069,7 @@ function SortablePoolSection(
         }
         sortableKeyDown?.(event);
       }}
-      className="absolute -start-7 top-1 flex h-5 w-5 cursor-grab touch-none items-center justify-center rounded-sm text-muted-foreground opacity-0 outline-none transition-opacity group-hover/pool:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:cursor-grabbing aria-pressed:opacity-100 pointer-coarse:opacity-100"
+      className="-ms-1 flex h-5 w-4 cursor-grab touch-none items-center justify-center rounded-sm text-muted-foreground opacity-50 outline-none transition-opacity group-hover/pool:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:cursor-grabbing aria-pressed:opacity-100 pointer-coarse:opacity-100"
     >
       <GripVerticalIcon aria-hidden className="size-4" />
     </button>
@@ -921,6 +1092,9 @@ function PoolSection({
   pool,
   now,
   links,
+  compact,
+  dense,
+  layout,
   dragHandle,
   sectionRef,
   sectionStyle,
@@ -938,6 +1112,7 @@ function PoolSection({
   const m = useMessages();
   const [pinnedKey, setPinnedKey] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const [showAll, setShowAll] = useState(false);
   // Most headroom first, so the account to switch to leads the strip.
   const accounts = pool.accounts
@@ -946,147 +1121,373 @@ function PoolSection({
       return { account, lowest, left: lowest ? remainingPercent(lowest) : null };
     })
     .toSorted((a, b) => (b.left ?? -1) - (a.left ?? -1));
-  const multi = accounts.length > 1;
-  const usable = accounts.filter(({ left }) => left === null || left > 0).length;
-  const nextFree = accounts
-    .flatMap(({ lowest, left }) =>
-      lowest?.resetsAt && left === 0 ? [Date.parse(lowest.resetsAt)] : [],
-    )
-    .filter((at) => at > now)
-    .toSorted((a, b) => a - b)[0];
+  const usable = accounts.filter(({ left }) => left !== 0).length;
   const pinned = accounts.find(({ account }) => account.key === pinnedKey)?.account;
   const focus = pinned?.key ?? hovered;
-  const strip = showAll ? accounts : accounts.slice(0, ACCOUNT_STRIP_LIMIT);
-  const single = accounts.length === 1 ? accounts[0]?.account : undefined;
+  if (layout === "list") {
+    const multi = accounts.length > 1;
+    const nextFree = accounts
+      .flatMap(({ lowest, left }) =>
+        lowest?.resetsAt && left === 0 ? [Date.parse(lowest.resetsAt)] : [],
+      )
+      .filter((at) => at > now)
+      .toSorted((a, b) => a - b)[0];
+    const strip = showAll ? accounts : accounts.slice(0, ACCOUNT_STRIP_LIMIT);
+    const single = accounts.length === 1 ? accounts[0]?.account : undefined;
+    return (
+      <section
+        ref={sectionRef}
+        style={sectionStyle}
+        data-dense={dense || undefined}
+        className={cn(
+          "group/pool relative col-span-full grid grid-cols-subgrid rounded-xl border border-border/80 bg-card px-3 shadow-md shadow-black/15 dark:border-white/10 dark:shadow-black/30 sm:px-4",
+          dense
+            ? "gap-y-1 py-1.5 @min-[54rem]/board:items-center"
+            : "grid-rows-[auto_1fr] gap-y-2 py-2.5",
+          // Lifted while dragged, so it reads as picked up off the page.
+          dragging && "z-10 shadow-2xl ring-border",
+        )}
+      >
+        <RedeemScope accounts={pool.accounts.filter((account) => account.redeem)}>
+          {(redeems) => (
+            <>
+              <div
+                className={cn(
+                  "col-span-full flex min-h-7 min-w-0 flex-wrap items-center gap-x-2 gap-y-1",
+                  dense &&
+                    "@min-[54rem]/board:col-span-1 @min-[54rem]/board:[&>h2]:flex-1 @min-[54rem]/board:[&>h2]:basis-3/4",
+                  dense &&
+                    dragHandle &&
+                    "@min-[54rem]/board:ps-5 @min-[54rem]/board:[&>[data-limit-pool-reorder-handle]]:-ms-6",
+                )}
+              >
+                {dragHandle}
+                <h2 className="flex items-center gap-2 text-base font-medium text-foreground">
+                  <ProviderInstanceIcon
+                    driverKind={pool.driver}
+                    displayName={label}
+                    indicatorBackground="var(--background)"
+                    className="size-5"
+                    iconClassName="size-5 text-foreground/80"
+                  />
+                  {label}
+                </h2>
+                {links.map((link) => (
+                  <ExternalUsageInfo key={`${link.driver}:${link.url}`} link={link} />
+                ))}
+                <span
+                  className={cn(
+                    "flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground tabular-nums",
+                    dense && "@min-[54rem]/board:order-last @min-[54rem]/board:text-2xs",
+                  )}
+                >
+                  {pinned ? (
+                    <>
+                      <AccountName account={pinned} className="text-foreground" />
+                      {pinned.email ? (
+                        <RedactedSensitiveText
+                          value={pinned.email}
+                          ariaLabel={gt`Toggle account email visibility`}
+                          revealTooltip={gt`Click to reveal email`}
+                          hideTooltip={gt`Click to hide email`}
+                          className="w-fit"
+                        />
+                      ) : null}
+                      {pinned.plan ? <span>{pinned.plan}</span> : null}
+                      <Button
+                        size="icon-micro"
+                        variant="ghost-muted"
+                        aria-label={gt`Show all accounts`}
+                        onClick={() => setPinnedKey(null)}
+                      >
+                        <XIcon className="size-3.5" />
+                      </Button>
+                    </>
+                  ) : multi ? (
+                    <span>
+                      <T context="accounts in a provider that still have usage left">
+                        <span
+                          className={
+                            usable === 0 ? "text-destructive-foreground" : "text-foreground"
+                          }
+                        >
+                          <Var>{usable}</Var>/<Var>{accounts.length}</Var>
+                        </span>{" "}
+                        usable
+                      </T>
+                      {nextFree !== undefined ? (
+                        <>
+                          {" · "}
+                          {gt({
+                            context: "when the next empty account gets usage back",
+                          })`next in ${{
+                            duration: formatDuration(nextFree - now, m),
+                          }}`}
+                        </>
+                      ) : null}
+                    </span>
+                  ) : single?.plan ? (
+                    <span>{single.plan}</span>
+                  ) : null}
+                </span>
+                {multi ? (
+                  <div
+                    className={cn(
+                      "ms-auto flex flex-wrap items-center justify-end gap-1.5",
+                      dense && "@min-[54rem]/board:ms-0 @min-[54rem]/board:justify-start",
+                    )}
+                  >
+                    {strip.map(({ account, left }) => (
+                      <AccountDot
+                        key={account.key}
+                        account={account}
+                        left={left}
+                        color={accountColor(account, color)}
+                        active={focus === account.key}
+                        dimmed={focus !== null && focus !== account.key}
+                        onHover={setHovered}
+                        onPin={() =>
+                          setPinnedKey((key) => (key === account.key ? null : account.key))
+                        }
+                      />
+                    ))}
+                    {accounts.length > ACCOUNT_STRIP_LIMIT ? (
+                      <Button
+                        size="xs"
+                        variant="ghost-muted"
+                        onClick={() => setShowAll((value) => !value)}
+                      >
+                        {showAll
+                          ? gt({ context: "collapse the account list" })`Fewer`
+                          : gt({ context: "accounts hidden from the list" })`+${{
+                              count: accounts.length - ACCOUNT_STRIP_LIMIT,
+                            }}`}
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+              <div
+                className={cn(
+                  "col-span-full grid h-full auto-rows-fr grid-cols-subgrid",
+                  dense ? "gap-y-1 @min-[54rem]/board:col-span-3" : "gap-y-2",
+                )}
+              >
+                {windows.map((window) => {
+                  const details =
+                    pool.driver === "cursor"
+                      ? cursorUsageWindowDetails(window.id, pool, m)
+                      : undefined;
+                  return (
+                    <PoolWindowLine
+                      key={`${window.kind}:${window.id}`}
+                      window={window}
+                      label={details?.label ?? window.label}
+                      description={details?.description}
+                      pinned={pinned}
+                      focus={focus}
+                      color={color}
+                      now={now}
+                      redeems={redeems}
+                      onHover={setHovered}
+                    />
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </RedeemScope>
+      </section>
+    );
+  }
   return (
     <section
       ref={sectionRef}
       style={sectionStyle}
       className={cn(
-        "group/pool relative col-span-full grid grid-cols-subgrid grid-rows-[auto_1fr] gap-y-3 rounded-2xl bg-card px-5 py-4 shadow-xl dark:shadow-black/70 max-sm:px-3.5 max-sm:py-3 ring-1 ring-border/60 ring-inset inset-shadow-2xs inset-shadow-white/5 transition-shadow",
-        // Lifted while dragged, so it reads as picked up off the page.
-        dragging && "z-10 shadow-2xl ring-border",
+        "group/pool relative grid min-w-0 basis-full grid-cols-[25%_1fr] grid-rows-[auto_1fr_auto] gap-x-3 gap-y-2 rounded-xl border border-border/80 bg-card px-3 py-2 shadow-md shadow-black/15 dark:border-white/10 dark:shadow-black/30 @min-[54rem]/board:flex-[1_0_calc((100%_-_1.5rem)_/_3)] @min-[54rem]/board:grid-cols-1 @min-[54rem]/board:row-span-4 @min-[54rem]/board:grid-rows-subgrid @min-[54rem]/board:px-4 @min-[54rem]/board:py-3",
+        dense &&
+          "@min-[54rem]/board:row-span-1 @min-[54rem]/board:grid-cols-[30%_1fr] @min-[54rem]/board:grid-rows-[auto_1fr_auto] @min-[54rem]/board:py-2",
+        dragging && "z-10 shadow-xl ring-border",
       )}
     >
-      {dragHandle}
+      <div className="col-span-full flex min-w-0 items-center gap-1.5">
+        {dragHandle}
+        <h2 className="text-sm font-semibold tracking-tight text-foreground @min-[54rem]/board:text-base">
+          {label}
+        </h2>
+        {links.map((link) => (
+          <ExternalUsageInfo key={link.driver + link.url} link={link} />
+        ))}
+        <span
+          className={cn(
+            "ms-auto flex items-center gap-1.5 text-2xs tabular-nums text-muted-foreground",
+            usable === 0 && "text-destructive-foreground",
+          )}
+        >
+          <span
+            className={cn(
+              "size-1.5 rounded-full",
+              usable === accounts.length
+                ? "bg-success/80"
+                : usable
+                  ? "bg-warning/80"
+                  : "bg-destructive",
+            )}
+          />
+          <T context="accounts in a provider that still have usage left">
+            <Var>{usable}</Var>/<Var>{accounts.length}</Var> usable
+          </T>
+        </span>
+      </div>
+      <QuotaDial pool={pool} windows={windows} showUsed={showUsed} dense={dense} />
+      <div className="grid min-w-0 auto-rows-fr grid-cols-[auto_minmax(0,1fr)_auto] gap-x-1.5 divide-y divide-border/60">
+        {windows.map((window, index) => {
+          const details =
+            pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
+          const refill = window.resets.find((reset) => reset.at > now && reset.restoresPercent > 0);
+          const resetAt = refill?.at ?? window.resets.find((reset) => reset.at > now)?.at;
+          const color = RING_COLORS[index % RING_COLORS.length];
+          return (
+            <div
+              key={window.kind + window.id}
+              className={cn(
+                "col-span-full grid min-w-0 grid-cols-subgrid items-center py-0.5 text-xs tabular-nums",
+                compact
+                  ? "@min-[54rem]/board:min-h-9"
+                  : "@min-[54rem]/board:min-h-[3.25rem] @min-[54rem]/board:text-sm",
+              )}
+            >
+              <span
+                className="row-span-2 h-5 w-1 rounded-full"
+                style={{ backgroundColor: color }}
+              />
+              {details?.description ? (
+                <SharedTooltipTrigger
+                  render={
+                    <span className="row-span-2 leading-tight tracking-tight text-foreground" />
+                  }
+                  label={details.description}
+                >
+                  {details.label ?? window.label}
+                </SharedTooltipTrigger>
+              ) : (
+                <span className="row-span-2 leading-tight tracking-tight text-foreground">
+                  {details?.label ?? window.label}
+                </span>
+              )}
+              <strong
+                className={cn(
+                  "flex items-center justify-end gap-1 self-end text-end text-sm leading-tight",
+                  !compact && "@min-[54rem]/board:text-xl",
+                )}
+                style={{ color }}
+              >
+                {window.pace ? <PaceIcon pace={window.pace} className="size-3" /> : null}
+                <span className="min-w-[4ch]">
+                  {usageLimitDisplayPercent(window.remainingPercent, showUsed)}%
+                </span>
+              </strong>
+              <span className="grid grid-cols-[auto_1fr] gap-x-1.5 self-start text-end text-3xs leading-tight tracking-tight whitespace-nowrap text-muted-foreground @min-[54rem]/board:text-2xs">
+                {resetAt ? (
+                  <>
+                    <span className="min-w-[6ch] text-start">
+                      {refill ? `↻ +${refill.restoresPercent}%` : "↻"}
+                    </span>
+                    <span className="min-w-[7ch]">{formatDuration(resetAt - now, m)}</span>
+                  </>
+                ) : (
+                  <span className="sr-only">{gt`No reset reported`}</span>
+                )}
+              </span>
+            </div>
+          );
+        })}
+      </div>
       <RedeemScope accounts={pool.accounts.filter((account) => account.redeem)}>
         {(redeems) => (
-          <>
-            <div className="col-span-full flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1.5">
-              <h2 className="flex items-center gap-2 text-base font-medium text-foreground">
-                <ProviderInstanceIcon
-                  driverKind={pool.driver}
-                  displayName={label}
-                  indicatorBackground="var(--background)"
-                  className="size-5"
-                  iconClassName="size-5 text-foreground/80"
-                />
-                {label}
-              </h2>
-              {links.map((link) => (
-                <ExternalUsageInfo key={`${link.driver}:${link.url}`} link={link} />
-              ))}
-              <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
-                {pinned ? (
-                  <>
-                    <AccountName account={pinned} className="text-foreground" />
-                    {pinned.email ? (
-                      <RedactedSensitiveText
-                        value={pinned.email}
-                        ariaLabel={gt`Toggle account email visibility`}
-                        revealTooltip={gt`Click to reveal email`}
-                        hideTooltip={gt`Click to hide email`}
-                        className="w-fit"
-                      />
-                    ) : null}
-                    {pinned.plan ? <span>{pinned.plan}</span> : null}
-                    <Button
-                      size="icon-micro"
-                      variant="ghost-muted"
-                      aria-label={gt`Show all accounts`}
-                      onClick={() => setPinnedKey(null)}
-                    >
-                      <XIcon className="size-3.5" />
-                    </Button>
-                  </>
-                ) : multi ? (
-                  <span>
-                    <T context="accounts in a provider that still have usage left">
-                      <span
-                        className={usable === 0 ? "text-destructive-foreground" : "text-foreground"}
-                      >
-                        <Var>{usable}</Var>/<Var>{accounts.length}</Var>
-                      </span>{" "}
-                      usable
-                    </T>
-                    {nextFree !== undefined ? (
-                      <>
-                        {" · "}
-                        {gt({ context: "when the next empty account gets usage back" })`next in ${{
-                          duration: formatDuration(nextFree - now, m),
-                        }}`}
-                      </>
-                    ) : null}
-                  </span>
-                ) : single?.plan ? (
-                  <span>{single.plan}</span>
-                ) : null}
-              </span>
-              {multi ? (
-                <div className="ms-auto flex flex-wrap items-center justify-end gap-1.5">
-                  {strip.map(({ account, left }) => (
-                    <AccountDot
-                      key={account.key}
-                      account={account}
-                      left={left}
-                      color={accountColor(account, color)}
-                      active={focus === account.key}
-                      dimmed={focus !== null && focus !== account.key}
-                      onHover={setHovered}
-                      onPin={() =>
-                        setPinnedKey((key) => (key === account.key ? null : account.key))
-                      }
+          <div className="col-span-full flex min-w-0 flex-col border-t border-border pt-1.5">
+            <div
+              className={cn(
+                "min-h-6 items-center justify-between gap-1 text-2xs text-muted-foreground @min-[54rem]/board:flex",
+                pinned ? "flex" : "hidden",
+              )}
+            >
+              {pinned ? (
+                <>
+                  {pinned.email ? (
+                    <RedactedSensitiveText
+                      value={pinned.email}
+                      ariaLabel={gt`Toggle account email visibility`}
+                      revealTooltip={gt`Click to reveal email`}
+                      hideTooltip={gt`Click to hide email`}
+                      className="w-fit"
                     />
-                  ))}
-                  {accounts.length > ACCOUNT_STRIP_LIMIT ? (
-                    <Button
-                      size="xs"
-                      variant="ghost-muted"
-                      onClick={() => setShowAll((value) => !value)}
-                    >
-                      {showAll
-                        ? gt({ context: "collapse the account list" })`Fewer`
-                        : gt({ context: "accounts hidden from the list" })`+${{
-                            count: accounts.length - ACCOUNT_STRIP_LIMIT,
-                          }}`}
-                    </Button>
-                  ) : null}
-                </div>
-              ) : null}
+                  ) : (
+                    <AccountName account={pinned} />
+                  )}
+                  <Button
+                    size="icon-micro"
+                    variant="ghost-muted"
+                    aria-label={gt`Show all accounts`}
+                    onClick={() => setPinnedKey(null)}
+                  >
+                    <XIcon className="size-3.5" />
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <T>Accounts</T>
+                  <span>{showUsed ? gt`Used` : gt`Remaining`}</span>
+                </>
+              )}
             </div>
-            <div className="col-span-full grid auto-rows-[minmax(1.25rem,1fr)] grid-cols-subgrid gap-y-3">
-              {windows.map((window) => {
-                const details =
-                  pool.driver === "cursor"
-                    ? cursorUsageWindowDetails(window.id, pool, m)
-                    : undefined;
-                return (
-                  <PoolWindowLine
-                    key={`${window.kind}:${window.id}`}
-                    window={window}
-                    label={details?.label ?? window.label}
-                    description={details?.description}
-                    pinned={pinned}
-                    focus={focus}
-                    color={color}
-                    now={now}
-                    redeems={redeems}
+            {accounts.map(({ account, left }) => (
+              <div
+                key={account.key}
+                onPointerEnter={() => setHovered(account.key)}
+                onPointerLeave={() => setHovered(null)}
+                className={cn(
+                  "grid min-h-8 flex-1 items-center rounded-md transition-opacity",
+                  compact && "@min-[54rem]/board:min-h-[1.875rem]",
+                  !compact && "@min-[54rem]/board:min-h-[4rem]",
+                  focus !== null && focus !== account.key && "opacity-55",
+                  pinned?.key === account.key && "bg-foreground/5",
+                )}
+                style={{
+                  gridTemplateColumns: `minmax(5.5rem,1.8fr) repeat(${windows.length},minmax(0,1fr))`,
+                }}
+              >
+                <div className="flex items-center gap-1.5">
+                  <AccountDot
+                    account={account}
+                    left={left}
+                    color={accountColor(account, color)}
+                    active={pinned?.key === account.key}
                     onHover={setHovered}
+                    onPin={() => setPinnedKey((key) => (key === account.key ? null : account.key))}
                   />
-                );
-              })}
-            </div>
-          </>
+                  <span className="min-w-0 text-xs leading-tight break-words text-muted-foreground">
+                    {account.plan
+                      ?.replace(/^(ChatGPT|Claude|Google AI|OpenCode|Grok) /, "")
+                      .replace(/ Subscription$/, "") ?? account.displayName}
+                  </span>
+                </div>
+                {windows.map((window, index) => (
+                  <AccountWindowCell
+                    key={window.kind + window.id}
+                    account={account}
+                    window={window}
+                    now={now}
+                    color={RING_COLORS[index % RING_COLORS.length]!}
+                    showUsed={showUsed}
+                    compact={compact}
+                    redeem={redeems.get(account.key) ?? null}
+                  />
+                ))}
+              </div>
+            ))}
+          </div>
         )}
       </RedeemScope>
     </section>
@@ -1096,12 +1497,14 @@ function PoolSection({
 export function UsageLimitsPooled({
   presentations,
   now,
+  layout = "list",
   onReorderDrivers,
   disconnectedEnvironmentIds,
 }: {
   readonly presentations: Parameters<typeof collectLimitAccounts>[0] &
     Parameters<typeof providerDriverOrder>[0];
   readonly now: number;
+  readonly layout?: "rings" | "list";
   /** Environments whose limits are a cached snapshot; their failed reads raise no notice. */
   readonly disconnectedEnvironmentIds?: ReadonlySet<EnvironmentId>;
   /** Saves a new provider order; the sections get grips when set. */
@@ -1160,31 +1563,44 @@ export function UsageLimitsPooled({
   const unplacedLinks = externalLinks.filter(
     (link) => !pools.some((pool) => pool.driver === link.driver),
   );
+  const compact = pools.some((pool) => pool.accounts.length > 4);
+  // A lone ring card takes the dense side-by-side shape, so its figures sit beside their labels.
+  const dense = pools.length > 3 || (layout === "rings" && pools.length === 1);
   const poolSections = pools.map((pool) => {
-    const links = externalLinks.filter((link) => link.driver === pool.driver);
+    const props = {
+      pool,
+      now,
+      links: externalLinks.filter((link) => link.driver === pool.driver),
+      compact: compact || dense,
+      dense,
+      layout,
+    };
     return reorderable ? (
-      <SortablePoolSection
-        key={pool.driver}
-        pool={pool}
-        now={now}
-        links={links}
-        onMoveBy={moveBy}
-      />
+      <SortablePoolSection key={pool.driver} {...props} onMoveBy={moveBy} />
     ) : (
-      <PoolSection key={pool.driver} pool={pool} now={now} links={links} />
+      <PoolSection key={pool.driver} {...props} />
     );
   });
-  // One column grid for every card, so the label column fits the longest label anywhere and
-  // bars start at the same place in each card. Auto rows stretch to share the spare height;
-  // weighted fr rows would inflate the grid's minimum height past the page.
   const poolGrid =
     pools.length > 0 ? (
-      <div className="grid flex-1 grid-cols-[minmax(10rem,max-content)_minmax(0,1fr)_auto] content-stretch gap-x-4 gap-y-5 max-sm:grid-cols-1">
+      <div
+        className={cn(
+          "flex-1 gap-2",
+          layout === "rings"
+            ? dense
+              ? "flex flex-wrap items-stretch @min-[54rem]/board:gap-3"
+              : "flex flex-wrap items-stretch @min-[54rem]/board:grid @min-[54rem]/board:grid-flow-col @min-[54rem]/board:auto-cols-fr @min-[54rem]/board:grid-rows-[auto_1fr_auto_auto] @min-[54rem]/board:gap-x-3"
+            : "grid grid-cols-1 gap-x-4 sm:grid-cols-[minmax(10rem,max-content)_minmax(0,1fr)_auto]",
+          layout === "list" &&
+            dense &&
+            "@min-[54rem]/board:grid-cols-[15rem_minmax(10rem,max-content)_minmax(0,1fr)_auto]",
+        )}
+      >
         {poolSections}
       </div>
     ) : null;
   return (
-    <div className="flex flex-1 flex-col gap-5">
+    <div className="@container/board flex flex-1 flex-col gap-3">
       {pools.length === 0 &&
       notices.length === 0 &&
       externalLinks.length === 0 &&
@@ -1198,7 +1614,7 @@ export function UsageLimitsPooled({
           <DndContext
             sensors={sensors}
             collisionDetection={closestCenter}
-            modifiers={[restrictToVerticalAxis]}
+            modifiers={layout === "list" ? [restrictToVerticalAxis] : []}
             onDragEnd={({ active, over }) => {
               if (!over || active.id === over.id) return;
               const from = poolDrivers.indexOf(String(active.id));
@@ -1206,7 +1622,10 @@ export function UsageLimitsPooled({
               if (from >= 0 && to >= 0) reorder(arrayMove(poolDrivers, from, to));
             }}
           >
-            <SortableContext items={poolDrivers} strategy={verticalListSortingStrategy}>
+            <SortableContext
+              items={poolDrivers}
+              strategy={layout === "list" ? verticalListSortingStrategy : rectSortingStrategy}
+            >
               {poolGrid}
             </SortableContext>
           </DndContext>

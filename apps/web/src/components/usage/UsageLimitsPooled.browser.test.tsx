@@ -148,3 +148,39 @@ it("shows a failed limits read only for a connected machine", async () => {
   await expect.element(page.getByText("Session").first()).toBeVisible();
   expect(document.body.textContent).not.toContain("Could not read limits.");
 });
+
+it("rings layout lists each account's windows and pins one from its dot", async () => {
+  const second: ServerProvider = {
+    ...provider("codex", 70),
+    instanceId: ProviderInstanceId.make("codex-second"),
+    auth: { status: "authenticated", email: "second@example.com" },
+  };
+  await using _screen = await render(
+    <div className="h-[40rem] w-[72rem]">
+      <UsageLimitsPooled
+        layout="rings"
+        presentations={
+          new Map([
+            [
+              EnvironmentId.make("primary"),
+              {
+                entry: { target: { label: "Primary" } },
+                serverConfig: { providers: [provider("codex", 20), second] },
+              },
+            ],
+          ])
+        }
+        now={now}
+      />
+    </div>,
+  );
+  await expect.element(page.getByRole("button", { name: /^Session, .*: 80% left/ })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: /^Session, .*: 30% left/ })).toBeVisible();
+
+  await page.getByRole("button", { name: /: 30% left$/ }).click();
+  await expect.element(page.getByRole("button", { name: "Show all accounts" })).toBeVisible();
+  await page.getByRole("button", { name: "Show all accounts" }).click();
+  await expect
+    .element(page.getByRole("button", { name: "Show all accounts" }))
+    .not.toBeInTheDocument();
+});
