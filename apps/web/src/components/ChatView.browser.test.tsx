@@ -1304,6 +1304,36 @@ it("opening the right panel keeps the chat on screen", async () => {
   await expect.element(page.getByTestId("composer-editor")).toBeVisible();
 });
 
+it("Ctrl+W closes a right panel that shows only the surface launcher", async () => {
+  const thread = threadWithHistory("thread-launcher", 1);
+  using _environment = installFakeEnvironment([thread]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  await page.viewport(1400, 900);
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  const panelOpen = () =>
+    useRightPanelStore.getState().byThreadKey[scopedThreadKey(threadRef)]?.isOpen ?? false;
+
+  act(() => useRightPanelStore.getState().toggleVisibility(threadRef));
+  await expect.element(page.getByRole("group", { name: "Open a surface" })).toBeVisible();
+
+  await userEvent.click(editor);
+  await userEvent.keyboard("{ControlOrMeta>}w{/ControlOrMeta}");
+  await vi.waitFor(() => expect(panelOpen()).toBe(false));
+});
+
 it("leaves a deleted thread's link when the environment has no other threads", async () => {
   const deleted = { ...threadWithHistory("thread-deleted", 1), deleted: true as const };
   using _environment = installFakeEnvironment([deleted]);
