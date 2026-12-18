@@ -148,6 +148,7 @@ import { useProjectPin } from "../hooks/useProjectGroupUpdate";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerAdvanceToNextThread } from "../advanceToNextThread";
+import { cycleFocusedPanelTabs } from "../lib/recencyCycle";
 import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
 import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
 import { readNewThreadProjectRef } from "../lib/newThreadProject";
@@ -3699,6 +3700,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       if (traversalDirection === null && jumpIndex === null) return;
       if (blockConfirmationShortcut(event)) return;
       if (traversalDirection !== null) {
+        if (cycleFocusedPanelTabs(event, traversalDirection === "next" ? 1 : -1)) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
         navigateToRowKey(
           resolveAdjacentThreadId({
             threadIds: orderedRowKeys,
