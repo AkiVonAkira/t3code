@@ -1,4 +1,5 @@
-import type { EnvironmentId, ScopedThreadRef, ServerProviderSkill } from "@t3tools/contracts";
+import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
+import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
@@ -35,7 +36,7 @@ interface ThreadScreenshotCardProps {
   readonly environmentId: EnvironmentId;
   readonly threadRef: ScopedThreadRef | null;
   readonly markdownCwd: string | undefined;
-  readonly skills: ReadonlyArray<ServerProviderSkill>;
+  readonly skills: ReadonlyArray<ProviderMentionSkill>;
   readonly timestampFormat: TimestampFormat;
   readonly options: ScreenshotExportOptions;
   readonly resolvedTheme: ResolvedScreenshotTheme;
@@ -157,7 +158,7 @@ function ScreenshotAssistantBubble({
   readonly row: Extract<MessagesTimelineRow, { kind: "message" }>;
   readonly threadRef: ScopedThreadRef | null;
   readonly markdownCwd: string | undefined;
-  readonly skills: ReadonlyArray<ServerProviderSkill>;
+  readonly skills: ReadonlyArray<ProviderMentionSkill>;
   readonly includeTimestamps: boolean;
   readonly timestampFormat: TimestampFormat;
   readonly assistantAuthor: string;
@@ -226,7 +227,7 @@ function ScreenshotSentMessageBubble({
   readonly row: Extract<MessagesTimelineRow, { kind: "sent-message" }>;
   readonly threadRef: ScopedThreadRef | null;
   readonly markdownCwd: string | undefined;
-  readonly skills: ReadonlyArray<ServerProviderSkill>;
+  readonly skills: ReadonlyArray<ProviderMentionSkill>;
   readonly includeTimestamps: boolean;
   readonly timestampFormat: TimestampFormat;
   readonly assistantAuthor: string;
@@ -286,7 +287,7 @@ function ScreenshotPlanBubble({
   readonly row: Extract<MessagesTimelineRow, { kind: "proposed-plan" }>;
   readonly threadRef: ScopedThreadRef | null;
   readonly markdownCwd: string | undefined;
-  readonly skills: ReadonlyArray<ServerProviderSkill>;
+  readonly skills: ReadonlyArray<ProviderMentionSkill>;
   readonly planBadge: string;
 }) {
   return (
