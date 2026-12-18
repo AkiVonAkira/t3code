@@ -70,7 +70,7 @@ import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { useAccountPlans } from "./accountPlans";
-import { PaceIcon, ResetCreditDialog, barColor, usePaceMark, useResetCredit } from "./UsageLimits";
+import { PaceSlot, ResetCreditDialog, barColor, usePaceMark, useResetCredit } from "./UsageLimits";
 import {
   collectExternalUsageLinks,
   collectLimitNotices,
@@ -615,6 +615,15 @@ function LineSegment({
   );
 }
 
+// No spend and no reset clock means the window has not started, unlike a window whose clock is unknown.
+function windowNotStarted(window: LimitPoolWindow): boolean {
+  return (
+    window.pace === null &&
+    window.members.length > 0 &&
+    window.members.every((member) => member.window.usedPercent === 0 && !member.window.resetsAt)
+  );
+}
+
 function PoolWindowLine({
   window,
   label,
@@ -706,11 +715,12 @@ function PoolWindowLine({
         >
           {label}
         </span>
-        {!pinned && window.pace ? (
-          <span className="ms-auto flex shrink-0">
-            <PaceIcon pace={window.pace} className="size-4" />
-          </span>
-        ) : null}
+        <PaceSlot
+          pace={pinned ? null : window.pace}
+          notStarted={!pinned && windowNotStarted(window)}
+          className="ms-auto size-4"
+          iconClassName="size-4"
+        />
       </span>
       <div
         ref={barRef}
@@ -1383,7 +1393,12 @@ function PoolSection({
                 )}
                 style={{ color }}
               >
-                {window.pace ? <PaceIcon pace={window.pace} className="size-3" /> : null}
+                <PaceSlot
+                  pace={window.pace}
+                  notStarted={windowNotStarted(window)}
+                  className="size-3"
+                  iconClassName="size-3"
+                />
                 <span className="min-w-[4ch]">
                   {usageLimitDisplayPercent(window.remainingPercent, showUsed)}%
                 </span>

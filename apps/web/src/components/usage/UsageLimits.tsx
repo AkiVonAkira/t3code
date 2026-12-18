@@ -22,7 +22,7 @@ import {
   usageLimitDisplayPercent,
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
-import { GaugeIcon, TrendingDownIcon, TrendingUpIcon } from "lucide-react";
+import { ClockIcon, GaugeIcon, TrendingDownIcon, TrendingUpIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { Fragment, useLayoutEffect, useState } from "react";
 
@@ -102,6 +102,43 @@ export function PaceIcon({
     >
       <Icon className={cn("size-3.5", className)} aria-hidden />
     </SharedTooltipTrigger>
+  );
+}
+
+const NOT_STARTED = msg("Not started: pace shows after the first use starts the window's clock");
+
+/** A fixed-width pace column, so rows line up whether or not their pace can be judged. */
+export function PaceSlot({
+  pace,
+  notStarted,
+  className,
+  iconClassName,
+}: {
+  readonly pace: LimitPace | null;
+  readonly notStarted: boolean;
+  readonly className: string;
+  readonly iconClassName: string;
+}) {
+  const m = useMessages();
+  return (
+    <span className={cn("flex shrink-0 items-center justify-center", className)}>
+      {pace ? (
+        <PaceIcon pace={pace} className={iconClassName} />
+      ) : notStarted ? (
+        <SharedTooltipTrigger
+          render={
+            <span
+              role="img"
+              aria-label={m(NOT_STARTED)}
+              className="inline-flex text-muted-foreground/60"
+            />
+          }
+          label={m(NOT_STARTED)}
+        >
+          <ClockIcon className={cn("size-3.5", iconClassName)} aria-hidden />
+        </SharedTooltipTrigger>
+      ) : null}
+    </span>
   );
 }
 
