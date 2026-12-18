@@ -213,6 +213,10 @@ function createRecentThreadSwitcher(router: AnyRouter, registry: AtomRegistry.At
         {
           "thread.recent.next": (event) => open(event, false),
           "thread.recent.previous": (event) => open(event, true),
+          // Ctrl+Tab's default binding cycles by recent use here too, so it needs no second
+          // binding that conflicts with it. Other thread.next keys keep the sidebar order.
+          "thread.next": (event) => (event.key === "Tab" ? open(event, false) : false),
+          "thread.previous": (event) => (event.key === "Tab" ? open(event, true) : false),
         },
         {
           capture: true,

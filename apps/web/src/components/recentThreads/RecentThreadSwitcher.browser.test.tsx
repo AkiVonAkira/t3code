@@ -36,10 +36,10 @@ const PROJECT_ID = ProjectId.make("project-render");
 const CODEX = ProviderInstanceId.make("codex");
 const AT = DateTime.makeUnsafe("2026-03-17T19:12:28.000Z");
 
-// Users can bind Ctrl+Tab back to the recent thread switcher.
+// Ctrl+Tab keeps its default sidebar commands and still opens the recent thread switcher.
 const TEST_KEYBINDINGS = compileResolvedKeybindingsConfig([
-  { key: "ctrl+tab", command: "thread.recent.next" },
-  { key: "ctrl+shift+tab", command: "thread.recent.previous" },
+  { key: "ctrl+tab", command: "thread.next" },
+  { key: "ctrl+shift+tab", command: "thread.previous" },
   { key: "ctrl+j", command: "thread.recent.next" },
   { key: "ctrl+shift+j", command: "thread.recent.previous" },
   { key: "ctrl+k", command: "thread.recent.previous" },
