@@ -57,6 +57,7 @@ import {
   type SwitcherOpen,
   type SwitcherResult,
 } from "./recentThreadSwitcher.logic";
+import { cycleFocusedPanelTabs } from "~/lib/recencyCycle";
 import { recentThreadList } from "./recentThreadVisits.logic";
 import {
   readThreadVisits,
@@ -170,6 +171,7 @@ function createRecentThreadSwitcher(router: AnyRouter, registry: AtomRegistry.At
   const open = (event: KeyboardEvent, backwards: boolean) => {
     if (isCommandPaletteOpen() || document.querySelector(MODAL_SELECTOR) !== null) return false;
     takeEvent(event);
+    if (cycleFocusedPanelTabs(event, backwards ? -1 : 1)) return;
     const list = readList(backwards);
     // Only Ctrl is held for the list; any other binding switches at once.
     if (!event.ctrlKey) {
