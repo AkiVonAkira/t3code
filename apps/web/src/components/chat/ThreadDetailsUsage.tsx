@@ -212,7 +212,11 @@ export function ThreadDetailsUsage({
                       {weekly.reading.window.label}
                     </span>
                   ) : null}
-                  {accountLabel ? (
+                  {accountLabel?.includes("@") ? (
+                    <span className="self-center">
+                      <AccountChip email={accountLabel} />
+                    </span>
+                  ) : accountLabel ? (
                     <span className="truncate text-xs font-normal text-muted-foreground">
                       {accountLabel}
                     </span>
@@ -420,12 +424,7 @@ function limitReading(
     pool?.kind === "weekly" && pool.columns.length > 1
       ? pool.columns.filter((column) => column.window !== null)
       : null;
-  let left = pool ? pool.remainingPercent : remainingPercent(window);
-  if (weeklyMembers) {
-    // The Usage page weights some plans by capacity. Here each reporting account counts once.
-    const used = weeklyMembers.reduce((sum, member) => sum + member.window.usedPercent, 0);
-    left = Math.round(100 - used / weeklyMembers.length);
-  }
+  const left = pool ? pool.remainingPercent : remainingPercent(window);
   const displayed = usageLimitDisplayPercent(left, showUsed);
   const pace = pool ? pool.pace : paceOf(window, now);
   const timeLeft = pool ? pool.paceRemainingPercent : paceRemainingPercent(window, now);
@@ -494,7 +493,12 @@ function LimitRow({
       : null,
     sourceLabels.length > 0 ? gt`From ${{ sources: sourceLabels.join(", ") }}` : null,
   ].filter((detail) => detail !== null);
-  const account = identity || accountLabel;
+  // An email account label reads as its initials, like the chip, so the panel never prints it.
+  const account =
+    identity ||
+    (accountLabel?.includes("@")
+      ? gt`Account ${{ initials: accountInitials(accountLabel) }}`
+      : accountLabel);
   const details = account ? [account, ...timing] : timing;
   const title = showUsed
     ? accounts > 1

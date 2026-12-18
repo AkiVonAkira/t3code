@@ -1,0 +1,319 @@
+import {
+  EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProvider,
+} from "@t3tools/contracts";
+import { useState } from "react";
+import { expect, it } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import "~/index.css";
+import { render } from "../../../test/render";
+import { UsageLimitsPooled } from "./UsageLimitsPooled";
+
+const now = Date.parse("2026-09-03T12:00:00.000Z");
+const checkedAt = "2026-09-03T11:59:00.000Z";
+
+function provider(driver: string, usedPercent: number): ServerProvider {
+  return {
+    instanceId: ProviderInstanceId.make(driver),
+    driver: ProviderDriverKind.make(driver),
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated", email: `${driver}@example.com` },
+    checkedAt,
+    models: [],
+    slashCommands: [],
+    skills: [],
+    usageLimits: {
+      checkedAt,
+      windows: [
+        {
+          id: "five_hour",
+          kind: "session",
+          label: "Session",
+          usedPercent,
+          windowDurationMins: 300,
+          resetsAt: "2026-09-03T14:00:00.000Z",
+        },
+      ],
+    },
+  };
+}
+
+function Limits(props: { readonly saved: string[][] }) {
+  const [order, setOrder] = useState<ReadonlyArray<string> | null>(null);
+  return (
+    <div className="p-10">
+      <UsageLimitsPooled
+        presentations={
+          new Map([
+            [
+              EnvironmentId.make("primary"),
+              {
+                entry: { target: { label: "Primary" } },
+                serverConfig: {
+                  providers: [provider("claudeAgent", 8), provider("codex", 100)],
+                  ...(order ? { settings: { providerModelPreferences: preferences(order) } } : {}),
+                },
+              },
+            ],
+          ])
+        }
+        now={now}
+        onReorderDrivers={(next) => {
+          props.saved.push([...next]);
+          setOrder(next);
+        }}
+      />
+    </div>
+  );
+}
+
+const preferences = (order: ReadonlyArray<string>) => ({
+  [ProviderInstanceId.make("t3-fork-provider-order")]: {
+    hiddenModels: [],
+    modelOrder: [...order],
+  },
+});
+
+const sectionOrder = () =>
+  [...document.querySelectorAll<HTMLElement>("[data-limit-pool-reorder-handle]")].map(
+    (handle) => handle.dataset.limitPoolReorderHandle,
+  );
+
+it("gives each Limits section a grip that moves it with Alt+Down", async () => {
+  const saved: string[][] = [];
+  await using _screen = await render(<Limits saved={saved} />);
+  const claudeGrip = page.getByRole("button", { name: "Reorder Claude" });
+  await expect.element(claudeGrip).toBeInTheDocument();
+  expect(sectionOrder()).toEqual(["claudeAgent", "codex"]);
+
+  claudeGrip.element().focus();
+  await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
+
+  expect(saved).toEqual([["codex", "claudeAgent"]]);
+  await expect.poll(sectionOrder).toEqual(["codex", "claudeAgent"]);
+});
+
+function failedProvider(driver: string): ServerProvider {
+  return {
+    ...provider(driver, 0),
+    usageLimits: {
+      checkedAt,
+      windows: [],
+      unavailable: { reason: "probeFailed", message: "Could not read limits." },
+    },
+  };
+}
+
+function TwoMachines(props: { readonly offline: ReadonlySet<EnvironmentId> }) {
+  return (
+    <UsageLimitsPooled
+      presentations={
+        new Map([
+          [
+            EnvironmentId.make("primary"),
+            {
+              entry: { target: { label: "Primary" } },
+              serverConfig: { providers: [provider("codex", 20)] },
+            },
+          ],
+          [
+            EnvironmentId.make("laptop"),
+            {
+              entry: { target: { label: "Laptop" } },
+              serverConfig: { providers: [failedProvider("claudeAgent")] },
+            },
+          ],
+        ])
+      }
+      now={now}
+      disconnectedEnvironmentIds={props.offline}
+    />
+  );
+}
+
+it("shows a failed limits read only for a connected machine", async () => {
+  {
+    await using _screen = await render(<TwoMachines offline={new Set()} />);
+    await expect.element(page.getByText(/^Laptop · .*: Could not read limits\.$/)).toBeVisible();
+  }
+  await using _screen = await render(
+    <TwoMachines offline={new Set([EnvironmentId.make("laptop")])} />,
+  );
+  await expect.element(page.getByText("Session").first()).toBeVisible();
+  expect(document.body.textContent).not.toContain("Could not read limits.");
+});
+
+it("rings layout lists each account's windows and pins one from its dot", async () => {
+  const second: ServerProvider = {
+    ...provider("codex", 70),
+    instanceId: ProviderInstanceId.make("codex-second"),
+    auth: { status: "authenticated", email: "second@example.com" },
+  };
+  await using _screen = await render(
+    <div className="h-[40rem] w-[72rem]">
+      <UsageLimitsPooled
+        layout="rings"
+        presentations={
+          new Map([
+            [
+              EnvironmentId.make("primary"),
+              {
+                entry: { target: { label: "Primary" } },
+                serverConfig: { providers: [provider("codex", 20), second] },
+              },
+            ],
+          ])
+        }
+        now={now}
+      />
+    </div>,
+  );
+  await expect.element(page.getByRole("button", { name: /^Session, .*: 80% left/ })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: /^Session, .*: 30% left/ })).toBeVisible();
+
+  await page.getByRole("button", { name: /: 30% left$/ }).click();
+  await expect.element(page.getByRole("button", { name: "Show all accounts" })).toBeVisible();
+  await page.getByRole("button", { name: "Show all accounts" }).click();
+  await expect
+    .element(page.getByRole("button", { name: "Show all accounts" }))
+    .not.toBeInTheDocument();
+});
+
+it("keeps a pace column on every row and marks a window nobody has used as not started", async () => {
+  const antigravity: ServerProvider = {
+    ...provider("antigravity", 40),
+    usageLimits: {
+      checkedAt,
+      windows: [
+        {
+          id: "session",
+          kind: "session",
+          label: "Session",
+          usedPercent: 40,
+          windowDurationMins: 300,
+          resetsAt: "2026-09-03T14:00:00.000Z",
+        },
+        // An untouched bucket reports no reset clock.
+        {
+          id: "claude_gpt_session",
+          kind: "session",
+          label: "Claude and GPT Session",
+          usedPercent: 0,
+          windowDurationMins: 300,
+        },
+        // Spend with no reset clock is unknown pace, not an unused window.
+        { id: "credits", kind: "other", label: "Credits", usedPercent: 30 },
+      ],
+    },
+  };
+  await page.viewport(1280, 800);
+  await using _screen = await render(
+    <div className="w-[72rem]">
+      <UsageLimitsPooled
+        layout="list"
+        presentations={
+          new Map([
+            [
+              EnvironmentId.make("primary"),
+              {
+                entry: { target: { label: "Primary" } },
+                serverConfig: { providers: [antigravity] },
+              },
+            ],
+          ])
+        }
+        now={now}
+      />
+    </div>,
+  );
+  await expect.element(page.getByRole("img", { name: /^Under pace/ })).toBeVisible();
+  await expect.element(page.getByRole("img", { name: /^Not started/ })).toBeVisible();
+  expect(page.getByRole("img", { name: /^Not started/ }).all()).toHaveLength(1);
+
+  const barStarts = [...document.querySelectorAll<HTMLElement>("section .bg-muted")].map((bar) =>
+    Math.round(bar.getBoundingClientRect().left),
+  );
+  expect(barStarts).toHaveLength(3);
+  expect(new Set(barStarts).size).toBe(1);
+  const longest = page.getByText("Claude and GPT Session").element().getBoundingClientRect();
+  const clock = page
+    .getByRole("img", { name: /^Not started/ })
+    .element()
+    .getBoundingClientRect();
+  expect(clock.left).toBeGreaterThan(longest.right);
+  expect(clock.right).toBeLessThanOrEqual(barStarts[0]!);
+});
+
+it("rings layout lights the hovered window's ring, row, and account cells and dims the rest", async () => {
+  await page.viewport(1280, 800);
+  const codex: ServerProvider = {
+    ...provider("codex", 20),
+    usageLimits: {
+      checkedAt,
+      windows: [
+        {
+          id: "five_hour",
+          kind: "session",
+          label: "Session",
+          usedPercent: 20,
+          windowDurationMins: 300,
+          resetsAt: "2026-09-03T14:00:00.000Z",
+        },
+        {
+          id: "weekly",
+          kind: "weekly",
+          label: "Weekly",
+          usedPercent: 50,
+          windowDurationMins: 10080,
+          resetsAt: "2026-09-06T12:00:00.000Z",
+        },
+      ],
+    },
+  };
+  await using _screen = await render(
+    <div className="h-[40rem] w-[72rem]">
+      <UsageLimitsPooled
+        layout="rings"
+        presentations={
+          new Map([
+            [
+              EnvironmentId.make("primary"),
+              {
+                entry: { target: { label: "Primary" } },
+                serverConfig: { providers: [codex] },
+              },
+            ],
+          ])
+        }
+        now={now}
+      />
+    </div>,
+  );
+  const weeklyRow = () => page.getByText("Weekly", { exact: true }).element().parentElement!;
+  const weeklyCell = page.getByRole("button", { name: /^Weekly, / });
+  const rings = () => [...document.querySelectorAll<SVGGElement>("section svg > g")];
+  await expect.element(weeklyCell).toBeVisible();
+  expect(rings().map((ring) => ring.getAttribute("opacity"))).toEqual(["1", "1"]);
+
+  // The dial has no height in this unstretched harness, so send the pointer to the ring directly.
+  rings()[0]!
+    .querySelector("circle")!
+    .dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+  await expect
+    .poll(() => rings().map((ring) => ring.getAttribute("opacity")))
+    .toEqual(["1", "0.2"]);
+  expect(weeklyRow().className).toContain("opacity-35");
+  expect(weeklyCell.element().className).toContain("opacity-30");
+
+  await userEvent.hover(weeklyCell);
+  await expect
+    .poll(() => rings().map((ring) => ring.getAttribute("opacity")))
+    .toEqual(["0.2", "1"]);
+  expect(weeklyRow().className).not.toContain("opacity-35");
+});

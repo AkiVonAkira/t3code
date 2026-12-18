@@ -21856,10 +21856,13 @@
   "7c9ec5cf59c9dbda": "Ahead of pace: spending faster than the window elapses",
   "5c8b7faca2aff2b3": "On pace with the window",
   "3ea87db0d6b77043": "Under pace: headroom left for the rest of the window",
+  "3d618ec95d1e455c": "Not started: pace shows after the first use starts the window's clock",
   "00820760aab71c06": "Reset applied. Your windows have cleared.",
   "4a026afae5f2ff86": "Nothing to reset right now.",
   "31f9b9adac633168": "No reset credit left.",
   "24b652dda26e8062": "That credit was already redeemed.",
+  "b3f11f03195b5d6b": "Weekly",
+  "928f217389ca6437": "Provider order not saved",
   "db30cb90467b0d08": [["label"], ": ", ["remaining"], "% left, ", ["resetsIn"]],
   "2e9a6585b67178ab": [["label"], ": ", ["remaining"], "% left"],
   "c87fc6747c147890": [
@@ -21898,32 +21901,33 @@
   "978ddc74c8ebe025": ["+", ["percent"], "% of pool"],
   "1d276746d73a51bd": "Using reset credit…",
   "06ec0d8964fa64d8": [["name"], ": ", ["remaining"], "% left"],
-  "a8a79aa2f38c0d46": "Segment",
-  "6bbf019322d4310a": "$0 cap",
+  "64bacb78cc0d3778": [["name"], ": no limit"],
+  "ca61e6c3ed0958af": "Not reported",
+  "e97405b081139de6": [["count"], " at $0 cap"],
   "809a44f7d19a7a67": "Manage usage",
-  "a00e74aaa421c524": "left",
-  "79dc57b3b1a40f91": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        "↻ +",
-        {
-          "i": 2,
-          "v": "v"
-        },
-        "%"
-      ]
-    },
+  "7f1840dd70f0f02b": ["Reorder ", ["model"]],
+  "24db22b8dddd06d3": "Show all accounts",
+  "e3305f5f4f7cadf9": ["next in ", ["duration"]],
+  "ed8b44d7627e5303": "Fewer",
+  "deeb08432d8222dd": ["+", ["count"]],
+  "19514803987cdc9d": "No reset reported",
+  "c7544b1b91c150cf": "Used",
+  "8566079a9b29c819": "Remaining",
+  "84b7f012ec317799": "No limit",
+  "160189be3ab6ae91": [
+    { "t": "span", "i": 1, "c": ["↻ +", { "i": 2, "v": "v" }, "%"] },
     " ",
-    "in ",
-    {
-      "i": 3,
-      "v": "v"
-    }
+    { "t": "span", "i": 3, "c": { "i": 4, "v": "v" } }
   ],
   "8bd6f07136317c8f": "No provider on the selected environments reports subscription limits.",
   "2bebb2c9c65ced7b": "T3 Code cannot show limits for ChatGPT connections. View your usage in ChatGPT, or use a Codex CLI subscription login to see limits here.",
+  "48c73d2d63b38b4d": [
+    { "t": "span", "i": 1, "c": [{ "i": 2, "v": "v" }, "/", { "i": 3, "v": "v" }] },
+    " ",
+    "usable"
+  ],
+  "a8f7a533ff658141": [{ "i": 1, "v": "v" }, "/", { "i": 2, "v": "v" }, " usable"],
+  "01fc9f76f59fca54": "Accounts",
   "d57eef71f53204b9": "Cost",
   "794c799ae95f95cd": "Unpriced",
   "f22f04439026c7a9": "Tokens",
@@ -21958,6 +21962,9 @@
   ],
   "982fab1ffc4881b4": [["label"], " (", ["shortcut"], ")"],
   "8b0f4fd2fc72dc41": [["start"], " to ", ["end"]],
+  "cd02fddfd56eedd1": "Usage limits layout",
+  "fffb25474b3f96fa": "Ring layout",
+  "a202e2569bd75081": "List layout",
   "40093c0b46900f0d": "Usage breadcrumb",
   "5adbe01453656c71": "Usage period",
   "8751a5e7387b6e20": "Usage metric",
@@ -23111,7 +23118,6 @@
   "c3a48b9bbe9004ae": "Show usage consumed",
   "3c6389b97a0c96f7": "Fill usage limit bars from 0% to 100% used instead of draining the remaining allowance.",
   "c63e9a5eafa16acb": "usage limits bars direction used remaining quota percent",
-  "8df7cab528d61531": "used",
   "e0baa87d79ec7ed5": [["label"], ": ", ["used"], "% used, ", ["resetsIn"]],
   "ce5c14971ba74aae": [["label"], ": ", ["used"], "% used"],
   "cdf3d054142d3cdc": [

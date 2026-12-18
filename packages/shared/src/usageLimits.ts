@@ -387,14 +387,62 @@ export interface LimitAccount {
   readonly limits: ServerProviderUsageLimits;
 }
 
+type HttpQuotaAccountSnapshot = NonNullable<UsageLimitSourceSnapshot["quotaAccounts"]>[number];
+export type LimitPresentation =
+  LimitPresentations extends ReadonlyMap<EnvironmentId, infer P> ? P : never;
+
+/** The driver of the enabled instance an HTTP quota account names on its environment, if any. */
+function boundQuotaDriver(
+  presentation: LimitPresentation,
+  account: HttpQuotaAccountSnapshot,
+): ServerProvider["driver"] | null {
+  if (!account.providerInstanceId) return null;
+  const provider = presentation.serverConfig?.providers.find(
+    (candidate) => candidate.enabled && candidate.instanceId === account.providerInstanceId,
+  );
+  return provider?.driver ?? null;
+}
+
+/** Whether an HTTP quota source on the environment reports limits for the instance. */
+export function hasBoundQuotaAccounts(
+  presentation: LimitPresentation,
+  instanceId: ProviderInstanceId,
+): boolean {
+  return (presentation.serverConfig?.usageLimitSources ?? []).some(
+    (source) =>
+      source.kind === "http" &&
+      !source.error &&
+      (source.quotaAccounts ?? []).some(
+        (account) => account.providerInstanceId === instanceId && account.windows.length > 0,
+      ),
+  );
+}
+
+// HTTP windows carry no duration. A label or id such as "5h", "7d" or "weekly" names it, which
+// gives the pool its pace marker.
+function quotaWindowMinutes(window: { readonly id: string; readonly label: string }) {
+  const text = `${window.id} ${window.label}`.toLowerCase();
+  const hours = /(?:^|[^\d])(\d+)\s*h\b/.exec(text)?.[1];
+  if (hours) return Number(hours) * 60;
+  const days = /(?:^|[^\d])(\d+)\s*d\b/.exec(text)?.[1];
+  if (days) return Number(days) * 24 * 60;
+  return /\bweekly\b/.test(text) ? 7 * 24 * 60 : undefined;
+}
+
 export function collectHttpQuotaSources(presentations: Parameters<typeof collectLimitAccounts>[0]) {
   const sources = new Map<
     string,
     { source: UsageLimitSourceSnapshot; environmentLabels: Set<string> }
   >();
   for (const [environmentId, presentation] of presentations) {
-    for (const source of presentation.serverConfig?.usageLimitSources ?? []) {
-      if (source.kind !== "http" || !source.quotaAccounts?.length) continue;
+    for (const listed of presentation.serverConfig?.usageLimitSources ?? []) {
+      if (listed.kind !== "http" || !listed.quotaAccounts?.length) continue;
+      // Accounts bound to an instance are rows in that provider's pool instead.
+      const unbound = listed.quotaAccounts.filter(
+        (account) => boundQuotaDriver(presentation, account) === null,
+      );
+      if (unbound.length === 0) continue;
+      const source = { ...listed, quotaAccounts: unbound };
       const key = hubIdentity(environmentId, source);
       const seen = sources.get(key);
       const environmentLabels = seen?.environmentLabels ?? new Set<string>();
@@ -542,6 +590,37 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
           limits: account.usageLimits,
         });
       }
+      if (source.kind !== "http") continue;
+      for (const account of source.quotaAccounts ?? []) {
+        const driver = boundQuotaDriver(presentation, account);
+        if (!driver || account.windows.length === 0) continue;
+        // A keyless remote source has one identity on every environment, so its readings merge.
+        const key = `${hubIdentity(environmentId, source)}:quota:${account.id}`;
+        const email = account.label.includes("@") ? account.label : undefined;
+        merge(key, {
+          key,
+          driver,
+          displayName: email ? null : account.label,
+          email,
+          plan: undefined,
+          accentColor: undefined,
+          environments: [],
+          sourceLabel,
+          redeem: null,
+          limits: {
+            checkedAt: source.checkedAt,
+            windows: sortUsageWindows(
+              driver,
+              account.windows.map((window) => {
+                const windowDurationMins = quotaWindowMinutes(window);
+                return windowDurationMins === undefined
+                  ? window
+                  : { ...window, windowDurationMins };
+              }),
+            ),
+          },
+        });
+      }
     }
   }
   return [...accounts.values()];
@@ -586,6 +665,8 @@ export interface LimitPoolMember {
   readonly account: LimitAccount;
   readonly window: ServerProviderUsageWindow;
   readonly refillPercent: number;
+  /** The account reports no session cap, so it joins the session pool with its full share. */
+  readonly unlimited?: true;
 }
 
 export interface LimitPoolWindow {
@@ -598,6 +679,8 @@ export interface LimitPoolWindow {
   >;
   readonly remainingPercent: number;
   readonly usedPercent: number;
+  /** Each member's share of the pool by plan capacity, keyed by account key; sums to 1. */
+  readonly shares: ReadonlyMap<string, number>;
   readonly pace: LimitPace | null;
   readonly paceRemainingPercent: number | null;
   readonly resets: ReadonlyArray<{
@@ -757,16 +840,24 @@ const CODEX_PLAN_CAPACITY: Record<string, number> = {
   "ChatGPT Pro 100 Subscription": 5,
   "ChatGPT Pro 200 Subscription": 20,
 };
-// Claude's published plan multipliers describe the session allowance only.
-const CLAUDE_SESSION_CAPACITY: Record<string, number> = { Pro: 1, Max: 5, Ultra: 20 };
+// Claude's Max 5x and 20x multipliers, applied to the weekly windows too. T3 labels Max 20x "Ultra".
+const CLAUDE_PLAN_TIERS = ["Pro", "Max", "Ultra"] as const;
+type ClaudePlanTier = (typeof CLAUDE_PLAN_TIERS)[number];
+const CLAUDE_PLAN_CAPACITY: Record<ClaudePlanTier, number> = { Pro: 1, Max: 5, Ultra: 20 };
+
+/** The tier in a Claude plan label such as "Claude Max Subscription", or undefined. */
+function claudePlanTier(plan: string | undefined): ClaudePlanTier | undefined {
+  const tier = plan?.replace(/^Claude\s+/i, "").replace(/\s+Subscription$/i, "");
+  return CLAUDE_PLAN_TIERS.find((candidate) => candidate === tier);
+}
 
 function planCapacity(account: LimitAccount, kind: ServerProviderUsageWindow["kind"]) {
+  if (kind !== "session" && kind !== "weekly") return undefined;
   if (!account.plan) return undefined;
-  if (account.driver === "codex" && (kind === "session" || kind === "weekly")) {
-    return CODEX_PLAN_CAPACITY[account.plan];
-  }
-  if (account.driver === "claudeAgent" && kind === "session") {
-    return CLAUDE_SESSION_CAPACITY[account.plan];
+  if (account.driver === "codex") return CODEX_PLAN_CAPACITY[account.plan];
+  if (account.driver === "claudeAgent") {
+    const tier = claudePlanTier(account.plan);
+    return tier ? CLAUDE_PLAN_CAPACITY[tier] : undefined;
   }
   return undefined;
 }
@@ -834,6 +925,32 @@ function compensatedSum(values: readonly number[]): number {
   return sum + correction;
 }
 
+// A Codex or Claude account that reports a weekly window but no session window has no session
+// cap, so it counts as untouched session quota instead of leaving the pool to the capped accounts.
+function addUncappedSessionMembers(
+  accounts: readonly LimitAccount[],
+  byKey: Map<string, LimitPoolMember[]>,
+  now: number,
+) {
+  const driver = accounts[0]?.driver;
+  if (driver !== "codex" && driver !== "claudeAgent") return;
+  const sessions = [...byKey.values()].filter((members) => members[0]!.window.kind === "session");
+  if (sessions.length !== 1) return;
+  const members = sessions[0]!;
+  const template = members[0]!.window;
+  for (const account of accounts) {
+    if (members.some((member) => member.account === account)) continue;
+    if (!account.limits.windows.some((window) => window.kind === "weekly")) continue;
+    const member = poolMember(
+      account,
+      { id: template.id, kind: "session", label: template.label, usedPercent: 0 },
+      now,
+    );
+    // A spent weekly window still blocks it, which poolMember already reports as used.
+    members.push(member.window.usedPercent === 0 ? { ...member, unlimited: true } : member);
+  }
+}
+
 function poolWindows(accounts: readonly LimitAccount[], now: number): readonly LimitPoolWindow[] {
   const byKey = new Map<string, LimitPoolMember[]>();
   for (const account of accounts) {
@@ -849,15 +966,13 @@ function poolWindows(accounts: readonly LimitAccount[], now: number): readonly L
       else byKey.set(key, [member]);
     }
   }
+  addUncappedSessionMembers(accounts, byKey, now);
   const pools = [...byKey].map(([key, members]): LimitPoolWindow => {
     const memberByAccount = new Map(members.map((member) => [member.account.key, member]));
     const first = members[0]!.window;
     const id = members[0]!.account.driver === "codex" ? key : first.id;
-    // One unknown plan makes the pool incomparable by plan, so every member then counts once.
-    const capacities = members.map((m) => planCapacity(m.account, first.kind));
-    const weights = capacities.every((capacity) => capacity !== undefined)
-      ? capacities
-      : members.map(() => 1);
+    // An unknown plan counts as the base tier, so one unlabeled account cannot undo the others.
+    const weights = members.map((m) => planCapacity(m.account, first.kind) ?? 1);
     const weightOf = new Map(members.map((m, index) => [m, weights[index]!]));
     const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
     // Sum in value order so reset order cannot change the rounded result.
@@ -905,6 +1020,7 @@ function poolWindows(accounts: readonly LimitAccount[], now: number): readonly L
       ),
       usedPercent: Math.round(clampedUsed),
       remainingPercent: Math.round(100 - clampedUsed),
+      shares: new Map(members.map((m) => [m.account.key, weightOf.get(m)! / totalWeight])),
       pace: meanElapsed === null ? null : paceOfShares(timedUsed, meanElapsed),
       paceRemainingPercent: meanElapsed === null ? null : Math.round((1 - meanElapsed) * 100),
       resets,

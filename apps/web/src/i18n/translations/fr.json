@@ -22248,10 +22248,13 @@
   "7c9ec5cf59c9dbda": "En avance : consommation plus rapide que l’écoulement de la fenêtre",
   "5c8b7faca2aff2b3": "Au rythme de la fenêtre",
   "3ea87db0d6b77043": "En dessous du rythme : de la marge pour le reste de la fenêtre",
+  "3d618ec95d1e455c": "Pas commencé : le rythme s’affiche dès que la première utilisation lance l’horloge de la période",
   "00820760aab71c06": "Réinitialisation appliquée. Vos fenêtres ont été remises à zéro.",
   "4a026afae5f2ff86": "Rien à réinitialiser pour le moment.",
   "31f9b9adac633168": "Plus aucun crédit de réinitialisation.",
   "24b652dda26e8062": "Ce crédit a déjà été utilisé.",
+  "b3f11f03195b5d6b": "Weekly",
+  "928f217389ca6437": "Provider order not saved",
   "db30cb90467b0d08": [["label"], " : ", ["remaining"], " % restant, ", ["resetsIn"]],
   "2e9a6585b67178ab": [["label"], " : ", ["remaining"], " % restant"],
   "c87fc6747c147890": [
@@ -22290,32 +22293,33 @@
   "978ddc74c8ebe025": ["+", ["percent"], " % du quota"],
   "1d276746d73a51bd": "Utilisation du crédit de réinitialisation…",
   "06ec0d8964fa64d8": [["name"], " : ", ["remaining"], " % restant"],
-  "a8a79aa2f38c0d46": "Segment",
-  "6bbf019322d4310a": "Plafond de 0 $",
+  "64bacb78cc0d3778": [["name"], ": no limit"],
+  "ca61e6c3ed0958af": "Not reported",
+  "e97405b081139de6": [["count"], " at $0 cap"],
   "809a44f7d19a7a67": "Gérer l’utilisation",
-  "a00e74aaa421c524": "restant",
-  "79dc57b3b1a40f91": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        "↻ +",
-        {
-          "i": 2,
-          "v": "v"
-        },
-        "%"
-      ]
-    },
+  "7f1840dd70f0f02b": ["Réorganiser ", ["model"]],
+  "24db22b8dddd06d3": "Show all accounts",
+  "e3305f5f4f7cadf9": ["next in ", ["duration"]],
+  "ed8b44d7627e5303": "Fewer",
+  "deeb08432d8222dd": ["+", ["count"]],
+  "19514803987cdc9d": "Aucune réinitialisation signalée",
+  "c7544b1b91c150cf": "Utilisé",
+  "8566079a9b29c819": "Restant",
+  "84b7f012ec317799": "No limit",
+  "160189be3ab6ae91": [
+    { "t": "span", "i": 1, "c": ["↻ +", { "i": 2, "v": "v" }, "%"] },
     " ",
-    "dans ",
-    {
-      "i": 3,
-      "v": "v"
-    }
+    { "t": "span", "i": 3, "c": { "i": 4, "v": "v" } }
   ],
   "8bd6f07136317c8f": "Aucun fournisseur des environnements sélectionnés ne signale de limites d’abonnement.",
   "2bebb2c9c65ced7b": "T3 Code ne peut pas afficher les limites des connexions ChatGPT. Consultez votre utilisation dans ChatGPT ou utilisez une connexion par abonnement Codex CLI pour voir les limites ici.",
+  "48c73d2d63b38b4d": [
+    { "t": "span", "i": 1, "c": [{ "i": 2, "v": "v" }, "/", { "i": 3, "v": "v" }] },
+    " ",
+    "usable"
+  ],
+  "a8f7a533ff658141": [{ "i": 1, "v": "v" }, "/", { "i": 2, "v": "v" }, " usable"],
+  "01fc9f76f59fca54": "Comptes",
   "d57eef71f53204b9": "Coût",
   "794c799ae95f95cd": "Sans prix",
   "f22f04439026c7a9": "Tokens",
@@ -22350,6 +22354,9 @@
   ],
   "982fab1ffc4881b4": [["label"], " (", ["shortcut"], ")"],
   "8b0f4fd2fc72dc41": ["Du ", ["start"], " au ", ["end"]],
+  "cd02fddfd56eedd1": "Disposition des limites d’utilisation",
+  "fffb25474b3f96fa": "Vue en anneaux",
+  "a202e2569bd75081": "Vue en liste",
   "40093c0b46900f0d": "Fil d’Ariane de l’utilisation",
   "5adbe01453656c71": "Période d’utilisation",
   "8751a5e7387b6e20": "Métrique d’utilisation",
@@ -23516,7 +23523,6 @@
   "c3a48b9bbe9004ae": "Afficher la consommation",
   "3c6389b97a0c96f7": "Remplir les barres de limites de 0 % à 100 % utilisés au lieu de vider le quota restant.",
   "c63e9a5eafa16acb": "utilisation limites barres sens utilisé restant quota pourcentage",
-  "8df7cab528d61531": "utilisés",
   "e0baa87d79ec7ed5": [["label"], " : ", ["used"], " % utilisé, ", ["resetsIn"]],
   "ce5c14971ba74aae": [["label"], " : ", ["used"], " % utilisé"],
   "cdf3d054142d3cdc": [

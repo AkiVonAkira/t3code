@@ -10,7 +10,14 @@ import {
   type UsageProviderKind,
   type UsageSummaryInput,
 } from "@t3tools/contracts";
-import { CircleAlertIcon, ChevronDownIcon, InfoIcon, SlidersHorizontalIcon } from "lucide-react";
+import {
+  CircleAlertIcon,
+  ChevronDownIcon,
+  InfoIcon,
+  LayoutGridIcon,
+  ListIcon,
+  SlidersHorizontalIcon,
+} from "lucide-react";
 import { T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
 import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
@@ -185,7 +192,15 @@ function UsageModelDialogHost({
 }
 
 export function UsagePage() {
-  const [preferences, setPreferences] = useState(readUsagePagePreferences);
+  const query =
+    import.meta.env.DEV && typeof globalThis.window !== "undefined"
+      ? new URLSearchParams(globalThis.window.location.search)
+      : null;
+  const limitsFixture = query?.get("fixture") === "limits";
+  const [preferences, setPreferences] = useState<UsagePagePreferences>(() => {
+    const saved = readUsagePagePreferences();
+    return limitsFixture ? { ...saved, metric: "limits", hiddenProviders: [] } : saved;
+  });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const hour12 = usePrimarySettings((settings) => resolveHour12(settings.timestampFormat));
   const gt = useGT();
@@ -208,6 +223,7 @@ export function UsagePage() {
     ),
   }));
   const metric = preferences.metric;
+  const limitsLayout = preferences.limitsLayout ?? "rings";
   const showingLimits = metric === "limits";
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [limitsNow, setLimitsNow] = useState(() => Date.now());
@@ -256,7 +272,7 @@ export function UsagePage() {
   const updatePreferences = (patch: Partial<UsagePagePreferences>) => {
     const nextPreferences = { ...preferences, ...patch };
     setPreferences(nextPreferences);
-    saveUsagePagePreferences(nextPreferences);
+    if (!limitsFixture) saveUsagePagePreferences(nextPreferences);
   };
   const selectWindow = (days: number) => {
     if (!isUsageWindowDays(days)) return;
@@ -329,6 +345,10 @@ export function UsagePage() {
   const refreshWindow = () => {
     if (refreshingRef.current) return;
 
+    if (showingLimits && limitsFixture) {
+      setLimitsNow(Date.now());
+      return;
+    }
     if (showingLimits) {
       refreshingRef.current = true;
       setIsRefreshing(true);
@@ -369,8 +389,8 @@ export function UsagePage() {
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes provider limits from the server when the connected environment set changes
   useEffect(() => {
-    if (showingLimits && connectedLimitsEnvironments) autoRefreshLimits();
-  }, [showingLimits, connectedLimitsEnvironments]);
+    if (!limitsFixture && showingLimits && connectedLimitsEnvironments) autoRefreshLimits();
+  }, [limitsFixture, showingLimits, connectedLimitsEnvironments]);
 
   const days = enumerateDays(shownWindow.sinceDay, shownWindow.untilDay);
   const hours =
@@ -391,15 +411,37 @@ export function UsagePage() {
       : gt`${{ start: formatDayShort(shownWindow.sinceDay, locale) }} to ${{ end: formatDayShort(shownWindow.untilDay, locale) }}`;
   const windowOptionLabel = WINDOW_OPTIONS.find((option) => option.days === windowDays)?.label;
   const metricOptionLabel = METRIC_OPTIONS.find((option) => option.value === metric)?.label;
+  const layoutToggle = showingLimits ? (
+    <ToggleGroup
+      aria-label={gt`Usage limits layout`}
+      variant="segmented"
+      value={[limitsLayout]}
+      onValueChange={(next) => {
+        const value = next[0];
+        if (value === "rings" || value === "list") updatePreferences({ limitsLayout: value });
+      }}
+    >
+      <Toggle value="rings" aria-label={gt`Ring layout`}>
+        <LayoutGridIcon className="size-4" aria-hidden />
+      </Toggle>
+      <Toggle value="list" aria-label={gt`List layout`}>
+        <ListIcon className="size-4" aria-hidden />
+      </Toggle>
+    </ToggleGroup>
+  ) : null;
   const topbarContent = (
     <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-2 @4xl/usage-header:flex">
       <WorkspaceBreadcrumb ariaLabel={gt`Usage breadcrumb`} className="min-w-0">
-        <WorkspaceBreadcrumbItem>
+        <WorkspaceBreadcrumbItem
+          className={showingLimits ? "@max-[29rem]/usage-header:sr-only" : ""}
+        >
           <h1>
             <T>Usage</T>
           </h1>
         </WorkspaceBreadcrumbItem>
-        <WorkspaceBreadcrumbSeparator />
+        <WorkspaceBreadcrumbSeparator
+          className={showingLimits ? "@max-[29rem]/usage-header:hidden" : ""}
+        />
         <WorkspaceBreadcrumbItem className="min-w-10 shrink">
           <UsageEnvironmentFilter
             environments={environments}
@@ -447,6 +489,7 @@ export function UsagePage() {
             ))}
           </ToggleGroup>
         )}
+        {layoutToggle}
         <ToggleGroup
           aria-label={gt`Usage metric`}
           variant="segmented"
@@ -474,6 +517,7 @@ export function UsagePage() {
         </Button>
       </div>
       <div className="ms-auto flex shrink-0 items-center justify-end gap-1 @4xl/usage-header:hidden">
+        {layoutToggle}
         {showingLimits ? null : (
           <Select value={String(windowDays)} onValueChange={(value) => selectWindow(Number(value))}>
             <SelectTrigger
@@ -541,56 +585,78 @@ export function UsagePage() {
           <AppRouteModalClose />
         </header>
 
-        <ScrollArea className="min-h-0 flex-1" observeContent>
-          <WorkspacePageContainer width="wide">
-            {accessPrompts.length > 0 ? (
-              <UsageAccessQuestion prompts={accessPrompts} />
-            ) : selectedEnvironments.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                {environments.length === 0
-                  ? showingLimits
-                    ? gt`Connect an environment to see limits.`
-                    : gt`Connect an environment to see usage.`
-                  : showingLimits
-                    ? gt`Select an environment to see limits.`
-                    : gt`Select an environment to see usage.`}
-              </p>
-            ) : showingLimits ? (
+        {/* Limits fills the dialog, growing its rows into the height; other views scroll. */}
+        {showingLimits && accessPrompts.length === 0 && selectedEnvironments.length > 0 ? (
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <WorkspacePageContainer width="expanded" className="max-w-none flex-1 p-2 sm:p-4">
               <UsageLimitsSection
                 selectedEnvironmentIds={selectedEnvironmentIds}
                 hiddenProviders={hiddenProviders}
+                layout={limitsLayout}
+                fixtureProviders={
+                  limitsFixture
+                    ? Math.min(6, Math.max(3, Number(query?.get("providers") ?? 3) || 3))
+                    : 3
+                }
+                fixtureAccounts={
+                  limitsFixture
+                    ? query?.get("case") === "reference"
+                      ? "reference"
+                      : query?.get("accounts") === "10"
+                        ? 10
+                        : 2
+                    : null
+                }
                 now={limitsNow}
               />
-            ) : shown === null ? (
-              <UsageSkeleton />
-            ) : !canReadDiagnostics ? (
-              <div className="space-y-2 py-12 text-center text-sm text-muted-foreground">
-                {selectedEnvironments.map((environment) => (
-                  <p key={environment.environmentId}>
-                    {selectedEnvironments.length > 1
-                      ? gt`${{ environment: environment.label }}: ${{ error: environment.error }}`
-                      : environment.error}
-                  </p>
-                ))}
-              </div>
-            ) : (
-              <UsageOverview
-                merged={merged}
-                shownWindow={shownWindow}
-                hour12={hour12}
-                days={days}
-                hours={hours}
-                showingKept={showingKept}
-                metric={metric === "tokens" ? "tokens" : "cost"}
-                selectedEnvironments={selectedEnvironments}
-                hiddenProviders={hiddenProviders}
-                refreshingUsage={refreshingUsage}
-                showChatGptSharing={showChatGptSharing}
-                onSelectModel={selectUsageModel}
-              />
-            )}
-          </WorkspacePageContainer>
-        </ScrollArea>
+            </WorkspacePageContainer>
+          </div>
+        ) : (
+          <ScrollArea className="min-h-0 flex-1" observeContent>
+            <WorkspacePageContainer width="wide">
+              {accessPrompts.length > 0 ? (
+                <UsageAccessQuestion prompts={accessPrompts} />
+              ) : selectedEnvironments.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  {environments.length === 0
+                    ? showingLimits
+                      ? gt`Connect an environment to see limits.`
+                      : gt`Connect an environment to see usage.`
+                    : showingLimits
+                      ? gt`Select an environment to see limits.`
+                      : gt`Select an environment to see usage.`}
+                </p>
+              ) : shown === null ? (
+                <UsageSkeleton />
+              ) : !canReadDiagnostics ? (
+                <div className="space-y-2 py-12 text-center text-sm text-muted-foreground">
+                  {selectedEnvironments.map((environment) => (
+                    <p key={environment.environmentId}>
+                      {selectedEnvironments.length > 1
+                        ? gt`${{ environment: environment.label }}: ${{ error: environment.error }}`
+                        : environment.error}
+                    </p>
+                  ))}
+                </div>
+              ) : (
+                <UsageOverview
+                  merged={merged}
+                  shownWindow={shownWindow}
+                  hour12={hour12}
+                  days={days}
+                  hours={hours}
+                  showingKept={showingKept}
+                  metric={metric === "tokens" ? "tokens" : "cost"}
+                  selectedEnvironments={selectedEnvironments}
+                  hiddenProviders={hiddenProviders}
+                  refreshingUsage={refreshingUsage}
+                  showChatGptSharing={showChatGptSharing}
+                  onSelectModel={selectUsageModel}
+                />
+              )}
+            </WorkspacePageContainer>
+          </ScrollArea>
+        )}
       </div>
       {showingLimits ? null : (
         <UsageModelDialogHost

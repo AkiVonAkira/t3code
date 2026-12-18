@@ -1,3 +1,4 @@
+import type { EnvironmentId } from "@t3tools/contracts";
 import {
   CHATGPT_USAGE_URL,
   collectHttpQuotaSources,
@@ -13,14 +14,40 @@ import {
   usageLimitDisplayPercent,
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
-import { T, Var, useGT, useMessages, plural, part } from "gt-react";
+import { T, Var, useGT, useMessages } from "gt-react";
+import {
+  closestCenter,
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
+import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
+import {
+  verticalListSortingStrategy,
+  arrayMove,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  rectSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS as DndCSS } from "@dnd-kit/utilities";
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
-import { AlertTriangleIcon, ExternalLinkIcon, InfoIcon, TicketIcon } from "lucide-react";
+import {
+  AlertTriangleIcon,
+  ExternalLinkIcon,
+  GripVerticalIcon,
+  InfoIcon,
+  TicketIcon,
+  XIcon,
+} from "lucide-react";
 import {
   createContext,
-  Fragment,
+  type CSSProperties,
   type ReactNode,
+  type Ref,
   type RefObject,
   use,
   useLayoutEffect,
@@ -29,17 +56,19 @@ import {
 } from "react";
 
 import { ensureLocalApi } from "../../localApi";
+import { providerDriverOrder, sortByProviderOrder } from "../../providerOrder";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { providerClients } from "../settings/providerDriverMeta";
 import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Button } from "../ui/button";
 import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
-import { PaceIcon, ResetCreditDialog, barColor, usePaceMark, useResetCredit } from "./UsageLimits";
+import { PaceSlot, ResetCreditDialog, barColor, usePaceMark, useResetCredit } from "./UsageLimits";
 import {
   collectExternalUsageLinks,
   collectLimitNotices,
@@ -135,9 +164,14 @@ function Row({ label, children }: { readonly label: string; readonly children: R
   );
 }
 
+function NoLimit() {
+  return <T context="an account has no cap in this usage window">No limit</T>;
+}
+
 function SegmentPopover({
   account,
   window,
+  unlimited,
   reset,
   now,
   redeem,
@@ -145,6 +179,7 @@ function SegmentPopover({
 }: {
   readonly account: LimitAccount;
   readonly window: LimitPoolMember["window"];
+  readonly unlimited: boolean;
   readonly reset: LimitPoolWindow["resets"][number] | undefined;
   readonly now: number;
   readonly redeem: ReturnType<typeof useResetCredit> | null;
@@ -175,6 +210,7 @@ function SegmentPopover({
             {account.displayName ?? providerClients.get(account.driver)?.label ?? account.driver}
           </span>
         </span>
+        <span className="text-muted-foreground">{window.label}</span>
         {account.email ? (
           <RedactedSensitiveText
             value={account.email}
@@ -209,7 +245,7 @@ function SegmentPopover({
               : gt({ context: "remaining usage" })`Left`
           }
         >
-          {displayed}%
+          {unlimited ? <NoLimit /> : `${displayed}%`}
         </Row>
         {window.resetsAt ? (
           <Row label={gt({ context: "when the usage window resets" })`Resets`}>
@@ -311,41 +347,90 @@ function ActiveSegmentPopover({
   );
 }
 
+/** Avatars shown before an account strip collapses into "+N". */
+const ACCOUNT_STRIP_LIMIT = 12;
+
+type RedeemState = ReturnType<typeof useResetCredit>;
+type RedeemMap = ReadonlyMap<string, RedeemState>;
+
+/** The account's own window for a pool window, or null when it does not report one. */
+function accountWindow(window: LimitPoolWindow, accountKey: string) {
+  return window.columns.find((column) => column.account.key === accountKey)?.window ?? null;
+}
+
+/** An account's tightest window: once it is empty, the account is out. */
+function tightestWindow(windows: readonly LimitPoolWindow[], accountKey: string) {
+  let lowest: LimitPoolMember["window"] | null = null;
+  for (const window of windows) {
+    const own = accountWindow(window, accountKey);
+    if (own && (lowest === null || remainingPercent(own) < remainingPercent(lowest))) {
+      lowest = own;
+    }
+  }
+  return lowest;
+}
+
+// A bare 45° gradient repeats every 5√2px, so some stripes rasterize thinner; a whole-pixel tile doesn't.
+function hatch(color: string): CSSProperties {
+  return {
+    backgroundImage: `repeating-linear-gradient(135deg, transparent 0 1px, ${color} 1px 2px, transparent 2px 50%)`,
+    backgroundSize: "7px 7px",
+  };
+}
+
+function accountColor(account: LimitAccount, fallback: string): string {
+  return normalizeProviderAccentColor(account.accentColor) ?? fallback;
+}
+
 /**
- * The confirm is a sibling of the popover, not a child: dialogs stack under
- * popovers, and the popover closes as the confirm opens.
+ * Hooks cannot run in a loop, so each redeemable account nests one scope that owns
+ * its reset-credit state. The confirm and the outcome live here, outside the popover,
+ * because the popover closes as the confirm opens.
  */
-function PoolSegment({
-  account,
-  ...props
+function RedeemScope({
+  accounts,
+  redeems = new Map(),
+  children,
 }: {
-  readonly account: LimitAccount;
-  readonly window: LimitPoolMember["window"];
-  readonly reset: LimitPoolWindow["resets"][number] | undefined;
-  readonly refillPercent: number;
-  readonly color: string;
-  readonly now: number;
-  readonly index: number;
-  readonly showAccountName: boolean;
+  readonly accounts: readonly LimitAccount[];
+  readonly redeems?: RedeemMap;
+  readonly children: (redeems: RedeemMap) => ReactNode;
 }) {
-  return account.redeem ? (
-    <RedeemableSegment account={account} redeemAt={account.redeem} {...props} />
-  ) : (
-    <SegmentTriggers account={account} redeem={null} {...props} />
+  const [first, ...rest] = accounts;
+  if (!first?.redeem) return children(redeems);
+  return (
+    <RedeemAccount
+      key={first.key}
+      account={first}
+      environmentId={first.redeem.environmentId}
+      rest={rest}
+      redeems={redeems}
+    >
+      {children}
+    </RedeemAccount>
   );
 }
 
-function RedeemableSegment({
-  redeemAt,
-  ...props
-}: Omit<Parameters<typeof SegmentTriggers>[0], "redeem"> & {
-  readonly redeemAt: NonNullable<LimitAccount["redeem"]>;
+function RedeemAccount({
+  account,
+  environmentId,
+  rest,
+  redeems,
+  children,
+}: {
+  readonly account: LimitAccount;
+  readonly environmentId: NonNullable<LimitAccount["redeem"]>["environmentId"];
+  readonly rest: readonly LimitAccount[];
+  readonly redeems: RedeemMap;
+  readonly children: (redeems: RedeemMap) => ReactNode;
 }) {
-  const redeem = useResetCredit(redeemAt.environmentId);
+  const redeem = useResetCredit(environmentId);
   const gt = useGT();
   return (
     <>
-      <SegmentTriggers redeem={redeem} {...props} />
+      <RedeemScope accounts={rest} redeems={new Map(redeems).set(account.key, redeem)}>
+        {children}
+      </RedeemScope>
       <ResetCreditDialog
         open={redeem.confirming}
         onOpenChange={redeem.setConfirming}
@@ -353,10 +438,9 @@ function RedeemableSegment({
         onConfirm={() => void redeem.redeem()}
         disabled={!redeem.canManageProviders}
       />
-      {/* The popover closed before the confirm, so progress and the outcome need a home outside it. */}
       {redeem.busy || redeem.status ? (
-        <span role="status" className="col-span-full text-xs text-muted-foreground">
-          <AccountName account={props.account} className="font-medium text-foreground" />{" "}
+        <span role="status" className="text-xs text-muted-foreground">
+          <AccountName account={account} className="font-medium text-foreground" />{" "}
           {redeem.busy ? gt`Using reset credit…` : redeem.status}
         </span>
       ) : null}
@@ -364,333 +448,570 @@ function RedeemableSegment({
   );
 }
 
-function SegmentTriggers({
+/** One account in the strip: the ring fills with its tightest window, so the strip reads as health. */
+function AccountDot({
   account,
-  window,
-  reset,
-  redeem,
-  refillPercent,
+  left,
   color,
-  now,
-  index,
-  showAccountName,
-}: SegmentPayload & {
-  readonly refillPercent: number;
+  active,
+  dimmed = false,
+  onHover,
+  onPin,
+}: {
+  readonly account: LimitAccount;
+  readonly left: number | null;
   readonly color: string;
-  readonly now: number;
-  readonly index: number;
-  readonly showAccountName: boolean;
+  readonly active: boolean;
+  readonly dimmed?: boolean;
+  readonly onHover: (key: string | null) => void;
+  readonly onPin: () => void;
 }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
-  const popover = use(SegmentPopoverContext) ?? undefined;
-  const payload: SegmentPayload = { account, window, reset, redeem };
-  const remaining = remainingPercent(window);
-  const displayed = usageLimitDisplayPercent(remaining, showUsed);
-  const timeLeft = paceRemainingPercent(window, now);
-  const [segmentRef, paceMark] = usePaceMark(
-    timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed),
-  );
-  const m = useMessages();
-  const resetsIn = formatResetsIn(window, now, m);
-  const refillIn = formatResetsIn(window, now, m, "refill");
-  const credits = account.limits.resetCredits?.availableCount ?? 0;
   const gt = useGT();
   const name =
-    account.displayName ?? (account.email ? accountInitials(account.email) : account.driver);
-  const segmentLabel = [
-    showUsed
-      ? gt`${{ name }}: ${{ used: displayed }}% used`
-      : gt`${{ name }}: ${{ remaining }}% left`,
-    resetsIn,
-    timeLeft === null ? null : gt`${{ timeLeft }}% of the window left`,
-    credits
-      ? gt`${plural(
-          { count: credits },
-          {
-            one: part`${{ count: credits }} reset credit banked`,
-            other: part`${{ count: credits }} reset credits banked`,
-          },
-        )}`
-      : null,
-  ]
-    .filter(Boolean)
-    .join(", ");
-  const showRefillHatch = remaining < 100 && Boolean(reset) && refillPercent > 0;
-  const hatchWidth = Math.min(100 - remaining, refillPercent);
-  // A bare 45° gradient repeats every 5√2px, so some stripes rasterize thinner; a whole-pixel tile doesn't.
-  const hatchPattern = {
-    backgroundImage: `repeating-linear-gradient(135deg, transparent 0 1px, ${color} 1px 2px, transparent 2px 50%)`,
-    backgroundSize: "7px 7px",
-  };
+    account.displayName ??
+    (account.email
+      ? accountInitials(account.email)
+      : (providerClients.get(account.driver)?.label ?? String(account.driver)));
   return (
-    <>
-      <PopoverTrigger
-        handle={popover}
-        payload={payload}
-        openOnHover
-        render={
-          <button
-            ref={segmentRef}
-            type="button"
-            style={{ gridColumn: index, gridRow: 1, ...paceMark?.gappedTrack }}
-            aria-label={segmentLabel}
-            className="relative h-5 min-w-0 cursor-pointer rounded-md bg-muted text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[popup-open]:ring-1 data-[popup-open]:ring-inset data-[popup-open]:ring-border @2xl/pool:h-8"
-          />
-        }
-      >
-        <div aria-hidden className="absolute inset-0 overflow-hidden rounded-md">
-          {/* Clipped inside the rounded clip so the bar's own corners keep their antialiasing. */}
-          <div className="absolute inset-0" style={paceMark?.gap}>
-            <div
-              aria-hidden
-              className="absolute inset-y-0 left-0 overflow-hidden rounded-md"
-              style={{ width: `${displayed}%` }}
-            >
-              <div className="absolute inset-0 opacity-35" style={{ backgroundColor: color }} />
-              {showUsed && showRefillHatch && displayed > 0 ? (
-                <div
-                  aria-hidden
-                  className="absolute inset-y-0 right-0 opacity-20"
-                  style={{
-                    width: `${(hatchWidth / displayed) * 100}%`,
-                    ...hatchPattern,
-                  }}
-                />
-              ) : null}
-            </div>
-            {!showUsed && showRefillHatch ? (
-              <div
-                aria-hidden
-                className="absolute inset-y-0 right-0 opacity-20"
-                style={{
-                  width: `${hatchWidth}%`,
-                  ...hatchPattern,
-                }}
-              />
-            ) : null}
-          </div>
-        </div>
-        {paceMark ? (
-          <span
-            aria-hidden
-            className="absolute inset-y-0.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground"
-            style={paceMark.tick}
-          />
-        ) : null}
-        <span
-          aria-hidden
-          className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-md text-3xs leading-none font-semibold text-foreground/80 tabular-nums @2xl/pool:hidden"
-        >
-          {index}
-        </span>
-        <div className="relative hidden h-full min-w-0 items-center gap-1.5 overflow-hidden rounded-md px-2 text-xs @2xl/pool:flex">
-          {showAccountName ? (
-            <AccountName
-              account={account}
-              className="min-w-0 truncate font-medium text-foreground"
-            />
-          ) : null}
-          {/* A single-account bar repeats the headline percentage. */}
-          {showAccountName ? (
-            <span className="shrink-0 font-semibold text-foreground tabular-nums">
-              {usageLimitDisplayPercent(remaining, showUsed)}%
-            </span>
-          ) : null}
-          {resetsIn || credits ? (
-            <span className="ms-auto flex min-w-0 items-center gap-1.5 overflow-hidden rounded-sm bg-background/85 px-1.5 py-0.5 text-2xs whitespace-nowrap text-foreground tabular-nums">
-              {refillIn ?? ""}
-              {credits ? (
-                <>
-                  {resetsIn ? (
-                    <span aria-hidden className="text-muted-foreground">
-                      ·
-                    </span>
-                  ) : null}
-                  <span aria-hidden className="inline-flex items-center gap-0.5 font-semibold">
-                    <TicketIcon className="size-3" aria-hidden />
-                    {credits}
-                  </span>
-                </>
-              ) : null}
-            </span>
-          ) : null}
-        </div>
-      </PopoverTrigger>
-      <LegendRow payload={payload} color={color} now={now} index={index} />
-    </>
+    <button
+      type="button"
+      aria-pressed={active}
+      aria-label={
+        left === null
+          ? name
+          : showUsed
+            ? gt`${{ name }}: ${{ used: usageLimitDisplayPercent(left, true) }}% used`
+            : gt`${{ name }}: ${{ remaining: left }}% left`
+      }
+      onClick={onPin}
+      onPointerEnter={() => onHover(account.key)}
+      onPointerLeave={() => onHover(null)}
+      onFocus={() => onHover(account.key)}
+      onBlur={() => onHover(null)}
+      className={cn(
+        "shrink-0 rounded-full outline-none transition-opacity focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+        dimmed && "opacity-40",
+        left === 0 && !dimmed && !active && "opacity-45 grayscale",
+      )}
+    >
+      <AccountBadge account={account} name={name} left={left} color={color} />
+    </button>
   );
 }
 
-function LegendRow({
-  payload,
+/** An account's initials inside a ring filled to what it has left, in the header and in bars. */
+function AccountBadge({
+  account,
+  name,
+  left,
   color,
+}: {
+  readonly account: LimitAccount;
+  readonly name: string;
+  readonly left: number | null;
+  readonly color: string;
+}) {
+  const hue = account.email ? accountHue(account.email) : null;
+  return (
+    <span
+      aria-hidden
+      className="grid size-[26px] shrink-0 place-items-center rounded-full shadow-sm shadow-black/40"
+      style={{
+        background: `conic-gradient(${color} ${(left ?? 0) * 3.6}deg, var(--muted) 0)`,
+      }}
+    >
+      {account.email && hue !== null ? (
+        <span
+          className="grid size-5 place-items-center rounded-full text-2xs leading-none font-semibold"
+          style={{ backgroundColor: `oklch(0.85 0.08 ${hue})`, color: `oklch(0.35 0.1 ${hue})` }}
+        >
+          {accountInitials(account.email)}
+        </span>
+      ) : (
+        <span className="grid size-5 place-items-center rounded-full bg-background">
+          <ProviderInstanceIcon
+            driverKind={account.driver}
+            displayName={name}
+            accentColor={account.accentColor}
+            indicatorBackground="var(--background)"
+            className="size-3.5"
+            iconClassName="size-3 text-foreground/80"
+          />
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** One account's share of a pool bar; hovering opens the shared account popover. */
+function LineSegment({
+  payload,
   now,
-  index,
+  width,
+  color,
+  opacity,
+  onHover,
 }: {
   readonly payload: SegmentPayload;
-  readonly color: string;
   readonly now: number;
-  readonly index: number;
+  readonly width: number;
+  readonly color: string;
+  readonly opacity: number;
+  readonly onHover: (key: string | null) => void;
 }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const popover = use(SegmentPopoverContext) ?? undefined;
-  const { account, window } = payload;
-  const remaining = remainingPercent(window);
-  const m = useMessages();
-  const resetsIn = formatResetsIn(window, now, m, "refill");
-  const credits = account.limits.resetCredits?.availableCount ?? 0;
   const gt = useGT();
+  const m = useMessages();
+  const { account, window, unlimited } = payload;
+  const remaining = remainingPercent(window);
+  const name =
+    account.displayName ?? (account.email ? accountInitials(account.email) : account.driver);
+  const resetsIn = formatResetsIn(window, now, m);
+  const shown = usageLimitDisplayPercent(remaining, showUsed);
   return (
     <PopoverTrigger
       handle={popover}
       payload={payload}
-      style={{ gridColumn: "1 / -1", gridRow: index + 1 }}
-      render={<Button variant="ghost" size="compact" />}
-      className="min-w-0 @2xl/pool:hidden"
-    >
-      <span className="relative inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-3xs leading-none font-semibold text-foreground/80 tabular-nums">
-        <span
-          aria-hidden
-          className="absolute inset-0 rounded-sm opacity-35"
-          style={{ backgroundColor: color }}
-        />
-        <span className="sr-only">{`${gt`Segment`} `}</span>
-        <span className="relative">{index}</span>
-      </span>
-      <AccountName account={account} className="min-w-0 truncate font-medium text-foreground" />
-      <span className="shrink-0 font-semibold text-foreground tabular-nums">
-        {usageLimitDisplayPercent(remaining, showUsed)}%
-      </span>
-      <span className="ms-auto flex shrink-0 items-center gap-1.5 text-2xs text-muted-foreground tabular-nums">
-        {resetsIn ?? ""}
-        {credits ? (
-          <>
-            {resetsIn ? <span aria-hidden>·</span> : null}
-            <span
-              aria-hidden
-              className="inline-flex items-center gap-0.5 font-semibold text-foreground"
-            >
-              <TicketIcon className="size-3" aria-hidden />
-              {credits}
+      openOnHover
+      render={
+        <button
+          type="button"
+          aria-label={[
+            unlimited
+              ? gt({ context: "an account has no cap in this usage window" })`${{ name }}: no limit`
+              : showUsed
+                ? gt`${{ name }}: ${{ used: usageLimitDisplayPercent(remaining, true) }}% used`
+                : gt`${{ name }}: ${{ remaining }}% left`,
+            resetsIn,
+          ]
+            .filter(Boolean)
+            .join(", ")}
+          onPointerEnter={() => onHover(account.key)}
+          onPointerLeave={() => onHover(null)}
+          className="group/segment @container/segment relative flex h-full min-w-0 shrink-0 cursor-pointer items-center overflow-hidden border-e-2 border-background outline-none last:border-e-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          style={{ width: `${width}%` }}
+        >
+          <span
+            aria-hidden
+            className="absolute inset-0 transition-opacity group-data-[popup-open]/segment:opacity-70!"
+            style={{ backgroundColor: color, opacity }}
+          />
+          <span
+            aria-hidden
+            className="relative z-10 hidden min-w-0 items-center gap-1 px-1.5 text-xs leading-none font-semibold text-foreground tabular-nums text-shadow-xs text-shadow-background @min-[3rem]/segment:flex @min-[8rem]/segment:text-sm"
+          >
+            <span className="hidden @min-[5rem]/segment:block group-data-[dense]/pool:[&>span]:size-5 group-data-[dense]/pool:[&>span>span]:size-4">
+              <AccountBadge account={account} name={name} left={remaining} color={color} />
             </span>
-            <span className="sr-only">
-              {gt`${plural(
-                { count: credits },
-                {
-                  one: part`${{ count: credits }} reset credit banked`,
-                  other: part`${{ count: credits }} reset credits banked`,
-                },
-              )}`}
-            </span>
-          </>
-        ) : null}
-      </span>
-    </PopoverTrigger>
+            <span>{unlimited ? <NoLimit /> : `${shown}%`}</span>
+          </span>
+        </button>
+      }
+    />
   );
 }
 
-function PoolBar({
-  pool,
-  color,
-  now,
-}: {
-  readonly pool: LimitPoolWindow;
-  readonly color: string;
-  readonly now: number;
-}) {
-  const restores = new Map(pool.resets.map((reset) => [reset.member.account.key, reset]));
-  const gt = useGT();
+// No spend and no reset clock means the window has not started, unlike a window whose clock is unknown.
+function windowNotStarted(window: LimitPoolWindow): boolean {
   return (
-    <div className="@container/pool min-w-0">
-      <div
-        className="grid gap-x-1 gap-y-1"
-        style={{ gridTemplateColumns: `repeat(${pool.columns.length}, minmax(0, 1fr))` }}
-      >
-        {pool.columns.map((member, position) =>
-          member.window ? (
-            <PoolSegment
-              key={member.account.key}
-              account={member.account}
-              window={member.window}
-              reset={restores.get(member.account.key)}
-              refillPercent={member.refillPercent}
-              color={normalizeProviderAccentColor(member.account.accentColor) ?? color}
-              now={now}
-              index={position + 1}
-              showAccountName={pool.columns.length > 1}
-            />
-          ) : pool.kind === "monthly" && member.account.limits.zeroSpendCap ? (
-            <div
-              key={member.account.key}
-              style={{ gridColumn: position + 1, gridRow: 1 }}
-              className="flex h-5 min-w-0 items-center justify-center gap-1.5 overflow-hidden rounded-md border border-dashed border-border text-3xs whitespace-nowrap text-muted-foreground @2xl/pool:h-8 @2xl/pool:justify-start @2xl/pool:px-2 @2xl/pool:text-xs"
-            >
-              <AccountName
-                account={member.account}
-                className="hidden min-w-0 truncate @2xl/pool:inline-flex"
-              />
-              {gt`$0 cap`}
-            </div>
-          ) : null,
-        )}
-      </div>
-    </div>
+    window.pace === null &&
+    window.members.length > 0 &&
+    window.members.every((member) => member.window.usedPercent === 0 && !member.window.resetsAt)
   );
 }
 
-function PoolWindowCard({
-  pool,
-  color,
-  now,
+function PoolWindowLine({
+  window,
   label,
   description,
+  pinned,
+  focus,
+  color,
+  now,
+  redeems,
+  onHover,
 }: {
-  readonly pool: LimitPoolWindow;
+  readonly window: LimitPoolWindow;
+  readonly label: string;
+  readonly description: string | undefined;
+  readonly pinned: LimitAccount | undefined;
+  readonly focus: string | null;
   readonly color: string;
   readonly now: number;
-  readonly label?: string | null | undefined;
-  readonly description?: string | undefined;
+  readonly redeems: RedeemMap;
+  readonly onHover: (key: string | null) => void;
 }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const gt = useGT();
   const m = useMessages();
-  const nextRefill = pool.resets.find((reset) => reset.at > now && reset.restoresPercent > 0);
+  const slots = window.columns.length;
+  const restores = new Map(window.resets.map((reset) => [reset.member.account.key, reset]));
+  const own = pinned ? accountWindow(window, pinned.key) : null;
+  const uncapped = new Set(
+    window.members.flatMap((member) => (member.unlimited ? [member.account.key] : [])),
+  );
+  const payloadFor = (account: LimitAccount, accountWindow: LimitPoolMember["window"]) => ({
+    account,
+    window: accountWindow,
+    unlimited: uncapped.has(account.key),
+    reset: restores.get(account.key),
+    redeem: redeems.get(account.key) ?? null,
+  });
+  // Widest segment first, so the bar reads left to right; used mode stacks what each account spent.
+  // A segment's width is its percent scaled by its plan's share of the pool, matching the headline.
+  const members = window.members
+    .map((member) => {
+      const shown = usageLimitDisplayPercent(remainingPercent(member.window), showUsed);
+      return { member, width: shown * (window.shares.get(member.account.key) ?? 0) };
+    })
+    .toSorted((a, b) => b.width - a.width);
+  const capped =
+    window.kind === "monthly"
+      ? window.columns.filter((column) => !column.window && column.account.limits.zeroSpendCap)
+          .length
+      : 0;
+  const nextRefill = window.resets.find((reset) => reset.at > now && reset.restoresPercent > 0);
+  const filled = members.reduce((sum, { width }) => sum + width, 0);
+  // Striped space after the fill is what the next reset gives back.
+  const refillBand =
+    pinned || showUsed || !nextRefill ? 0 : Math.min(nextRefill.restoresPercent, 100 - filled);
+  const ownLeft = own ? remainingPercent(own) : null;
+  const percent = pinned
+    ? ownLeft === null
+      ? null
+      : usageLimitDisplayPercent(ownLeft, showUsed)
+    : usageLimitDisplayPercent(window.remainingPercent, showUsed);
+  const out = pinned ? ownLeft === 0 : slots > 0 && window.remainingPercent === 0;
+  const credits = pinned && own ? (pinned.limits.resetCredits?.availableCount ?? 0) : 0;
+  const [barRef, paceMark] = usePaceMark(
+    pinned || window.paceRemainingPercent === null
+      ? null
+      : usageLimitDisplayPercent(window.paceRemainingPercent, showUsed),
+  );
   return (
-    <div className="grid items-center gap-x-6 gap-y-3 rounded-lg border border-border/60 p-4 md:grid-cols-[11rem_minmax(0,1fr)]">
-      <div className="flex flex-col gap-1">
-        {label !== null ? (
-          <span className="text-sm font-medium text-foreground">{label ?? pool.label}</span>
-        ) : null}
-        <span className="flex items-baseline gap-2">
-          <span className="text-3xl font-semibold text-foreground tabular-nums">
-            {usageLimitDisplayPercent(pool.remainingPercent, showUsed)}%
-          </span>
-          <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-            <span>
-              {showUsed ? (
-                <T context="consumed usage percentage">used</T>
-              ) : (
-                <T context="remaining usage percentage">left</T>
-              )}
-            </span>
-            {pool.pace ? <PaceIcon pace={pool.pace} /> : null}
-          </span>
+    <div className="col-span-full grid grid-cols-subgrid items-center gap-y-1.5 max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-x-3">
+      <span className="flex min-w-0 items-center gap-2">
+        <span
+          className={cn(
+            "w-12 shrink-0 text-base font-semibold tabular-nums max-sm:w-[4ch] max-sm:text-sm",
+            percent === null
+              ? "text-muted-foreground"
+              : out
+                ? "text-destructive-foreground"
+                : "text-foreground",
+          )}
+        >
+          {percent === null ? "–" : `${percent}%`}
         </span>
-        {nextRefill && pool.columns.length > 1 ? (
-          <span className="text-xs text-muted-foreground tabular-nums">
-            <T context="usage limit refill">
-              <span className="font-medium text-foreground">
-                ↻ +<Var>{nextRefill.restoresPercent}</Var>%
-              </span>{" "}
-              in <Var>{formatDuration(nextRefill.at - now, m)}</Var>
-            </T>
-          </span>
-        ) : null}
+        <span
+          className={cn(
+            "text-sm text-muted-foreground max-sm:text-xs max-sm:leading-tight",
+            pinned && !own && "opacity-40",
+          )}
+        >
+          {label}
+        </span>
+        <PaceSlot
+          pace={pinned ? null : window.pace}
+          notStarted={!pinned && windowNotStarted(window)}
+          className="ms-auto size-4"
+          iconClassName="size-4"
+        />
+      </span>
+      <div
+        ref={barRef}
+        className="relative h-full max-h-10 min-h-6 min-w-0 max-sm:order-last max-sm:col-span-2"
+      >
+        {/* Stacked bottom to top: the sunken track, fills, the pace tick, then badges and figures. */}
+        <div className="absolute inset-0 isolate flex overflow-hidden rounded-md bg-muted inset-shadow-sm inset-shadow-black/25 dark:inset-shadow-black/50">
+          {pinned ? (
+            own && percent !== null ? (
+              <LineSegment
+                payload={payloadFor(pinned, own)}
+                now={now}
+                width={percent}
+                color={accountColor(pinned, color)}
+                opacity={0.5}
+                onHover={() => undefined}
+              />
+            ) : null
+          ) : (
+            members.map(({ member, width }, index) => (
+              <LineSegment
+                key={member.account.key}
+                payload={payloadFor(member.account, member.window)}
+                now={now}
+                width={width}
+                color={accountColor(member.account, color)}
+                opacity={
+                  focus === null
+                    ? index % 2 === 0
+                      ? 0.45
+                      : 0.32
+                    : focus === member.account.key
+                      ? 0.7
+                      : 0.12
+                }
+                onHover={onHover}
+              />
+            ))
+          )}
+          {refillBand > 0 ? (
+            <span
+              aria-hidden
+              className="pointer-events-none h-full shrink-0 opacity-40"
+              style={{ width: `${refillBand}%`, ...hatch(color) }}
+            />
+          ) : null}
+          {paceMark ? (
+            <span
+              aria-hidden
+              className="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 border-y-4 border-foreground bg-foreground/20"
+              style={paceMark.tick}
+            />
+          ) : null}
+        </div>
       </div>
-      <PoolBar pool={pool} color={color} now={now} />
+      <span className="flex min-w-0 items-center justify-end gap-1.5 truncate text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+        {pinned ? (
+          own ? (
+            <>
+              {formatResetsIn(own, now, m)}
+              {credits ? (
+                <span className="inline-flex items-center gap-0.5 font-semibold text-foreground">
+                  <TicketIcon className="size-3" aria-hidden />
+                  {credits}
+                </span>
+              ) : null}
+            </>
+          ) : (
+            gt({ context: "an account does not report this usage window" })`Not reported`
+          )
+        ) : (
+          <>
+            {nextRefill ? (
+              <T context="usage limit refill">
+                <span className="min-w-[7ch] grow text-start text-foreground">
+                  ↻ +<Var>{nextRefill.restoresPercent}</Var>%
+                </span>{" "}
+                <span className="min-w-[7ch] text-end">
+                  <Var>{formatDuration(nextRefill.at - now, m)}</Var>
+                </span>
+              </T>
+            ) : slots === 1 && window.members[0] ? (
+              formatResetsIn(window.members[0].window, now, m)
+            ) : null}
+            {capped > 0 ? <span>{gt`${{ count: capped }} at $0 cap`}</span> : null}
+          </>
+        )}
+      </span>
       {description ? (
-        <p className="text-xs text-muted-foreground md:col-span-2">{description}</p>
+        <p className="col-span-full text-xs text-muted-foreground max-sm:order-last">
+          {description}
+        </p>
       ) : null}
     </div>
+  );
+}
+
+const RING_COLORS = [
+  "var(--stillwater-accent-hover, #499fae)",
+  "var(--stillwater-warning, #d6aa52)",
+  "#b797df",
+  "#e48670",
+];
+
+const windowKey = (window: LimitPoolWindow) => `${window.kind}:${window.id}`;
+
+function QuotaDial({
+  pool,
+  windows,
+  showUsed,
+  dense,
+  activeWindow,
+  onHoverWindow,
+}: {
+  readonly pool: LimitPool;
+  readonly windows: readonly LimitPoolWindow[];
+  readonly showUsed: boolean;
+  readonly dense: boolean;
+  readonly activeWindow: string | null;
+  readonly onHoverWindow: (key: string | null) => void;
+}) {
+  const pitch = Math.min(16, 60 / windows.length);
+  const stroke = pitch * 0.72;
+  return (
+    <div
+      aria-hidden
+      className={cn(
+        "relative grid min-h-0 min-w-0 place-items-center [container-type:size]",
+        !dense && "@min-[54rem]/board:min-h-24 @min-[54rem]/board:w-full",
+      )}
+    >
+      <svg viewBox="0 0 200 200" className="absolute size-full" fill="none">
+        <circle
+          cx="100"
+          cy="100"
+          r="97"
+          stroke="currentColor"
+          opacity=".38"
+          strokeWidth="3"
+          pathLength="120"
+          strokeDasharray=".22 1.78"
+        />
+        {windows.map((window, index) => {
+          const radius = 92 - index * pitch - stroke / 2;
+          const shown = usageLimitDisplayPercent(window.remainingPercent, showUsed);
+          const pace = window.paceRemainingPercent;
+          const color = RING_COLORS[index % RING_COLORS.length];
+          return (
+            <g
+              key={windowKey(window)}
+              transform="rotate(-90 100 100)"
+              stroke={color}
+              strokeWidth={stroke}
+              className="cursor-default transition-opacity"
+              opacity={activeWindow === null || activeWindow === windowKey(window) ? 1 : 0.2}
+              onPointerEnter={() => onHoverWindow(windowKey(window))}
+              onPointerLeave={() => onHoverWindow(null)}
+            >
+              <circle cx="100" cy="100" r={radius} opacity=".14" />
+              {shown > 0 ? (
+                <circle
+                  cx="100"
+                  cy="100"
+                  r={radius}
+                  pathLength="100"
+                  strokeDasharray={`${shown} 100`}
+                  strokeLinecap={shown >= 96 || shown <= 4 ? "butt" : "round"}
+                />
+              ) : null}
+              {pace !== null ? (
+                <g transform={`rotate(${usageLimitDisplayPercent(pace, showUsed) * 3.6} 100 100)`}>
+                  <path
+                    d={`M${100 + radius - stroke / 2 - 1} 100 h${stroke + 2}`}
+                    stroke="var(--card)"
+                    strokeWidth="4.5"
+                  />
+                  <path
+                    d={`M${100 + radius - stroke / 2} 100 h${stroke}`}
+                    stroke="var(--foreground)"
+                    strokeWidth="1.5"
+                  />
+                </g>
+              ) : null}
+            </g>
+          );
+        })}
+      </svg>
+      <ProviderInstanceIcon
+        driverKind={pool.driver}
+        displayName={poolLabel(pool)}
+        indicatorBackground="var(--card)"
+        className="pointer-events-none absolute size-[23cqmin]"
+        iconClassName="size-full text-foreground"
+      />
+    </div>
+  );
+}
+
+function AccountWindowCell({
+  account,
+  window,
+  color,
+  now,
+  redeem,
+  showUsed,
+  compact,
+  dimmed,
+  onHoverWindow,
+}: {
+  readonly account: LimitAccount;
+  readonly window: LimitPoolWindow;
+  readonly color: string;
+  readonly now: number;
+  readonly redeem: RedeemState | null;
+  readonly showUsed: boolean;
+  readonly compact: boolean;
+  readonly dimmed: boolean;
+  readonly onHoverWindow: (key: string | null) => void;
+}) {
+  const popover = use(SegmentPopoverContext) ?? undefined;
+  const gt = useGT();
+  const m = useMessages();
+  const member = window.members.find((candidate) => candidate.account.key === account.key);
+  if (!member) {
+    return (
+      <span
+        className={cn(
+          "text-center text-xs text-muted-foreground/60 transition-opacity",
+          dimmed && "opacity-30",
+        )}
+      >
+        –
+      </span>
+    );
+  }
+  const remaining = remainingPercent(member.window);
+  const shown = usageLimitDisplayPercent(remaining, showUsed);
+  const name =
+    account.displayName ?? (account.email ? accountInitials(account.email) : account.driver);
+  const resetsIn =
+    member.window.resetsAt && Date.parse(member.window.resetsAt) > now
+      ? formatDuration(Date.parse(member.window.resetsAt) - now, m)
+      : formatResetsIn(member.window, now, m);
+  const payload: SegmentPayload = {
+    account,
+    window: member.window,
+    unlimited: member.unlimited ?? false,
+    reset: window.resets.find((candidate) => candidate.member.account.key === account.key),
+    redeem,
+  };
+  return (
+    <PopoverTrigger
+      handle={popover}
+      payload={payload}
+      openOnHover
+      render={
+        <button
+          type="button"
+          aria-label={[
+            window.label,
+            member.unlimited
+              ? gt({ context: "an account has no cap in this usage window" })`${{ name }}: no limit`
+              : showUsed
+                ? gt`${{ name }}: ${{ used: shown }}% used`
+                : gt`${{ name }}: ${{ remaining }}% left`,
+            resetsIn,
+          ]
+            .filter(Boolean)
+            .join(", ")}
+          onPointerEnter={() => onHoverWindow(windowKey(window))}
+          onPointerLeave={() => onHoverWindow(null)}
+          onFocus={() => onHoverWindow(windowKey(window))}
+          onBlur={() => onHoverWindow(null)}
+          className={cn(
+            "flex h-full min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-md text-xs font-medium tabular-nums outline-none transition-opacity hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[popup-open]:bg-foreground/10",
+            dimmed && "opacity-30",
+          )}
+        >
+          <span style={{ color }}>{member.unlimited ? "∞" : `${shown}%`}</span>
+          <span className="relative h-[3px] w-3/4 overflow-hidden rounded-full bg-foreground/10">
+            <span
+              className="absolute inset-y-0 start-0 rounded-full"
+              style={{ width: `${member.unlimited ? 100 : shown}%`, backgroundColor: color }}
+            />
+          </span>
+          {!compact && resetsIn ? (
+            <span className="hidden text-2xs font-normal text-muted-foreground @min-[54rem]/board:block">
+              {resetsIn}
+            </span>
+          ) : null}
+        </button>
+      }
+    />
   );
 }
 
@@ -752,50 +1073,484 @@ function ExternalUsageInfo({ link }: { readonly link: ExternalUsageLink }) {
   );
 }
 
+type PoolSectionProps = {
+  readonly pool: LimitPool;
+  readonly now: number;
+  readonly links: readonly ExternalUsageLink[];
+  readonly compact: boolean;
+  readonly dense: boolean;
+  readonly layout: "rings" | "list";
+};
+
+function poolLabel(pool: LimitPool): string {
+  return providerClients.get(pool.driver)?.label ?? String(pool.driver);
+}
+
+/** A pool section with a grip before its heading; Alt+Up/Down on the grip moves it too. */
+function SortablePoolSection(
+  props: PoolSectionProps & { readonly onMoveBy: (driver: string, step: -1 | 1) => void },
+) {
+  const gt = useGT();
+  const sortable = useSortable({ id: props.pool.driver });
+  const { onKeyDown: sortableKeyDown, ...listeners } = sortable.listeners ?? {};
+  const handle = (
+    <button
+      type="button"
+      ref={sortable.setActivatorNodeRef}
+      {...sortable.attributes}
+      {...listeners}
+      data-limit-pool-reorder-handle={props.pool.driver}
+      aria-label={gt`Reorder ${{ model: poolLabel(props.pool) }}`}
+      onKeyDown={(event) => {
+        if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+          event.preventDefault();
+          props.onMoveBy(props.pool.driver, event.key === "ArrowUp" ? -1 : 1);
+          return;
+        }
+        sortableKeyDown?.(event);
+      }}
+      className="-ms-1 flex h-5 w-4 cursor-grab touch-none items-center justify-center rounded-sm text-muted-foreground opacity-50 outline-none transition-opacity group-hover/pool:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:cursor-grabbing aria-pressed:opacity-100 pointer-coarse:opacity-100"
+    >
+      <GripVerticalIcon aria-hidden className="size-4" />
+    </button>
+  );
+  return (
+    <PoolSection
+      {...props}
+      dragHandle={handle}
+      sectionRef={sortable.setNodeRef}
+      sectionStyle={{
+        transform: DndCSS.Translate.toString(sortable.transform),
+        transition: sortable.transition,
+      }}
+      dragging={sortable.isDragging}
+    />
+  );
+}
+
 function PoolSection({
   pool,
   now,
   links,
-}: {
-  readonly pool: LimitPool;
-  readonly now: number;
-  readonly links: readonly ExternalUsageLink[];
+  compact,
+  dense,
+  layout,
+  dragHandle,
+  sectionRef,
+  sectionStyle,
+  dragging,
+}: PoolSectionProps & {
+  readonly dragHandle?: ReactNode;
+  readonly sectionRef?: Ref<HTMLElement>;
+  readonly sectionStyle?: CSSProperties;
+  readonly dragging?: boolean;
 }) {
   const color = barColor(pool.driver);
-  const label = providerClients.get(pool.driver)?.label ?? String(pool.driver);
+  const label = poolLabel(pool);
   const windows = displayLimitWindows(pool);
+  const gt = useGT();
   const m = useMessages();
+  const [pinnedKey, setPinnedKey] = useState<string | null>(null);
+  const [hovered, setHovered] = useState<string | null>(null);
+  // The window under the pointer in a ring card: its ring, row, and account cells stay lit.
+  const [hoveredWindow, setHoveredWindow] = useState<string | null>(null);
+  const windowDimmed = (window: LimitPoolWindow) =>
+    hoveredWindow !== null && hoveredWindow !== windowKey(window);
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const [showAll, setShowAll] = useState(false);
+  // Most headroom first, so the account to switch to leads the strip.
+  const accounts = pool.accounts
+    .map((account) => {
+      const lowest = tightestWindow(windows, account.key);
+      return { account, lowest, left: lowest ? remainingPercent(lowest) : null };
+    })
+    .toSorted((a, b) => (b.left ?? -1) - (a.left ?? -1));
+  const usable = accounts.filter(({ left }) => left !== 0).length;
+  const pinned = accounts.find(({ account }) => account.key === pinnedKey)?.account;
+  const focus = pinned?.key ?? hovered;
+  if (layout === "list") {
+    const multi = accounts.length > 1;
+    const nextFree = accounts
+      .flatMap(({ lowest, left }) =>
+        lowest?.resetsAt && left === 0 ? [Date.parse(lowest.resetsAt)] : [],
+      )
+      .filter((at) => at > now)
+      .toSorted((a, b) => a - b)[0];
+    const strip = showAll ? accounts : accounts.slice(0, ACCOUNT_STRIP_LIMIT);
+    const single = accounts.length === 1 ? accounts[0]?.account : undefined;
+    return (
+      <section
+        ref={sectionRef}
+        style={sectionStyle}
+        data-dense={dense || undefined}
+        className={cn(
+          "group/pool relative col-span-full grid grid-cols-subgrid rounded-xl border border-border/80 bg-card px-3 shadow-md shadow-black/15 dark:border-white/10 dark:shadow-black/30 sm:px-4",
+          dense
+            ? "gap-y-1 py-1.5 @min-[54rem]/board:items-center"
+            : "grid-rows-[auto_1fr] gap-y-2 py-2.5",
+          // Lifted while dragged, so it reads as picked up off the page.
+          dragging && "z-10 shadow-2xl ring-border",
+        )}
+      >
+        <RedeemScope accounts={pool.accounts.filter((account) => account.redeem)}>
+          {(redeems) => (
+            <>
+              <div
+                className={cn(
+                  "col-span-full flex min-h-7 min-w-0 flex-wrap items-center gap-x-2 gap-y-1",
+                  dense &&
+                    "@min-[54rem]/board:col-span-1 @min-[54rem]/board:[&>h2]:flex-1 @min-[54rem]/board:[&>h2]:basis-3/4",
+                  dense &&
+                    dragHandle &&
+                    "@min-[54rem]/board:ps-5 @min-[54rem]/board:[&>[data-limit-pool-reorder-handle]]:-ms-6",
+                )}
+              >
+                {dragHandle}
+                <h2 className="flex items-center gap-2 text-base font-medium text-foreground">
+                  <ProviderInstanceIcon
+                    driverKind={pool.driver}
+                    displayName={label}
+                    indicatorBackground="var(--background)"
+                    className="size-5"
+                    iconClassName="size-5 text-foreground/80"
+                  />
+                  {label}
+                </h2>
+                {links.map((link) => (
+                  <ExternalUsageInfo key={`${link.driver}:${link.url}`} link={link} />
+                ))}
+                <span
+                  className={cn(
+                    "flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground tabular-nums",
+                    dense && "@min-[54rem]/board:order-last @min-[54rem]/board:text-2xs",
+                  )}
+                >
+                  {pinned ? (
+                    <>
+                      <AccountName account={pinned} className="text-foreground" />
+                      {pinned.email ? (
+                        <RedactedSensitiveText
+                          value={pinned.email}
+                          ariaLabel={gt`Toggle account email visibility`}
+                          revealTooltip={gt`Click to reveal email`}
+                          hideTooltip={gt`Click to hide email`}
+                          className="w-fit"
+                        />
+                      ) : null}
+                      {pinned.plan ? <span>{pinned.plan}</span> : null}
+                      <Button
+                        size="icon-micro"
+                        variant="ghost-muted"
+                        aria-label={gt`Show all accounts`}
+                        onClick={() => setPinnedKey(null)}
+                      >
+                        <XIcon className="size-3.5" />
+                      </Button>
+                    </>
+                  ) : multi ? (
+                    <span>
+                      <T context="accounts in a provider that still have usage left">
+                        <span
+                          className={
+                            usable === 0 ? "text-destructive-foreground" : "text-foreground"
+                          }
+                        >
+                          <Var>{usable}</Var>/<Var>{accounts.length}</Var>
+                        </span>{" "}
+                        usable
+                      </T>
+                      {nextFree !== undefined ? (
+                        <>
+                          {" · "}
+                          {gt({
+                            context: "when the next empty account gets usage back",
+                          })`next in ${{
+                            duration: formatDuration(nextFree - now, m),
+                          }}`}
+                        </>
+                      ) : null}
+                    </span>
+                  ) : single?.plan ? (
+                    <span>{single.plan}</span>
+                  ) : null}
+                </span>
+                {multi ? (
+                  <div
+                    className={cn(
+                      "ms-auto flex flex-wrap items-center justify-end gap-1.5",
+                      dense && "@min-[54rem]/board:ms-0 @min-[54rem]/board:justify-start",
+                    )}
+                  >
+                    {strip.map(({ account, left }) => (
+                      <AccountDot
+                        key={account.key}
+                        account={account}
+                        left={left}
+                        color={accountColor(account, color)}
+                        active={focus === account.key}
+                        dimmed={focus !== null && focus !== account.key}
+                        onHover={setHovered}
+                        onPin={() =>
+                          setPinnedKey((key) => (key === account.key ? null : account.key))
+                        }
+                      />
+                    ))}
+                    {accounts.length > ACCOUNT_STRIP_LIMIT ? (
+                      <Button
+                        size="xs"
+                        variant="ghost-muted"
+                        onClick={() => setShowAll((value) => !value)}
+                      >
+                        {showAll
+                          ? gt({ context: "collapse the account list" })`Fewer`
+                          : gt({ context: "accounts hidden from the list" })`+${{
+                              count: accounts.length - ACCOUNT_STRIP_LIMIT,
+                            }}`}
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+              <div
+                className={cn(
+                  "col-span-full grid h-full auto-rows-fr grid-cols-subgrid",
+                  dense ? "gap-y-1 @min-[54rem]/board:col-span-3" : "gap-y-2",
+                )}
+              >
+                {windows.map((window) => {
+                  const details =
+                    pool.driver === "cursor"
+                      ? cursorUsageWindowDetails(window.id, pool, m)
+                      : undefined;
+                  return (
+                    <PoolWindowLine
+                      key={`${window.kind}:${window.id}`}
+                      window={window}
+                      label={details?.label ?? window.label}
+                      description={details?.description}
+                      pinned={pinned}
+                      focus={focus}
+                      color={color}
+                      now={now}
+                      redeems={redeems}
+                      onHover={setHovered}
+                    />
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </RedeemScope>
+      </section>
+    );
+  }
   return (
-    <section className="flex flex-col gap-3">
-      <div className="flex items-center gap-1">
-        <h2 className="flex items-center gap-2 text-sm font-medium text-foreground">
-          <ProviderInstanceIcon
-            driverKind={pool.driver}
-            displayName={label}
-            indicatorBackground="var(--background)"
-            className="size-5"
-            iconClassName="size-4 text-foreground/80"
-          />
+    <section
+      ref={sectionRef}
+      style={sectionStyle}
+      className={cn(
+        "group/pool relative grid min-w-0 basis-full grid-cols-[25%_1fr] grid-rows-[auto_1fr_auto] gap-x-3 gap-y-2 rounded-xl border border-border/80 bg-card px-3 py-2 shadow-md shadow-black/15 dark:border-white/10 dark:shadow-black/30 @min-[54rem]/board:flex-[1_0_calc((100%_-_1.5rem)_/_3)] @min-[54rem]/board:grid-cols-1 @min-[54rem]/board:row-span-4 @min-[54rem]/board:grid-rows-subgrid @min-[54rem]/board:px-4 @min-[54rem]/board:py-3",
+        dense &&
+          "@min-[54rem]/board:row-span-1 @min-[54rem]/board:grid-cols-[30%_1fr] @min-[54rem]/board:grid-rows-[auto_1fr_auto] @min-[54rem]/board:py-2",
+        dragging && "z-10 shadow-xl ring-border",
+      )}
+    >
+      <div className="col-span-full flex min-w-0 items-center gap-1.5">
+        {dragHandle}
+        <h2 className="text-sm font-semibold tracking-tight text-foreground @min-[54rem]/board:text-base">
           {label}
         </h2>
         {links.map((link) => (
-          <ExternalUsageInfo key={`${link.driver}:${link.url}`} link={link} />
+          <ExternalUsageInfo key={link.driver + link.url} link={link} />
         ))}
-      </div>
-      {windows.map((window) => {
-        const details =
-          pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
-        return (
-          <PoolWindowCard
-            key={`${window.kind}:${window.id}`}
-            pool={window}
-            color={color}
-            now={now}
-            label={details?.label}
-            description={details?.description}
+        <span
+          className={cn(
+            "ms-auto flex items-center gap-1.5 text-2xs tabular-nums text-muted-foreground",
+            usable === 0 && "text-destructive-foreground",
+          )}
+        >
+          <span
+            className={cn(
+              "size-1.5 rounded-full",
+              usable === accounts.length
+                ? "bg-success/80"
+                : usable
+                  ? "bg-warning/80"
+                  : "bg-destructive",
+            )}
           />
-        );
-      })}
+          <T context="accounts in a provider that still have usage left">
+            <Var>{usable}</Var>/<Var>{accounts.length}</Var> usable
+          </T>
+        </span>
+      </div>
+      <QuotaDial
+        pool={pool}
+        windows={windows}
+        showUsed={showUsed}
+        dense={dense}
+        activeWindow={hoveredWindow}
+        onHoverWindow={setHoveredWindow}
+      />
+      <div className="grid min-w-0 auto-rows-fr grid-cols-[auto_minmax(0,1fr)_auto] gap-x-1.5 divide-y divide-border/60">
+        {windows.map((window, index) => {
+          const details =
+            pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
+          const refill = window.resets.find((reset) => reset.at > now && reset.restoresPercent > 0);
+          const resetAt = refill?.at ?? window.resets.find((reset) => reset.at > now)?.at;
+          const color = RING_COLORS[index % RING_COLORS.length];
+          return (
+            <div
+              key={windowKey(window)}
+              onPointerEnter={() => setHoveredWindow(windowKey(window))}
+              onPointerLeave={() => setHoveredWindow(null)}
+              className={cn(
+                "col-span-full grid min-w-0 grid-cols-subgrid items-center py-0.5 text-xs tabular-nums transition-opacity",
+                windowDimmed(window) && "opacity-35",
+                compact
+                  ? "@min-[54rem]/board:min-h-9"
+                  : "@min-[54rem]/board:min-h-[3.25rem] @min-[54rem]/board:text-sm",
+              )}
+            >
+              <span
+                className="row-span-2 h-5 w-1 rounded-full"
+                style={{ backgroundColor: color }}
+              />
+              {details?.description ? (
+                <SharedTooltipTrigger
+                  render={
+                    <span className="row-span-2 leading-tight tracking-tight text-foreground" />
+                  }
+                  label={details.description}
+                >
+                  {details.label ?? window.label}
+                </SharedTooltipTrigger>
+              ) : (
+                <span className="row-span-2 leading-tight tracking-tight text-foreground">
+                  {details?.label ?? window.label}
+                </span>
+              )}
+              <strong
+                className={cn(
+                  "flex items-center justify-end gap-1 self-end text-end text-sm leading-tight",
+                  !compact && "@min-[54rem]/board:text-xl",
+                )}
+                style={{ color }}
+              >
+                <PaceSlot
+                  pace={window.pace}
+                  notStarted={windowNotStarted(window)}
+                  className="size-3"
+                  iconClassName="size-3"
+                />
+                <span className="min-w-[4ch]">
+                  {usageLimitDisplayPercent(window.remainingPercent, showUsed)}%
+                </span>
+              </strong>
+              <span className="grid grid-cols-[auto_1fr] gap-x-1.5 self-start text-end text-3xs leading-tight tracking-tight whitespace-nowrap text-muted-foreground @min-[54rem]/board:text-2xs">
+                {resetAt ? (
+                  <>
+                    <span className="min-w-[6ch] text-start">
+                      {refill ? `↻ +${refill.restoresPercent}%` : "↻"}
+                    </span>
+                    <span className="min-w-[7ch]">{formatDuration(resetAt - now, m)}</span>
+                  </>
+                ) : (
+                  <span className="sr-only">{gt`No reset reported`}</span>
+                )}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      <RedeemScope accounts={pool.accounts.filter((account) => account.redeem)}>
+        {(redeems) => (
+          <div className="col-span-full flex min-w-0 flex-col border-t border-border pt-1.5">
+            <div
+              className={cn(
+                "min-h-6 items-center justify-between gap-1 text-2xs text-muted-foreground @min-[54rem]/board:flex",
+                pinned ? "flex" : "hidden",
+              )}
+            >
+              {pinned ? (
+                <>
+                  {pinned.email ? (
+                    <RedactedSensitiveText
+                      value={pinned.email}
+                      ariaLabel={gt`Toggle account email visibility`}
+                      revealTooltip={gt`Click to reveal email`}
+                      hideTooltip={gt`Click to hide email`}
+                      className="w-fit"
+                    />
+                  ) : (
+                    <AccountName account={pinned} />
+                  )}
+                  <Button
+                    size="icon-micro"
+                    variant="ghost-muted"
+                    aria-label={gt`Show all accounts`}
+                    onClick={() => setPinnedKey(null)}
+                  >
+                    <XIcon className="size-3.5" />
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <T>Accounts</T>
+                  <span>{showUsed ? gt`Used` : gt`Remaining`}</span>
+                </>
+              )}
+            </div>
+            {accounts.map(({ account, left }) => (
+              <div
+                key={account.key}
+                onPointerEnter={() => setHovered(account.key)}
+                onPointerLeave={() => setHovered(null)}
+                className={cn(
+                  "grid min-h-8 flex-1 items-center rounded-md transition-opacity",
+                  compact && "@min-[54rem]/board:min-h-[1.875rem]",
+                  !compact && "@min-[54rem]/board:min-h-[4rem]",
+                  focus !== null && focus !== account.key && "opacity-55",
+                  pinned?.key === account.key && "bg-foreground/5",
+                )}
+                style={{
+                  gridTemplateColumns: `minmax(5.5rem,1.8fr) repeat(${windows.length},minmax(0,1fr))`,
+                }}
+              >
+                <div className="flex items-center gap-1.5">
+                  <AccountDot
+                    account={account}
+                    left={left}
+                    color={accountColor(account, color)}
+                    active={pinned?.key === account.key}
+                    onHover={setHovered}
+                    onPin={() => setPinnedKey((key) => (key === account.key ? null : account.key))}
+                  />
+                  <span className="min-w-0 text-xs leading-tight break-words text-muted-foreground">
+                    {account.plan
+                      ?.replace(/^(ChatGPT|Claude|Google AI|OpenCode|Grok) /, "")
+                      .replace(/ Subscription$/, "") ?? account.displayName}
+                  </span>
+                </div>
+                {windows.map((window, index) => (
+                  <AccountWindowCell
+                    key={windowKey(window)}
+                    account={account}
+                    window={window}
+                    now={now}
+                    color={RING_COLORS[index % RING_COLORS.length]!}
+                    showUsed={showUsed}
+                    compact={compact}
+                    redeem={redeems.get(account.key) ?? null}
+                    dimmed={windowDimmed(window)}
+                    onHoverWindow={setHoveredWindow}
+                  />
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+      </RedeemScope>
     </section>
   );
 }
@@ -803,24 +1558,109 @@ function PoolSection({
 export function UsageLimitsPooled({
   presentations,
   now,
+  layout = "list",
+  onReorderDrivers,
+  disconnectedEnvironmentIds,
 }: {
-  readonly presentations: Parameters<typeof collectLimitAccounts>[0];
+  readonly presentations: Parameters<typeof collectLimitAccounts>[0] &
+    Parameters<typeof providerDriverOrder>[0];
   readonly now: number;
+  readonly layout?: "rings" | "list";
+  /** Environments whose limits are a cached snapshot; their failed reads raise no notice. */
+  readonly disconnectedEnvironmentIds?: ReadonlySet<EnvironmentId>;
+  /** Saves a new provider order; the sections get grips when set. */
+  readonly onReorderDrivers?: (driverOrder: ReadonlyArray<string>) => void;
 }) {
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  const savedDriverOrder = providerDriverOrder(presentations);
+  const savedKey = savedDriverOrder.join(",");
+  // A dragged order shows until the saved order it was made from changes.
+  const [pendingDriverOrder, setPendingDriverOrder] = useState<{
+    readonly order: ReadonlyArray<string>;
+    readonly basis: string;
+  } | null>(null);
+  const driverOrder =
+    pendingDriverOrder?.basis === savedKey ? pendingDriverOrder.order : savedDriverOrder;
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const gt = useGT();
   const m = useMessages();
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
-  const pools = collectLimitPools(collectLimitAccounts(presentations), now);
+  const pools = sortByProviderOrder(
+    collectLimitPools(collectLimitAccounts(presentations), now),
+    driverOrder,
+    (pool) => pool.driver,
+  );
+  const poolDrivers = pools.map((pool) => pool.driver as string);
+  const reorderable = onReorderDrivers !== undefined && poolDrivers.length > 1;
+  const reorder = (order: ReadonlyArray<string>) => {
+    setPendingDriverOrder({ order, basis: savedKey });
+    onReorderDrivers?.(order);
+  };
+  const moveBy = (driver: string, step: -1 | 1) => {
+    const from = poolDrivers.indexOf(driver);
+    const to = from + step;
+    if (from < 0 || to < 0 || to >= poolDrivers.length) return;
+    reorder(arrayMove(poolDrivers, from, to));
+    // The section re-renders in its new place; keep the keyboard on its grip.
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>(`[data-limit-pool-reorder-handle="${CSS.escape(driver)}"]`)
+        ?.focus({ preventScroll: true }),
+    );
+  };
   const quotaSources = collectHttpQuotaSources(presentations);
-  const notices = collectLimitNotices(presentations, m);
+  const notices = collectLimitNotices(
+    disconnectedEnvironmentIds?.size
+      ? new Map([...presentations].filter(([id]) => !disconnectedEnvironmentIds.has(id)))
+      : presentations,
+    m,
+  );
   const externalLinks = collectExternalUsageLinks(presentations, m);
   const unplacedLinks = externalLinks.filter(
     (link) => !pools.some((pool) => pool.driver === link.driver),
   );
+  const compact = pools.some((pool) => pool.accounts.length > 4);
+  // A lone ring card takes the dense side-by-side shape, so its figures sit beside their labels.
+  const dense = pools.length > 3 || (layout === "rings" && pools.length === 1);
+  const poolSections = pools.map((pool) => {
+    const props = {
+      pool,
+      now,
+      links: externalLinks.filter((link) => link.driver === pool.driver),
+      compact: compact || dense,
+      dense,
+      layout,
+    };
+    return reorderable ? (
+      <SortablePoolSection key={pool.driver} {...props} onMoveBy={moveBy} />
+    ) : (
+      <PoolSection key={pool.driver} {...props} />
+    );
+  });
+  const poolGrid =
+    pools.length > 0 ? (
+      <div
+        className={cn(
+          "flex-1 gap-2",
+          layout === "rings"
+            ? dense
+              ? "flex flex-wrap items-stretch @min-[54rem]/board:gap-3"
+              : "flex flex-wrap items-stretch @min-[54rem]/board:grid @min-[54rem]/board:grid-flow-col @min-[54rem]/board:auto-cols-fr @min-[54rem]/board:grid-rows-[auto_1fr_auto_auto] @min-[54rem]/board:gap-x-3"
+            : "grid grid-cols-1 gap-x-4 sm:grid-cols-[minmax(10rem,max-content)_minmax(0,1fr)_auto]",
+          layout === "list" &&
+            dense &&
+            "@min-[54rem]/board:grid-cols-[15rem_minmax(10rem,max-content)_minmax(0,1fr)_auto]",
+        )}
+      >
+        {poolSections}
+      </div>
+    ) : null;
   return (
-    <div className="flex flex-col gap-8">
+    <div className="@container/board flex flex-1 flex-col gap-3">
       {pools.length === 0 &&
       notices.length === 0 &&
       externalLinks.length === 0 &&
@@ -830,15 +1670,28 @@ export function UsageLimitsPooled({
         </p>
       ) : null}
       <SegmentPopoverContext value={segmentPopover}>
-        {pools.map((pool) => (
-          <Fragment key={pool.driver}>
-            <PoolSection
-              pool={pool}
-              now={now}
-              links={externalLinks.filter((link) => link.driver === pool.driver)}
-            />
-          </Fragment>
-        ))}
+        {reorderable ? (
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            modifiers={layout === "list" ? [restrictToVerticalAxis] : []}
+            onDragEnd={({ active, over }) => {
+              if (!over || active.id === over.id) return;
+              const from = poolDrivers.indexOf(String(active.id));
+              const to = poolDrivers.indexOf(String(over.id));
+              if (from >= 0 && to >= 0) reorder(arrayMove(poolDrivers, from, to));
+            }}
+          >
+            <SortableContext
+              items={poolDrivers}
+              strategy={layout === "list" ? verticalListSortingStrategy : rectSortingStrategy}
+            >
+              {poolGrid}
+            </SortableContext>
+          </DndContext>
+        ) : (
+          poolGrid
+        )}
       </SegmentPopoverContext>
       <Popover handle={segmentPopover} actionsRef={segmentPopoverActions}>
         {({ payload }) =>
