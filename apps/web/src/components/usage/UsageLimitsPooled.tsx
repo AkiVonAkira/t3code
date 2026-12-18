@@ -1,3 +1,4 @@
+import type { EnvironmentId } from "@t3tools/contracts";
 import {
   CHATGPT_USAGE_URL,
   collectHttpQuotaSources,
@@ -1096,10 +1097,13 @@ export function UsageLimitsPooled({
   presentations,
   now,
   onReorderDrivers,
+  disconnectedEnvironmentIds,
 }: {
   readonly presentations: Parameters<typeof collectLimitAccounts>[0] &
     Parameters<typeof providerDriverOrder>[0];
   readonly now: number;
+  /** Environments whose limits are a cached snapshot; their failed reads raise no notice. */
+  readonly disconnectedEnvironmentIds?: ReadonlySet<EnvironmentId>;
   /** Saves a new provider order; the sections get grips when set. */
   readonly onReorderDrivers?: (driverOrder: ReadonlyArray<string>) => void;
 }) {
@@ -1146,7 +1150,12 @@ export function UsageLimitsPooled({
     );
   };
   const quotaSources = collectHttpQuotaSources(presentations);
-  const notices = collectLimitNotices(presentations, m);
+  const notices = collectLimitNotices(
+    disconnectedEnvironmentIds?.size
+      ? new Map([...presentations].filter(([id]) => !disconnectedEnvironmentIds.has(id)))
+      : presentations,
+    m,
+  );
   const externalLinks = collectExternalUsageLinks(presentations, m);
   const unplacedLinks = externalLinks.filter(
     (link) => !pools.some((pool) => pool.driver === link.driver),

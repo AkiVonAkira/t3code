@@ -98,3 +98,53 @@ it("gives each Limits section a grip that moves it with Alt+Down", async () => {
   expect(saved).toEqual([["codex", "claudeAgent"]]);
   await expect.poll(sectionOrder).toEqual(["codex", "claudeAgent"]);
 });
+
+function failedProvider(driver: string): ServerProvider {
+  return {
+    ...provider(driver, 0),
+    usageLimits: {
+      checkedAt,
+      windows: [],
+      unavailable: { reason: "probeFailed", message: "Could not read limits." },
+    },
+  };
+}
+
+function TwoMachines(props: { readonly offline: ReadonlySet<EnvironmentId> }) {
+  return (
+    <UsageLimitsPooled
+      presentations={
+        new Map([
+          [
+            EnvironmentId.make("primary"),
+            {
+              entry: { target: { label: "Primary" } },
+              serverConfig: { providers: [provider("codex", 20)] },
+            },
+          ],
+          [
+            EnvironmentId.make("laptop"),
+            {
+              entry: { target: { label: "Laptop" } },
+              serverConfig: { providers: [failedProvider("claudeAgent")] },
+            },
+          ],
+        ])
+      }
+      now={now}
+      disconnectedEnvironmentIds={props.offline}
+    />
+  );
+}
+
+it("shows a failed limits read only for a connected machine", async () => {
+  {
+    await using _screen = await render(<TwoMachines offline={new Set()} />);
+    await expect.element(page.getByText(/^Laptop · .*: Could not read limits\.$/)).toBeVisible();
+  }
+  await using _screen = await render(
+    <TwoMachines offline={new Set([EnvironmentId.make("laptop")])} />,
+  );
+  await expect.element(page.getByText("Session").first()).toBeVisible();
+  expect(document.body.textContent).not.toContain("Could not read limits.");
+});
