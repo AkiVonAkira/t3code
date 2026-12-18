@@ -33,7 +33,7 @@ it("names an HTTP quota account by its initials, never its email", async () => {
         environmentId={EnvironmentId.make("primary")}
         providerInstanceId={antigravity.instanceId}
         model={null}
-        providers={[antigravity]}
+        cwd={null}
         sources={[
           {
             id: UsageLimitSourceId.make("hub"),
