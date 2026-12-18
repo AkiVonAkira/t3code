@@ -851,16 +851,22 @@ const RING_COLORS = [
   "#e48670",
 ];
 
+const windowKey = (window: LimitPoolWindow) => `${window.kind}:${window.id}`;
+
 function QuotaDial({
   pool,
   windows,
   showUsed,
   dense,
+  activeWindow,
+  onHoverWindow,
 }: {
   readonly pool: LimitPool;
   readonly windows: readonly LimitPoolWindow[];
   readonly showUsed: boolean;
   readonly dense: boolean;
+  readonly activeWindow: string | null;
+  readonly onHoverWindow: (key: string | null) => void;
 }) {
   const pitch = Math.min(16, 60 / windows.length);
   const stroke = pitch * 0.72;
@@ -890,10 +896,14 @@ function QuotaDial({
           const color = RING_COLORS[index % RING_COLORS.length];
           return (
             <g
-              key={window.kind + window.id}
+              key={windowKey(window)}
               transform="rotate(-90 100 100)"
               stroke={color}
               strokeWidth={stroke}
+              className="cursor-default transition-opacity"
+              opacity={activeWindow === null || activeWindow === windowKey(window) ? 1 : 0.2}
+              onPointerEnter={() => onHoverWindow(windowKey(window))}
+              onPointerLeave={() => onHoverWindow(null)}
             >
               <circle cx="100" cy="100" r={radius} opacity=".14" />
               {shown > 0 ? (
@@ -928,7 +938,7 @@ function QuotaDial({
         driverKind={pool.driver}
         displayName={poolLabel(pool)}
         indicatorBackground="var(--card)"
-        className="absolute size-[23cqmin]"
+        className="pointer-events-none absolute size-[23cqmin]"
         iconClassName="size-full text-foreground"
       />
     </div>
@@ -943,6 +953,8 @@ function AccountWindowCell({
   redeem,
   showUsed,
   compact,
+  dimmed,
+  onHoverWindow,
 }: {
   readonly account: LimitAccount;
   readonly window: LimitPoolWindow;
@@ -951,12 +963,25 @@ function AccountWindowCell({
   readonly redeem: RedeemState | null;
   readonly showUsed: boolean;
   readonly compact: boolean;
+  readonly dimmed: boolean;
+  readonly onHoverWindow: (key: string | null) => void;
 }) {
   const popover = use(SegmentPopoverContext) ?? undefined;
   const gt = useGT();
   const m = useMessages();
   const member = window.members.find((candidate) => candidate.account.key === account.key);
-  if (!member) return <span className="text-center text-xs text-muted-foreground/60">–</span>;
+  if (!member) {
+    return (
+      <span
+        className={cn(
+          "text-center text-xs text-muted-foreground/60 transition-opacity",
+          dimmed && "opacity-30",
+        )}
+      >
+        –
+      </span>
+    );
+  }
   const remaining = remainingPercent(member.window);
   const shown = usageLimitDisplayPercent(remaining, showUsed);
   const name =
@@ -991,7 +1016,14 @@ function AccountWindowCell({
           ]
             .filter(Boolean)
             .join(", ")}
-          className="flex h-full min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-md text-xs font-medium tabular-nums outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[popup-open]:bg-foreground/10"
+          onPointerEnter={() => onHoverWindow(windowKey(window))}
+          onPointerLeave={() => onHoverWindow(null)}
+          onFocus={() => onHoverWindow(windowKey(window))}
+          onBlur={() => onHoverWindow(null)}
+          className={cn(
+            "flex h-full min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-md text-xs font-medium tabular-nums outline-none transition-opacity hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[popup-open]:bg-foreground/10",
+            dimmed && "opacity-30",
+          )}
         >
           <span style={{ color }}>{member.unlimited ? "∞" : `${shown}%`}</span>
           <span className="relative h-[3px] w-3/4 overflow-hidden rounded-full bg-foreground/10">
@@ -1148,6 +1180,10 @@ function PoolSection({
   const m = useMessages();
   const [pinnedKey, setPinnedKey] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
+  // The window under the pointer in a ring card: its ring, row, and account cells stay lit.
+  const [hoveredWindow, setHoveredWindow] = useState<string | null>(null);
+  const windowDimmed = (window: LimitPoolWindow) =>
+    hoveredWindow !== null && hoveredWindow !== windowKey(window);
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const [showAll, setShowAll] = useState(false);
   // Most headroom first, so the account to switch to leads the strip.
@@ -1376,7 +1412,14 @@ function PoolSection({
           </T>
         </span>
       </div>
-      <QuotaDial pool={pool} windows={windows} showUsed={showUsed} dense={dense} />
+      <QuotaDial
+        pool={pool}
+        windows={windows}
+        showUsed={showUsed}
+        dense={dense}
+        activeWindow={hoveredWindow}
+        onHoverWindow={setHoveredWindow}
+      />
       <div className="grid min-w-0 auto-rows-fr grid-cols-[auto_minmax(0,1fr)_auto] gap-x-1.5 divide-y divide-border/60">
         {windows.map((window, index) => {
           const details =
@@ -1386,9 +1429,12 @@ function PoolSection({
           const color = RING_COLORS[index % RING_COLORS.length];
           return (
             <div
-              key={window.kind + window.id}
+              key={windowKey(window)}
+              onPointerEnter={() => setHoveredWindow(windowKey(window))}
+              onPointerLeave={() => setHoveredWindow(null)}
               className={cn(
-                "col-span-full grid min-w-0 grid-cols-subgrid items-center py-0.5 text-xs tabular-nums",
+                "col-span-full grid min-w-0 grid-cols-subgrid items-center py-0.5 text-xs tabular-nums transition-opacity",
+                windowDimmed(window) && "opacity-35",
                 compact
                   ? "@min-[54rem]/board:min-h-9"
                   : "@min-[54rem]/board:min-h-[3.25rem] @min-[54rem]/board:text-sm",
@@ -1516,7 +1562,7 @@ function PoolSection({
                 </div>
                 {windows.map((window, index) => (
                   <AccountWindowCell
-                    key={window.kind + window.id}
+                    key={windowKey(window)}
                     account={account}
                     window={window}
                     now={now}
@@ -1524,6 +1570,8 @@ function PoolSection({
                     showUsed={showUsed}
                     compact={compact}
                     redeem={redeems.get(account.key) ?? null}
+                    dimmed={windowDimmed(window)}
+                    onHoverWindow={setHoveredWindow}
                   />
                 ))}
               </div>
