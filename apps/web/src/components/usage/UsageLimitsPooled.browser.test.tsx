@@ -262,3 +262,68 @@ it("rings layout lists each account's windows and pins one from its dot", async 
     .element(page.getByRole("button", { name: "Show all accounts" }))
     .not.toBeInTheDocument();
 });
+
+it("keeps a pace column on every row and marks a window nobody has used as not started", async () => {
+  const antigravity: ServerProvider = {
+    ...provider("antigravity", 40),
+    usageLimits: {
+      checkedAt,
+      windows: [
+        {
+          id: "session",
+          kind: "session",
+          label: "Session",
+          usedPercent: 40,
+          windowDurationMins: 300,
+          resetsAt: "2026-09-03T14:00:00.000Z",
+        },
+        // An untouched bucket reports no reset clock.
+        {
+          id: "claude_gpt_session",
+          kind: "session",
+          label: "Claude and GPT Session",
+          usedPercent: 0,
+          windowDurationMins: 300,
+        },
+        // Spend with no reset clock is unknown pace, not an unused window.
+        { id: "credits", kind: "other", label: "Credits", usedPercent: 30 },
+      ],
+    },
+  };
+  await page.viewport(1280, 800);
+  await using _screen = await render(
+    <div className="w-[72rem]">
+      <UsageLimitsPooled
+        layout="list"
+        presentations={
+          new Map([
+            [
+              EnvironmentId.make("primary"),
+              {
+                entry: { target: { label: "Primary" } },
+                serverConfig: { providers: [antigravity] },
+              },
+            ],
+          ])
+        }
+        now={now}
+      />
+    </div>,
+  );
+  await expect.element(page.getByRole("img", { name: /^Under pace/ })).toBeVisible();
+  await expect.element(page.getByRole("img", { name: /^Not started/ })).toBeVisible();
+  expect(page.getByRole("img", { name: /^Not started/ }).all()).toHaveLength(1);
+
+  const barStarts = [...document.querySelectorAll<HTMLElement>("section .bg-muted")].map((bar) =>
+    Math.round(bar.getBoundingClientRect().left),
+  );
+  expect(barStarts).toHaveLength(3);
+  expect(new Set(barStarts).size).toBe(1);
+  const longest = page.getByText("Claude and GPT Session").element().getBoundingClientRect();
+  const clock = page
+    .getByRole("img", { name: /^Not started/ })
+    .element()
+    .getBoundingClientRect();
+  expect(clock.left).toBeGreaterThan(longest.right);
+  expect(clock.right).toBeLessThanOrEqual(barStarts[0]!);
+});
