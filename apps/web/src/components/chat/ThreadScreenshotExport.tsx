@@ -1,6 +1,6 @@
+import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { ServerProviderSkill } from "@t3tools/contracts/server";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
@@ -385,7 +385,7 @@ interface ThreadScreenshotExportLayerProps {
   readonly markdownCwd: string | undefined;
   readonly resolvedTheme: ThemeAppearance;
   readonly timestampFormat: TimestampFormat;
-  readonly skills: ReadonlyArray<ServerProviderSkill>;
+  readonly skills: ReadonlyArray<ProviderMentionSkill>;
 }
 
 type ExportActionKind = "copy" | "download";
