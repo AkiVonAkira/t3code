@@ -22195,11 +22195,14 @@
   "e3305f5f4f7cadf9": ["next in ", ["duration"]],
   "ed8b44d7627e5303": "Fewer",
   "deeb08432d8222dd": ["+", ["count"]],
+  "19514803987cdc9d": "Nenhuma redefinição informada",
+  "c7544b1b91c150cf": "Usado",
+  "8566079a9b29c819": "Restante",
   "84b7f012ec317799": "No limit",
-  "2515e1e6ff6fc6f4": [
+  "160189be3ab6ae91": [
     { "t": "span", "i": 1, "c": ["↻ +", { "i": 2, "v": "v" }, "%"] },
     " ",
-    { "i": 3, "v": "v" }
+    { "t": "span", "i": 3, "c": { "i": 4, "v": "v" } }
   ],
   "8bd6f07136317c8f": "Nenhum provedor nos ambientes selecionados informa limites de assinatura.",
   "2bebb2c9c65ced7b": "O T3 Code não consegue mostrar os limites das conexões do ChatGPT. Veja seu uso no ChatGPT ou use um login de assinatura do Codex CLI para ver os limites aqui.",
@@ -22208,6 +22211,8 @@
     " ",
     "usable"
   ],
+  "a8f7a533ff658141": [{ "i": 1, "v": "v" }, "/", { "i": 2, "v": "v" }, " usable"],
+  "01fc9f76f59fca54": "Contas",
   "d57eef71f53204b9": "Custo",
   "794c799ae95f95cd": "Sem preço",
   "f22f04439026c7a9": "Tokens",
@@ -22242,6 +22247,9 @@
   ],
   "982fab1ffc4881b4": [["label"], " (", ["shortcut"], ")"],
   "8b0f4fd2fc72dc41": [["start"], " a ", ["end"]],
+  "cd02fddfd56eedd1": "Layout dos limites de uso",
+  "fffb25474b3f96fa": "Visualização em anéis",
+  "a202e2569bd75081": "Visualização em lista",
   "40093c0b46900f0d": "Trilha de navegação do uso",
   "5adbe01453656c71": "Período de uso",
   "8751a5e7387b6e20": "Métrica de uso",
