@@ -80,6 +80,7 @@ import type { DesktopPreviewOverlay } from "~/previewStateStore";
 import { linkedThreadTitle } from "~/linkedThreadSurface";
 import { isPreviewFileSurface, type RightPanelSurface } from "~/rightPanelStore";
 import { cn } from "~/lib/utils";
+import { createRecencyCycle, registerPanelTabCycler } from "~/lib/recencyCycle";
 import { issueStatePresentation } from "~/components/issue/issuePresentation";
 import { issueEnvironment } from "~/state/issues";
 import {
@@ -1667,6 +1668,31 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     activeTab?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [props.activeSurfaceId, tabScrollState.hasOverflow]);
 
+  const [tabRecency] = useState(() => createRecencyCycle());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records each shown tab in this panel's Ctrl+Tab recency order
+  useEffect(() => {
+    if (props.activeSurfaceId) tabRecency.visit(props.activeSurfaceId);
+  }, [props.activeSurfaceId, tabRecency]);
+  const cycleTabs = useStableCallback((direction: 1 | -1) => {
+    if (!props.activeSurfaceId) return false;
+    const surfaceIds = props.surfaces.map((surface) => surface.id);
+    const nextId = tabRecency.step(props.activeSurfaceId, surfaceIds, direction);
+    const next = props.surfaces.find((surface) => surface.id === nextId);
+    if (!next) return false;
+    setSelection(null);
+    props.onActivate(next);
+    return true;
+  });
+  const attachPanelTabCycler = (tabbar: HTMLDivElement | null) => {
+    const panel = tabbar?.closest<HTMLElement>('[data-workspace-area="panel"]');
+    if (!panel) return;
+    const unregister = registerPanelTabCycler(panel, {
+      cycle: cycleTabs,
+      isCycling: tabRecency.isCycling,
+    });
+    return unregister;
+  };
+
   const attachTabStrip = (strip: HTMLDivElement | null) => {
     const list = strip?.querySelector<HTMLDivElement>("[data-right-panel-tab-list]");
     const viewport = tabScrollViewport(list ?? null);
@@ -1750,6 +1776,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
           props.mode === "inline" && props.maximized && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
         )}
         data-right-panel-tabbar
+        ref={attachPanelTabCycler}
       >
         <div ref={attachTabStrip} className="flex h-full min-w-0 flex-1 items-center gap-1">
           <ScrollArea
