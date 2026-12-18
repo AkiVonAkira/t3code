@@ -327,3 +327,71 @@ it("keeps a pace column on every row and marks a window nobody has used as not s
   expect(clock.left).toBeGreaterThan(longest.right);
   expect(clock.right).toBeLessThanOrEqual(barStarts[0]!);
 });
+
+it("rings layout lights the hovered window's ring, row, and account cells and dims the rest", async () => {
+  await page.viewport(1280, 800);
+  const codex: ServerProvider = {
+    ...provider("codex", 20),
+    usageLimits: {
+      checkedAt,
+      windows: [
+        {
+          id: "five_hour",
+          kind: "session",
+          label: "Session",
+          usedPercent: 20,
+          windowDurationMins: 300,
+          resetsAt: "2026-09-03T14:00:00.000Z",
+        },
+        {
+          id: "weekly",
+          kind: "weekly",
+          label: "Weekly",
+          usedPercent: 50,
+          windowDurationMins: 10080,
+          resetsAt: "2026-09-06T12:00:00.000Z",
+        },
+      ],
+    },
+  };
+  await using _screen = await render(
+    <div className="h-[40rem] w-[72rem]">
+      <UsageLimitsPooled
+        layout="rings"
+        presentations={
+          new Map([
+            [
+              EnvironmentId.make("primary"),
+              {
+                entry: { target: { label: "Primary" } },
+                serverConfig: { providers: [codex] },
+              },
+            ],
+          ])
+        }
+        now={now}
+      />
+    </div>,
+  );
+  const weeklyRow = () => page.getByText("Weekly", { exact: true }).element().parentElement!;
+  const weeklyCell = page.getByRole("button", { name: /^Weekly, / });
+  const rings = () => [...document.querySelectorAll<SVGGElement>("section svg > g")];
+  await expect.element(weeklyCell).toBeVisible();
+  expect(rings().map((ring) => ring.getAttribute("opacity"))).toEqual(["1", "1"]);
+
+  // The dial has no height in this unstretched harness, so send the pointer to the ring directly.
+  rings()[0]!
+    .querySelector("circle")!
+    .dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+  await expect
+    .poll(() => rings().map((ring) => ring.getAttribute("opacity")))
+    .toEqual(["1", "0.2"]);
+  expect(weeklyRow().className).toContain("opacity-35");
+  expect(weeklyCell.element().className).toContain("opacity-30");
+
+  await userEvent.hover(weeklyCell);
+  await expect
+    .poll(() => rings().map((ring) => ring.getAttribute("opacity")))
+    .toEqual(["0.2", "1"]);
+  expect(weeklyRow().className).not.toContain("opacity-35");
+});
