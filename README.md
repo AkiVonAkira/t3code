@@ -1,3 +1,58 @@
+# Usage Limits panel (T3 Code fork)
+
+This branch is T3 Code `v0.1.17-nightly.20261218.6418` with a redesigned **Limits** tab in the Usage dialog. It changes only the web frontend, so you can load it into the T3 Code desktop app as a custom frontend. Everything below the line is the upstream T3 Code README.
+
+![Limits in the ring layout: one card per provider, a ring for each limit window, and every account's remaining share underneath](./.github/readme/usage-limits/rings.webp)
+
+## What it shows
+
+- **One card per provider.** Every account you are signed in to for that provider (Claude, Codex, Antigravity, Grok Build, OpenCode and the rest) is pooled into one card. The header says how many accounts can still take work, such as `1/2 usable · next in 56m`.
+- **Rings or List.** The toggle next to Cost / Tokens / Limits switches between rings and bars. The choice is remembered.
+- **One row per limit window.** Session, Weekly, and model windows such as Fable or "Claude and GPT Weekly" each get a row with the pooled percent left, the time until the next reset, and `↻ +N%`, the share of the pool that comes back at that reset.
+- **Pace.** An icon on each row says whether you are using the window faster or slower than an even pace to its reset. A window nobody has touched yet shows a clock instead, because its timer has not started.
+- **Accounts.** Under the rings, each account has one cell per window with its own remaining share. Claude and Codex accounts are weighted by their plan in the Session and Weekly pools, so a Max account counts for more than a Pro account.
+- **Hover to focus.** Hover or focus a ring, a row, or an account cell. That window lights up on the ring, the row, and every account cell, and the rest dims.
+- **Reorder.** Drag a card by its grip to change the provider order. The order is saved to your server settings.
+- **No emails on screen.** Accounts show as initials with the plan name, in the Usage dialog and in the thread details panel. Emails stay hidden unless you click to reveal one.
+
+![Hovering the Claude Session ring lights that window and dims the other rings, rows and account cells](./.github/readme/usage-limits/rings-hover.webp)
+
+![The List layout: one bar per window, split by account, with the pace mark and the reset time on the right](./.github/readme/usage-limits/list.webp)
+
+<p align="center"><img src="./.github/readme/usage-limits/phone.webp" width="360" alt="The ring layout on a phone-width window" /></p>
+
+The screenshots use the built-in demo data. To see it in a dev build, open `/usage?fixture=limits&providers=6`.
+
+## Use it in the desktop app
+
+The desktop app must be T3 Code `0.1.17-nightly.20261218.6418`, or a version whose frontend still matches it. Check **About T3 Code**.
+
+1. Clone this branch and build the web app. You need [Vite+](./docs/operations/00_development.md) (`vp`).
+
+   ```sh
+   git clone --branch usage-limits https://github.com/AkiVonAkira/t3code.git t3code-usage-limits
+   cd t3code-usage-limits
+   vp i
+   cd apps/web
+   vp build
+   ```
+
+2. In the desktop app, open **View → Use Custom Frontend…** (on Windows and Linux, tap **Alt** to show the menu).
+3. Choose **Browse…**, pick the `apps/web/dist` folder, then **Trust and Use**.
+4. Open **Usage** and pick **Limits**.
+
+To go back, use **View → Restore Bundled Frontend**. The full guide, including how to keep a fork current when the app updates, is [Custom frontends on desktop](./docs/user/custom-frontends.md).
+
+## Where the code is
+
+- [`apps/web/src/components/usage/UsageLimitsPooled.tsx`](./apps/web/src/components/usage/UsageLimitsPooled.tsx): the ring and list cards, hover focus, and reorder.
+- [`apps/web/src/components/usage/UsageLimits.tsx`](./apps/web/src/components/usage/UsageLimits.tsx): pace icons and shared rows.
+- [`apps/web/src/components/usage/usagePagePreferences.ts`](./apps/web/src/components/usage/usagePagePreferences.ts): the saved layout choice.
+- [`packages/shared/src/usageLimits.ts`](./packages/shared/src/usageLimits.ts): pooling accounts and plan weights.
+- [`apps/web/src/components/chat/ThreadDetailsUsage.tsx`](./apps/web/src/components/chat/ThreadDetailsUsage.tsx): limits in the thread details panel.
+
+---
+
 <p align="center">
   <a href="https://t3.codes">
     <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="T3 Code logo" />
