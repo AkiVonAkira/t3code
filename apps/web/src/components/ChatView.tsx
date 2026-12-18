@@ -3380,6 +3380,8 @@ export default function ChatView(props: ChatViewProps) {
   const closeActiveRightPanelSurfaceStable = useStableCallback(() => {
     if (rightPanelTabsRef.current?.closeSelectedTabs()) return;
     if (activeRightPanelSurface) closeRightPanelSurface(activeRightPanelSurface);
+    // The surface launcher has no tab to close, so the shortcut closes the panel itself.
+    else closePreviewPanelStable();
   });
 
   const findStepRef = useChatShortcuts({
@@ -3402,7 +3404,7 @@ export default function ChatView(props: ChatViewProps) {
       ...rightPanelShortcuts,
       ...threadLifecycleShortcuts,
       "rightPanel.close": ({ event }) => {
-        if (!activeRightPanelSurface) return false;
+        if (!rightPanelOpen) return false;
         if (!event.repeat) closeActiveRightPanelSurfaceStable();
       },
       "thread.copyReference": ({ event }) => {
