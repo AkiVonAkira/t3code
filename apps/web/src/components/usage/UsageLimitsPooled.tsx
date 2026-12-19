@@ -489,6 +489,7 @@ function AccountDot({
   color,
   active,
   dimmed = false,
+  plan,
   payload,
   onHover,
   onPin,
@@ -498,6 +499,7 @@ function AccountDot({
   readonly color: string;
   readonly active: boolean;
   readonly dimmed?: boolean;
+  readonly plan?: string | undefined;
   readonly payload: SegmentPayload | null;
   readonly onHover: (key: string | null) => void;
   readonly onPin: () => void;
@@ -532,7 +534,7 @@ function AccountDot({
       onFocus={() => onHover(account.key)}
       onBlur={() => onHover(null)}
       className={cn(
-        "relative shrink-0 rounded-full outline-none transition-opacity focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+        "flex shrink-0 items-center gap-1.5 rounded-full outline-none transition-opacity focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
         dimmed && "opacity-40",
       )}
     >
@@ -545,12 +547,13 @@ function AccountDot({
       >
         <AccountBadge account={account} name={name} left={left} color={color} />
       </span>
+      {plan ? <span className="text-2xs text-muted-foreground">{plan}</span> : null}
       {banked ? (
         <span
           aria-hidden
-          className="pointer-events-none absolute -end-1.5 -bottom-1 flex h-3.5 items-center gap-px rounded-full bg-foreground px-1 text-3xs leading-none font-semibold text-background tabular-nums shadow-sm shadow-black/40"
+          className="flex items-center gap-0.5 text-2xs font-semibold text-foreground tabular-nums"
         >
-          <TicketIcon className="size-2.5" />
+          <TicketIcon className="size-3" />
           {banked}
         </span>
       ) : null}
@@ -586,6 +589,8 @@ function accountPayload(
     redeem: redeems.get(account.key) ?? null,
   };
 }
+
+const FOOTER_PLAN_LIMIT = 4;
 
 function bankedResets(account: LimitAccount): number {
   return account.limits.resetCredits?.availableCount ?? 0;
@@ -993,9 +998,9 @@ function PoolWindowLine({
     <span
       className={cn(
         "flex min-w-0 items-center justify-end gap-1.5 truncate text-xs whitespace-nowrap text-muted-foreground tabular-nums",
-        // A narrow card row drops the refill figure first; the hatched band still shows it.
+        // A narrow card row keeps the refill and drops its time; the account popover still has it.
         stacked &&
-          "text-2xs *:text-muted-foreground [&>span:first-child]:hidden @min-[17rem]/row:[&>span:first-child]:inline",
+          "text-2xs *:text-muted-foreground [&_[data-duration]]:hidden @min-[17rem]/row:[&_[data-duration]]:inline",
       )}
     >
       {pinned ? (
@@ -1019,7 +1024,7 @@ function PoolWindowLine({
               <span className="min-w-[7ch] grow text-start text-foreground">
                 ↻ +<Var>{nextRefill.restoresPercent}</Var>%
               </span>{" "}
-              <span className="min-w-[7ch] text-end">
+              <span data-duration className="min-w-[7ch] text-end">
                 <Var>{formatDuration(nextRefill.at - now, m)}</Var>
               </span>
             </T>
@@ -1033,7 +1038,7 @@ function PoolWindowLine({
   );
   if (stacked) {
     const labelClassName = cn(
-      "min-w-0 text-xs leading-tight text-foreground",
+      "max-w-3/5 shrink-0 truncate text-xs leading-tight text-foreground",
       pinned && !own && "opacity-40",
     );
     const shown = (
@@ -1296,7 +1301,7 @@ function QuotaDial({
   const id = useSvgId();
   // Four or more rings get thinner tracks, so the innermost one keeps room around the logo.
   const pitch = Math.min(windows.length >= 4 ? 13 : 16, 60 / windows.length);
-  const stroke = pitch * 0.72;
+  const stroke = pitch * (windows.length >= 4 ? 0.6 : 0.72);
   const freeRadius = 92 - windows.length * pitch;
   const logo = Math.min(23, freeRadius * 0.55);
   return (
@@ -1907,6 +1912,7 @@ function PoolSection({
           color={accountColor(account, color)}
           active={focus === account.key}
           dimmed={focus !== null && focus !== account.key}
+          plan={accounts.length <= FOOTER_PLAN_LIMIT ? account.plan : undefined}
           onHover={setHovered}
           onPin={() => setPinnedKey((key) => (key === account.key ? null : account.key))}
         />
@@ -1915,8 +1921,6 @@ function PoolSection({
         <span className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
           {pinnedDetails}
         </span>
-      ) : !multi && accounts[0]?.account.plan ? (
-        <span>{accounts[0].account.plan}</span>
       ) : null}
     </div>
   );
