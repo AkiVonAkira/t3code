@@ -420,3 +420,38 @@ it("draws a narrow segment's account chip and figure past its fill", async () =>
   expect(shown.left).toBeGreaterThanOrEqual(fill.right);
   expect(shown.right).toBeLessThanOrEqual(bar.right);
 });
+
+it("rings layout groups crowded accounts into one bar piece and collapses the header strip", async () => {
+  await page.viewport(1280, 800);
+  const accounts = [10, 20, 30, 40, 50].map((used, index) => ({
+    ...provider("codex", used),
+    instanceId: ProviderInstanceId.make(`codex-${index}`),
+    auth: { status: "authenticated" as const, email: `user${index}@example${index}.com` },
+  }));
+  await using _screen = await render(
+    <div className="h-[40rem] w-[72rem]">
+      <UsageLimitsPooled
+        layout="rings"
+        presentations={
+          new Map([
+            [
+              EnvironmentId.make("primary"),
+              {
+                entry: { target: { label: "Primary" } },
+                serverConfig: { providers: accounts },
+              },
+            ],
+          ])
+        }
+        now={now}
+      />
+    </div>,
+  );
+  await expect.element(page.getByText("+2", { exact: true })).toBeVisible();
+  expect(page.getByRole("button", { name: /% left, / }).all()).toHaveLength(3);
+
+  await page.getByRole("button", { name: "+1" }).click();
+  await page.getByRole("button", { name: /: 50% left$/ }).click();
+  await expect.element(page.getByRole("button", { name: "Show all accounts" })).toBeVisible();
+  expect(page.getByRole("button", { name: /% left, / }).all()).toHaveLength(1);
+});
