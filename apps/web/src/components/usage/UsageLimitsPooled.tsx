@@ -87,6 +87,10 @@ export function accountInitials(email: string): string {
   return `${local[0] ?? ""}${domain[0] ?? ""}`.toUpperCase() || "?";
 }
 
+function accountShortName(account: LimitAccount): string {
+  return account.displayName ?? (account.email ? accountInitials(account.email) : account.driver);
+}
+
 function accountHue(email: string): number {
   let hash = 0;
   for (let index = 0; index < email.length; index += 1) {
@@ -353,6 +357,8 @@ function ActiveSegmentPopover({
 
 /** Avatars shown before an account strip collapses into "+N". */
 const ACCOUNT_STRIP_LIMIT = 12;
+/** A card header is narrow, so its strip collapses sooner. */
+const CARD_STRIP_LIMIT = 4;
 
 type RedeemState = ReturnType<typeof useResetCredit>;
 type RedeemMap = ReadonlyMap<string, RedeemState>;
@@ -687,7 +693,7 @@ function LineSegment({
           <span
             aria-hidden
             className={cn(
-              "relative z-10 hidden min-w-0 items-center gap-1 px-1.5 text-xs leading-none font-semibold text-foreground tabular-nums text-shadow-xs text-shadow-background @min-[8rem]/segment:text-sm",
+              "relative z-10 hidden min-w-0 items-center gap-1 px-1.5 text-xs leading-none font-semibold whitespace-nowrap text-foreground tabular-nums text-shadow-xs text-shadow-background @min-[8rem]/segment:text-sm",
               spills ? "@min-[5rem]/segment:flex" : "@min-[3rem]/segment:flex",
             )}
           >
@@ -825,6 +831,15 @@ function PoolWindowLine({
           .length
       : 0;
   const credits = pinned && own ? (pinned.limits.resetCredits?.availableCount ?? 0) : 0;
+  // A card bar keeps the widest accounts and the hovered one; the rest share one piece.
+  const grouping = stacked && segments.length > ACCOUNT_PIECE_LIMIT;
+  const kept = grouping
+    ? segments.filter(
+        (segment, index) =>
+          index < ACCOUNT_PIECE_LIMIT - 1 || segment.payload.account.key === focus,
+      )
+    : segments;
+  const others = grouping ? segments.filter((segment) => !kept.includes(segment)) : [];
   const [barRef, paceMark] = usePaceMark(pace);
   // A stacked bar matches its ring on the dial, so it keeps the window's color for every account.
   const segmentColor = (account: LimitAccount) => (stacked ? color : accountColor(account, color));
@@ -847,7 +862,7 @@ function PoolWindowLine({
     >
       {/* Stacked bottom to top: the sunken track, fills, the pace tick, then badges and figures. */}
       <div className="absolute inset-0 isolate flex overflow-hidden rounded-lg bg-muted inset-shadow-sm inset-shadow-black/25 dark:inset-shadow-black/50">
-        {segments.map(({ payload, width }, index) => (
+        {kept.map(({ payload, width }, index) => (
           <LineSegment
             key={payload.account.key}
             payload={payload}
@@ -866,10 +881,38 @@ function PoolWindowLine({
                     : 0.12
             }
             onHover={pinned ? () => undefined : onHover}
-            spills={index === segments.length - 1 && (segments.length === 1 || width > 0)}
-            roundEnd={index === segments.length - 1 && refill <= 0}
+            spills={
+              others.length === 0 && index === kept.length - 1 && (kept.length === 1 || width > 0)
+            }
+            roundEnd={others.length === 0 && index === kept.length - 1 && refill <= 0}
           />
         ))}
+        {others.length > 0 ? (
+          <SharedTooltipTrigger
+            render={
+              <span
+                className={cn(
+                  "relative z-10 flex h-full shrink-0 items-center rounded-xs ps-1 text-xs leading-none font-semibold whitespace-nowrap text-foreground tabular-nums text-shadow-xs text-shadow-background",
+                  refill <= 0 && "rounded-e-lg",
+                )}
+                style={{ width: `${others.reduce((sum, { width }) => sum + width, 0)}%` }}
+              />
+            }
+            label={others
+              .map(
+                ({ payload }) =>
+                  `${accountShortName(payload.account)} ${usageLimitDisplayPercent(remainingPercent(payload.window), showUsed)}%`,
+              )
+              .join(", ")}
+          >
+            <span
+              aria-hidden
+              className="absolute inset-0 rounded-[inherit]"
+              style={{ backgroundColor: color, opacity: focus === null ? 0.32 : 0.12 }}
+            />
+            <span className="relative">+{others.length}</span>
+          </SharedTooltipTrigger>
+        ) : null}
         {refill > 0 ? (
           <span
             aria-hidden
@@ -1005,17 +1048,50 @@ const ringColor = (index: number) => RING_COLORS[index % RING_COLORS.length]!;
 
 const windowKey = (window: LimitPoolWindow) => `${window.kind}:${window.id}`;
 
-/** An SVG arc around (c, c) from one percent of a turn to another, clockwise from the top. */
-function arcPath(c: number, r: number, from: number, to: number): string {
-  const point = (percent: number) => {
+/**
+ * A ring piece as a filled outline around (c, c), clockwise from the top in percent of a turn. A
+ * rounded end is a half circle inside the piece, so the piece keeps its true length either way.
+ */
+function sectorPath(
+  c: number,
+  r: number,
+  width: number,
+  from: number,
+  to: number,
+  roundStart: boolean,
+  roundEnd: boolean,
+): string {
+  const outer = r + width / 2;
+  const inner = r - width / 2;
+  const cap = (width / 2 / (2 * Math.PI * r)) * 100;
+  const a = from + (roundStart ? cap : 0);
+  const b = Math.max(a, to - (roundEnd ? cap : 0));
+  const at = (radius: number, percent: number) => {
     const angle = (percent / 50) * Math.PI - Math.PI / 2;
-    return `${(c + r * Math.cos(angle)).toFixed(2)} ${(c + r * Math.sin(angle)).toFixed(2)}`;
+    return `${(c + radius * Math.cos(angle)).toFixed(2)} ${(c + radius * Math.sin(angle)).toFixed(2)}`;
   };
-  if (to - from >= 99.99) {
-    return `M${point(from)} A${r} ${r} 0 1 1 ${point(from + 50)} A${r} ${r} 0 1 1 ${point(from)}`;
+  if (b - a >= 99.99) {
+    return [outer, inner]
+      .map(
+        (radius, index) =>
+          `M${at(radius, 0)} A${radius} ${radius} 0 1 ${1 - index} ${at(radius, 50)} A${radius} ${radius} 0 1 ${1 - index} ${at(radius, 0)}Z`,
+      )
+      .join(" ");
   }
-  return `M${point(from)} A${r} ${r} 0 ${to - from > 50 ? 1 : 0} 1 ${point(to)}`;
+  const large = b - a > 50 ? 1 : 0;
+  const half = width / 2;
+  return [
+    `M${at(outer, a)}`,
+    `A${outer} ${outer} 0 ${large} 1 ${at(outer, b)}`,
+    roundEnd ? `A${half} ${half} 0 0 1 ${at(inner, b)}` : `L${at(inner, b)}`,
+    `A${inner} ${inner} 0 ${large} 0 ${at(inner, a)}`,
+    roundStart ? `A${half} ${half} 0 0 1 ${at(outer, a)}` : "",
+    "Z",
+  ].join(" ");
 }
+
+/** Accounts a ring or card bar draws one by one; past this many, the smallest share one piece. */
+const ACCOUNT_PIECE_LIMIT = 4;
 
 /**
  * One window as a ring in the bar's language: solid arcs for what each account has left, a
@@ -1029,6 +1105,7 @@ function RingArcs({
   color,
   hatchId,
   renderSegment,
+  mergeCrowd = false,
 }: {
   readonly c: number;
   readonly r: number;
@@ -1036,38 +1113,57 @@ function RingArcs({
   readonly fill: WindowFill;
   readonly color: string;
   readonly hatchId: string;
-  readonly renderSegment?: (
-    segment: FillSegment,
-    path: string,
-    linecap: "round" | "butt",
-  ) => ReactNode;
+  readonly renderSegment?: (segment: FillSegment, path: string) => ReactNode;
+  /** Past the account limit, draw one piece instead of the widest few plus the rest. */
+  readonly mergeCrowd?: boolean;
 }) {
-  // Round caps reach half the stroke past a path's end, so each piece is pulled in by that much
-  // to keep its true length. Neighbouring pieces also leave a small gap between their caps; a
-  // piece too short for two caps falls back to flat ends, so 1% never reads as 3%.
+  const visible = fill.segments
+    .filter(({ width }) => width > 0.05)
+    .map((segment): { segment: FillSegment | null; width: number } => ({
+      segment,
+      width: segment.width,
+    }));
+  const grouped =
+    visible.length > ACCOUNT_PIECE_LIMIT
+      ? [
+          ...visible.slice(0, mergeCrowd ? 0 : ACCOUNT_PIECE_LIMIT - 1),
+          {
+            segment: null,
+            width: visible
+              .slice(mergeCrowd ? 0 : ACCOUNT_PIECE_LIMIT - 1)
+              .reduce((sum, { width }) => sum + width, 0),
+          },
+        ]
+      : visible;
+  const refill = fill.refill > 0.1 ? Math.min(100 - fill.filled, fill.refill) : 0;
+  const ranges = [
+    ...grouped.map((entry, index) => ({
+      ...entry,
+      hatch: false,
+      from: grouped.slice(0, index).reduce((sum, { width }) => sum + width, 0),
+    })),
+    ...(refill > 0 ? [{ segment: null, width: refill, hatch: true, from: fill.filled }] : []),
+  ];
+  // Pieces leave a small gap between rounded ends. A ring that closes keeps its top flush so it
+  // reads as one loop, and a piece too short for two caps keeps flat ends so 1% never reads as 3%.
   const cap = (stroke / 2 / (2 * Math.PI * r)) * 100;
   const halfGap = 0.5;
-  const piece = (from: number, to: number, before: boolean, after: boolean) => {
-    const start = from + (before ? halfGap : 0);
-    const end = to - (after ? halfGap : 0);
-    if (end - start > 2 * cap + 0.05) {
-      return { path: arcPath(c, r, start + cap, end - cap), linecap: "round" as const };
+  const closed = fill.filled + refill >= 99.9;
+  const pieces = ranges.flatMap(({ segment, width, hatch, from }, index) => {
+    const first = index === 0;
+    const last = index === ranges.length - 1;
+    const start = from + (first ? 0 : halfGap);
+    const end = from + width - (last ? 0 : halfGap);
+    let roundStart = !(closed && first);
+    let roundEnd = !(closed && last);
+    if (end - start < (roundStart ? cap : 0) + (roundEnd ? cap : 0) + 0.05) {
+      roundStart = false;
+      roundEnd = false;
     }
-    return end - start > 0.1 ? { path: arcPath(c, r, start, end), linecap: "butt" as const } : null;
-  };
-  const refill = fill.refill > 0.1 ? Math.min(100 - fill.filled, fill.refill) : 0;
-  const arcs = fill.segments.flatMap((segment, index) => {
-    const from = fill.segments.slice(0, index).reduce((sum, { width }) => sum + width, 0);
-    const drawn = piece(
-      from,
-      from + segment.width,
-      index > 0,
-      index < fill.segments.length - 1 || refill > 0,
-    );
-    return drawn ? [{ segment, ...drawn }] : [];
+    return end - start > 0.1
+      ? [{ segment, hatch, path: sectorPath(c, r, stroke, start, end, roundStart, roundEnd) }]
+      : [];
   });
-  const hatched =
-    refill > 0 ? piece(fill.filled, fill.filled + refill, fill.filled > 0.1, false) : null;
   const tile = stroke / 2.5;
   return (
     <>
@@ -1083,28 +1179,15 @@ function RingArcs({
         </pattern>
       </defs>
       <circle cx={c} cy={c} r={r} stroke={color} strokeWidth={stroke} opacity=".14" />
-      {arcs.map(({ segment, path, linecap }) =>
-        renderSegment ? (
-          renderSegment(segment, path, linecap)
+      {pieces.map(({ segment, hatch, path }) =>
+        hatch ? (
+          <path key="refill" d={path} fill={`url(#${hatchId})`} className="pointer-events-none" />
+        ) : segment && renderSegment ? (
+          renderSegment(segment, path)
         ) : (
-          <path
-            key={segment.payload.account.key}
-            d={path}
-            stroke={color}
-            strokeWidth={stroke}
-            strokeLinecap={linecap}
-          />
+          <path key={segment?.payload.account.key ?? "others"} d={path} fill={color} />
         ),
       )}
-      {hatched ? (
-        <path
-          d={hatched.path}
-          stroke={`url(#${hatchId})`}
-          strokeWidth={stroke}
-          strokeLinecap={hatched.linecap}
-          className="pointer-events-none"
-        />
-      ) : null}
       {fill.pace !== null ? (
         <g transform={`rotate(${fill.pace * 3.6 - 90} ${c} ${c})`} className="pointer-events-none">
           <path
@@ -1180,6 +1263,7 @@ function QuotaDial({
               fill={fills[index]!}
               color={ringColor(index)}
               hatchId={`${id}-${index}`}
+              mergeCrowd
             />
           </g>
         ))}
@@ -1246,7 +1330,7 @@ function WindowGauge({
             fill={fill}
             color={color}
             hatchId={id}
-            renderSegment={(segment, path, linecap) => (
+            renderSegment={(segment, path) => (
               <PopoverTrigger
                 key={segment.payload.account.key}
                 handle={popover}
@@ -1256,9 +1340,7 @@ function WindowGauge({
                 render={
                   <path
                     d={path}
-                    stroke={color}
-                    strokeWidth={stroke}
-                    strokeLinecap={linecap}
+                    fill={color}
                     role="button"
                     tabIndex={0}
                     aria-label={segmentLabel(segment.payload, now, label)}
@@ -1467,7 +1549,8 @@ function PoolSection({
   const pinned = accounts.find(({ account }) => account.key === pinnedKey)?.account;
   const focus = pinned?.key ?? hovered;
   const multi = accounts.length > 1;
-  const strip = showAll ? accounts : accounts.slice(0, ACCOUNT_STRIP_LIMIT);
+  const stripLimit = layout === "list" ? ACCOUNT_STRIP_LIMIT : CARD_STRIP_LIMIT;
+  const strip = showAll ? accounts : accounts.slice(0, stripLimit);
   const windowDetails = (window: LimitPoolWindow) => {
     const details =
       pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
@@ -1490,12 +1573,12 @@ function PoolSection({
           onPin={() => setPinnedKey((key) => (key === account.key ? null : account.key))}
         />
       ))}
-      {accounts.length > ACCOUNT_STRIP_LIMIT ? (
+      {accounts.length > stripLimit ? (
         <Button size="xs" variant="ghost-muted" onClick={() => setShowAll((value) => !value)}>
           {showAll
             ? gt({ context: "collapse the account list" })`Fewer`
             : gt({ context: "accounts hidden from the list" })`+${{
-                count: accounts.length - ACCOUNT_STRIP_LIMIT,
+                count: accounts.length - stripLimit,
               }}`}
           {!showAll && hiddenBanked ? <BankedResets count={hiddenBanked} /> : null}
         </Button>
@@ -1667,7 +1750,12 @@ function PoolSection({
       {links.map((link) => (
         <ExternalUsageInfo key={link.driver + link.url} link={link} />
       ))}
-      <span className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5 text-2xs text-muted-foreground tabular-nums">
+      <span
+        className={cn(
+          "ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5 text-2xs text-muted-foreground tabular-nums",
+          showAll && "basis-full",
+        )}
+      >
         {pinned ? (
           pinnedDetails
         ) : (
@@ -1779,7 +1867,7 @@ function PoolSection({
             <div
               className={cn(
                 "flex min-w-0 flex-col gap-2.5 self-center",
-                !dense && "@min-[54rem]/board:self-stretch @min-[54rem]/board:justify-center",
+                !dense && "@min-[54rem]/board:self-start",
               )}
             >
               {windows.map((window, index) => (
