@@ -22302,9 +22302,6 @@
   "e3305f5f4f7cadf9": ["next in ", ["duration"]],
   "ed8b44d7627e5303": "Fewer",
   "deeb08432d8222dd": ["+", ["count"]],
-  "19514803987cdc9d": "Aucune réinitialisation signalée",
-  "c7544b1b91c150cf": "Utilisé",
-  "8566079a9b29c819": "Restant",
   "84b7f012ec317799": "No limit",
   "160189be3ab6ae91": [
     { "t": "span", "i": 1, "c": ["↻ +", { "i": 2, "v": "v" }, "%"] },
@@ -22319,7 +22316,6 @@
     "usable"
   ],
   "a8f7a533ff658141": [{ "i": 1, "v": "v" }, "/", { "i": 2, "v": "v" }, " usable"],
-  "01fc9f76f59fca54": "Comptes",
   "d57eef71f53204b9": "Coût",
   "794c799ae95f95cd": "Sans prix",
   "f22f04439026c7a9": "Tokens",
@@ -22356,6 +22352,7 @@
   "8b0f4fd2fc72dc41": ["Du ", ["start"], " au ", ["end"]],
   "cd02fddfd56eedd1": "Disposition des limites d’utilisation",
   "fffb25474b3f96fa": "Vue en anneaux",
+  "86b9e5a7f093916b": "Vue en jauges",
   "a202e2569bd75081": "Vue en liste",
   "40093c0b46900f0d": "Fil d’Ariane de l’utilisation",
   "5adbe01453656c71": "Période d’utilisation",
