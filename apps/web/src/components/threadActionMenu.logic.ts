@@ -38,7 +38,7 @@ export type ThreadActionMenuId =
   | "delete";
 
 /** `group` opens the dialog. `group:<id>` joins that group. `groups` is the submenu itself. */
-export type GroupMenuId = "groups" | "group" | `group:${string}` | "ungroup";
+export type GroupMenuId = "groups" | "groups-settled" | "group" | `group:${string}` | "ungroup";
 
 export type DraftActionMenuId =
   | "copy"
@@ -114,6 +114,8 @@ export interface ThreadActionMenuState {
   readonly grouped?: boolean;
   /** The groups this thread can join. */
   readonly groups?: ReadonlyArray<ThreadGroup>;
+  /** Joinable groups whose threads have all settled, listed after the open ones. */
+  readonly settledGroups?: ReadonlyArray<ThreadGroup>;
   readonly branch: string | null;
   readonly isPinned: boolean;
   readonly isSettled: boolean;
@@ -150,7 +152,7 @@ export interface ThreadActionMenuState {
  */
 export type SidebarThreadMenuState = Omit<
   ThreadActionMenuState,
-  "canFind" | "autoSettleEnabled" | "groups" | "supports"
+  "canFind" | "autoSettleEnabled" | "groups" | "settledGroups" | "supports"
 > & {
   readonly supports: Omit<ThreadActionMenuState["supports"], "autoSettleOptOut">;
   /** Delete asks first only while the confirm setting is on, so only then does it read Delete…. */
@@ -210,14 +212,21 @@ export function buildGroupMenuItems(
   state: {
     readonly grouped: boolean;
     readonly groups: ReadonlyArray<ThreadGroup>;
+    readonly settledGroups?: ReadonlyArray<ThreadGroup>;
     readonly disabled?: boolean;
   },
   resolve: MessageResolver = mSource,
 ): ReadonlyArray<ContextMenuItem<GroupMenuId>> {
   const { grouped, groups } = state;
+  const settledGroups = state.settledGroups ?? [];
   const lock = state.disabled ? { disabled: true } : {};
+  const joinItem = (group: ThreadGroup) => ({
+    id: `group:${group.id}` as const,
+    label: group.name,
+    ...lock,
+  });
   return [
-    groups.length === 0
+    groups.length + settledGroups.length === 0
       ? {
           id: "group",
           label: grouped ? resolve(msg("Move to group…")) : resolve(msg("Add to group…")),
@@ -230,11 +239,22 @@ export function buildGroupMenuItems(
           icon: "list-tree",
           ...lock,
           children: [
-            ...groups.map((group) => ({
-              id: `group:${group.id}` as const,
-              label: group.name,
-              ...lock,
-            })),
+            ...groups.map(joinItem),
+            ...(settledGroups.length > 0
+              ? [
+                  {
+                    id: "groups-settled" as const,
+                    label: resolve(
+                      msg({
+                        context: "heading over thread groups whose threads all settled",
+                      })`Settled`,
+                    ),
+                    header: true,
+                    separatorBefore: groups.length > 0,
+                  },
+                  ...settledGroups.map(joinItem),
+                ]
+              : []),
             { id: "group", label: resolve(msg("New group…")), separatorBefore: true, ...lock },
           ],
         },
@@ -601,7 +621,14 @@ export function buildThreadActionMenuItems(
         ]
       : []),
     ...(state.grouped !== undefined
-      ? buildGroupMenuItems({ grouped: state.grouped, groups: state.groups ?? [] }, resolve)
+      ? buildGroupMenuItems(
+          {
+            grouped: state.grouped,
+            groups: state.groups ?? [],
+            ...(state.settledGroups ? { settledGroups: state.settledGroups } : {}),
+          },
+          resolve,
+        )
       : []),
     {
       id: "rename",

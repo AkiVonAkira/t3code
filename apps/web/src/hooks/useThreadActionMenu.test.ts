@@ -43,7 +43,8 @@ vi.mock("../components/customSnoozeDialogStore", () => ({
   requestCustomSnooze: async () => ({ snoozedUntil: "2099-01-02T00:00:00Z" }),
 }));
 vi.mock("../components/ThreadGroupDialog", () => ({
-  joinableGroups: () => [],
+  findJoinableGroup: () => undefined,
+  joinableGroups: () => ({ open: [], settled: [] }),
   openThreadGroupDialog: vi.fn(),
   ungrouped: vi.fn(),
   useSetThreadGroups: () => vi.fn(),

@@ -1,4 +1,5 @@
 import {
+  findJoinableGroup,
   joinableGroups,
   openThreadGroupDialog,
   ungrouped,
@@ -158,7 +159,9 @@ export function useThreadActionMenu(input: {
         canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
         isPoppedOut: wasPoppedOut,
         canRename: onStartRename !== undefined,
-        ...(groups ? { grouped: !!thread.group, groups } : {}),
+        ...(groups
+          ? { grouped: !!thread.group, groups: groups.open, settledGroups: groups.settled }
+          : {}),
         branch: thread.branch ?? null,
         isPinned: thread.pinnedAt != null,
         isSettled: supports.settlement && thread.settledOverride === "settled",
@@ -215,7 +218,7 @@ export function useThreadActionMenu(input: {
       }
       if (action.startsWith("group:")) {
         // Read again: a group can be renamed or removed while the menu is open.
-        const group = joinableGroups([thread])?.find((g) => g.id === action.slice("group:".length));
+        const group = findJoinableGroup([thread], action.slice("group:".length));
         if (group) void setThreadGroups([{ thread, group }]);
         return;
       }
