@@ -312,13 +312,15 @@ type Listed = Grouped & {
 };
 
 /**
- * The groups a thread can join: one per id among the unarchived `threads`, by name. A group
- * whose members have all settled is left out; reopen it to add threads again.
+ * The groups a thread can join: one per id among the unarchived `threads`, by name. Open groups
+ * have an unsettled member; `settled` lists the groups whose members have all settled instead.
  */
-function listedThreadGroups(threads: readonly Listed[]): ThreadGroup[] {
+function listedThreadGroups(threads: readonly Listed[], settled = false): ThreadGroup[] {
   // A member that joined from an older client may lack the icon.
   return [...threadGroups(threads.filter((thread) => thread.archivedAt === null)).values()]
-    .filter((members) => members.some((thread) => thread.settledOverride !== "settled"))
+    .filter(
+      (members) => settled === members.every((thread) => thread.settledOverride === "settled"),
+    )
     .map((members) => (members.find((thread) => thread.group?.icon) ?? members[0]!).group!)
     .sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -327,11 +329,11 @@ function listedThreadGroups(threads: readonly Listed[]): ThreadGroup[] {
  * `listedThreadGroups` that returns the previous array while the groups and their names stay
  * the same, so list rows that take it re-render only when a group changes.
  */
-export function createListedThreadGroupsCache() {
+export function createListedThreadGroupsCache(settled = false) {
   let previous: ThreadGroup[] = [];
   let previousKey = "";
   return (threads: readonly Listed[]) => {
-    const groups = listedThreadGroups(threads);
+    const groups = listedThreadGroups(threads, settled);
     const key = groups
       .map((group) => `${group.id}\u0000${group.name}\u0000${JSON.stringify(group.icon ?? null)}`)
       .join("\n");

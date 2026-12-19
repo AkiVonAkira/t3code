@@ -82,6 +82,22 @@ describe("buildThreadActionMenuItems", () => {
     expect(items.find((item) => item.id === "turn-into-project")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "continue-elsewhere")?.disabled).toBe(true);
   });
+
+  it("lists settled groups to join under their own heading", () => {
+    const items = buildThreadActionMenuItems({
+      ...baseState,
+      grouped: false,
+      groups: [{ id: "open", name: "Planning" }],
+      settledGroups: [{ id: "done", name: "Scheduled" }],
+    });
+    const groups = items.find((item) => item.id === "groups")?.children ?? [];
+    expect(groups.map((item) => [item.id, item.header === true])).toEqual([
+      ["group:open", false],
+      ["groups-settled", true],
+      ["group:done", false],
+      ["group", false],
+    ]);
+  });
 });
 
 describe("buildSidebarThreadMenuItems", () => {

@@ -261,6 +261,7 @@ import { Button } from "./ui/button";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
 import {
+  findJoinableGroup,
   joinableGroups,
   openThreadGroupDialog,
   ungrouped,
@@ -3158,7 +3159,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 ? buildGroupMenuItems(
                     {
                       grouped: selectedThreads.some((thread) => thread.group),
-                      groups,
+                      groups: groups.open,
+                      settledGroups: groups.settled,
                       disabled: !canOperateThreads(selectedThreads),
                     },
                     messages,
@@ -3199,9 +3201,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       )
         return;
       // Read again: a group can be renamed or removed while the menu is open.
-      const joined = joinableGroups(selectedThreads)?.find(
-        (g) => clicked.value === `group:${g.id}`,
-      );
+      const joined = clicked.value?.startsWith("group:")
+        ? findJoinableGroup(selectedThreads, clicked.value.slice("group:".length))
+        : undefined;
       if (joined || clicked.value === "group" || clicked.value === "ungroup") {
         clearSelection();
         if (joined)
