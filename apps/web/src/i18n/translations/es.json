@@ -13153,16 +13153,13 @@
   "5a190bf0965128dc": "Share of the latest request's input read from the prompt cache",
   "64bacb78cc0d3778": [["name"], ": no limit"],
   "84b7f012ec317799": "No limit",
-  "19514803987cdc9d": "No se informó ningún reinicio",
-  "c7544b1b91c150cf": "Usado",
-  "8566079a9b29c819": "Restante",
   "160189be3ab6ae91": [{ "t": "span", "i": 1, "c": ["↻ +", { "i": 2, "v": "v" }, "%"] }, " ", { "t": "span", "i": 3, "c": { "i": 4, "v": "v" } }],
   "a8f7a533ff658141": [{ "i": 1, "v": "v" }, "/", { "i": 2, "v": "v" }, " usable"],
-  "01fc9f76f59fca54": "Cuentas",
   "cd02fddfd56eedd1": "Diseño de los límites de uso",
   "fffb25474b3f96fa": "Vista de anillos",
   "a202e2569bd75081": "Vista de lista",
   "3d618ec95d1e455c": "Sin empezar: el ritmo aparece cuando el primer uso inicia el reloj del periodo",
   "149825f414e80c4e": "Resueltos",
-  "946196e49bad6204": "Resueltos"
+  "946196e49bad6204": "Resueltos",
+  "86b9e5a7f093916b": "Vista de indicadores"
 }

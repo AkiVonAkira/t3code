@@ -13407,16 +13407,13 @@
   "5a190bf0965128dc": "Share of the latest request's input read from the prompt cache",
   "64bacb78cc0d3778": [["name"], ": no limit"],
   "84b7f012ec317799": "No limit",
-  "19514803987cdc9d": "Kein Zurücksetzen gemeldet",
-  "c7544b1b91c150cf": "Verbraucht",
-  "8566079a9b29c819": "Verbleibend",
   "160189be3ab6ae91": [{ "t": "span", "i": 1, "c": ["↻ +", { "i": 2, "v": "v" }, "%"] }, " ", { "t": "span", "i": 3, "c": { "i": 4, "v": "v" } }],
   "a8f7a533ff658141": [{ "i": 1, "v": "v" }, "/", { "i": 2, "v": "v" }, " usable"],
-  "01fc9f76f59fca54": "Konten",
   "cd02fddfd56eedd1": "Layout der Nutzungslimits",
   "fffb25474b3f96fa": "Ringansicht",
   "a202e2569bd75081": "Listenansicht",
   "3d618ec95d1e455c": "Nicht gestartet: Das Tempo erscheint, sobald die erste Nutzung die Uhr des Zeitraums startet",
   "149825f414e80c4e": "Erledigt",
-  "946196e49bad6204": "Erledigt"
+  "946196e49bad6204": "Erledigt",
+  "86b9e5a7f093916b": "Messuhransicht"
 }

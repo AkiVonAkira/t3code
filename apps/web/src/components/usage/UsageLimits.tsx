@@ -56,6 +56,7 @@ import {
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
+import type { LimitsLayout } from "./usagePagePreferences";
 import { formatResetsIn, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
 import { PROVIDER_PRESENTATION } from "./usageProviders";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -79,13 +80,7 @@ export function barColor(driver: ServerProvider["driver"]): string {
   return presentation?.color ?? "var(--foreground)";
 }
 
-export function PaceIcon({
-  pace,
-  className,
-}: {
-  readonly pace: LimitPace;
-  readonly className?: string;
-}) {
+function PaceIcon({ pace, className }: { readonly pace: LimitPace; readonly className?: string }) {
   const Icon = PACE[pace].icon;
   const m = useMessages();
   return (
@@ -724,7 +719,7 @@ export function UsageLimitsSection({
 }: {
   readonly fixtureAccounts: number | "reference" | null;
   readonly fixtureProviders: number;
-  readonly layout: "rings" | "list";
+  readonly layout: LimitsLayout;
   readonly selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null;
   readonly hiddenProviders: ReadonlySet<UsageProviderKind>;
   readonly now: number;
