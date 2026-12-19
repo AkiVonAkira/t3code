@@ -654,6 +654,8 @@ function LineSegment({
   color,
   opacity,
   onHover,
+  spills = false,
+  roundEnd = false,
 }: {
   readonly payload: SegmentPayload;
   readonly now: number;
@@ -661,6 +663,10 @@ function LineSegment({
   readonly color: string;
   readonly opacity: number;
   readonly onHover: (key: string | null) => void;
+  /** Too narrow for its chip and figure, the bar's last segment draws them past its end instead. */
+  readonly spills?: boolean;
+  /** The bar's last fill, whose end rounds like the track. */
+  readonly roundEnd?: boolean;
 }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const popover = use(SegmentPopoverContext) ?? undefined;
@@ -670,6 +676,17 @@ function LineSegment({
   const name =
     account.displayName ?? (account.email ? accountInitials(account.email) : account.driver);
   const shown = usageLimitDisplayPercent(remaining, showUsed);
+  const badge = (
+    <span
+      className={cn(
+        "group-data-[dense]/pool:[&>span]:size-5 group-data-[dense]/pool:[&>span>span]:size-4",
+        !spills && "hidden @min-[5rem]/segment:block",
+      )}
+    >
+      <AccountBadge account={account} name={name} left={remaining} color={color} />
+    </span>
+  );
+  const figure = <span>{unlimited ? <NoLimit /> : `${shown}%`}</span>;
   return (
     <PopoverTrigger
       handle={popover}
@@ -681,23 +698,38 @@ function LineSegment({
           aria-label={segmentLabel(payload, now)}
           onPointerEnter={() => onHover(account.key)}
           onPointerLeave={() => onHover(null)}
-          className="group/segment @container/segment relative flex h-full min-w-0 shrink-0 cursor-pointer items-center overflow-hidden border-e-2 border-background outline-none last:border-e-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          data-spills={spills || undefined}
+          className="group/segment @container/segment relative flex h-full min-w-0 shrink-0 cursor-pointer items-center overflow-hidden border-e-2 data-spills:z-10 data-spills:overflow-visible border-background outline-none last:border-e-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           style={{ width: `${width}%` }}
         >
           <span
             aria-hidden
-            className="absolute inset-0 transition-opacity group-data-[popup-open]/segment:opacity-70!"
+            className={cn(
+              "absolute inset-0 rounded-xs transition-opacity group-data-[popup-open]/segment:opacity-70!",
+              roundEnd && "rounded-e-lg",
+            )}
             style={{ backgroundColor: color, opacity }}
           />
           <span
             aria-hidden
-            className="relative z-10 hidden min-w-0 items-center gap-1 px-1.5 text-xs leading-none font-semibold text-foreground tabular-nums text-shadow-xs text-shadow-background @min-[3rem]/segment:flex @min-[8rem]/segment:text-sm"
+            className={cn(
+              "relative z-10 hidden min-w-0 items-center gap-1 px-1.5 text-xs leading-none font-semibold text-foreground tabular-nums text-shadow-xs text-shadow-background @min-[8rem]/segment:text-sm",
+              spills ? "@min-[5rem]/segment:flex" : "@min-[3rem]/segment:flex",
+            )}
           >
-            <span className="hidden @min-[5rem]/segment:block group-data-[dense]/pool:[&>span]:size-5 group-data-[dense]/pool:[&>span>span]:size-4">
-              <AccountBadge account={account} name={name} left={remaining} color={color} />
-            </span>
-            <span>{unlimited ? <NoLimit /> : `${shown}%`}</span>
+            {badge}
+            {figure}
           </span>
+          {spills ? (
+            <span
+              aria-hidden
+              className="absolute start-full z-20 ms-1 flex items-center gap-1 rounded-full py-px ps-px pe-1.5 text-xs leading-none font-semibold whitespace-nowrap tabular-nums @min-[5rem]/segment:hidden"
+              style={{ color, backgroundColor: "var(--color-muted)" }}
+            >
+              {badge}
+              {figure}
+            </span>
+          ) : null}
         </button>
       }
     />
@@ -840,7 +872,7 @@ function PoolWindowLine({
       )}
     >
       {/* Stacked bottom to top: the sunken track, fills, the pace tick, then badges and figures. */}
-      <div className="absolute inset-0 isolate flex overflow-hidden rounded-md bg-muted inset-shadow-sm inset-shadow-black/25 dark:inset-shadow-black/50">
+      <div className="absolute inset-0 isolate flex overflow-hidden rounded-lg bg-muted inset-shadow-sm inset-shadow-black/25 dark:inset-shadow-black/50">
         {segments.map(({ payload, width }, index) => (
           <LineSegment
             key={payload.account.key}
@@ -860,12 +892,14 @@ function PoolWindowLine({
                     : 0.12
             }
             onHover={pinned ? () => undefined : onHover}
+            spills={index === segments.length - 1 && (segments.length === 1 || width > 0)}
+            roundEnd={index === segments.length - 1 && refill <= 0}
           />
         ))}
         {refill > 0 ? (
           <span
             aria-hidden
-            className="pointer-events-none h-full shrink-0 opacity-40"
+            className="pointer-events-none h-full shrink-0 rounded-s-xs rounded-e-lg opacity-40"
             style={{ width: `${refill}%`, ...hatch(color) }}
           />
         ) : null}
@@ -1028,14 +1062,38 @@ function RingArcs({
   readonly fill: WindowFill;
   readonly color: string;
   readonly hatchId: string;
-  readonly renderSegment?: (segment: FillSegment, path: string) => ReactNode;
+  readonly renderSegment?: (
+    segment: FillSegment,
+    path: string,
+    linecap: "round" | "butt",
+  ) => ReactNode;
 }) {
-  const gap = fill.segments.length > 1 ? 1 : 0;
+  // Round caps reach half the stroke past a path's end, so each piece is pulled in by that much
+  // to keep its true length. Neighbouring pieces also leave a small gap between their caps; a
+  // piece too short for two caps falls back to flat ends, so 1% never reads as 3%.
+  const cap = (stroke / 2 / (2 * Math.PI * r)) * 100;
+  const halfGap = 0.5;
+  const piece = (from: number, to: number, before: boolean, after: boolean) => {
+    const start = from + (before ? halfGap : 0);
+    const end = to - (after ? halfGap : 0);
+    if (end - start > 2 * cap + 0.05) {
+      return { path: arcPath(c, r, start + cap, end - cap), linecap: "round" as const };
+    }
+    return end - start > 0.1 ? { path: arcPath(c, r, start, end), linecap: "butt" as const } : null;
+  };
+  const refill = fill.refill > 0.1 ? Math.min(100 - fill.filled, fill.refill) : 0;
   const arcs = fill.segments.flatMap((segment, index) => {
     const from = fill.segments.slice(0, index).reduce((sum, { width }) => sum + width, 0);
-    const to = from + segment.width - gap;
-    return to - from > 0.1 ? [{ segment, path: arcPath(c, r, from, to) }] : [];
+    const drawn = piece(
+      from,
+      from + segment.width,
+      index > 0,
+      index < fill.segments.length - 1 || refill > 0,
+    );
+    return drawn ? [{ segment, ...drawn }] : [];
   });
+  const hatched =
+    refill > 0 ? piece(fill.filled, fill.filled + refill, fill.filled > 0.1, false) : null;
   const tile = stroke / 2.5;
   return (
     <>
@@ -1051,18 +1109,25 @@ function RingArcs({
         </pattern>
       </defs>
       <circle cx={c} cy={c} r={r} stroke={color} strokeWidth={stroke} opacity=".14" />
-      {arcs.map(({ segment, path }) =>
+      {arcs.map(({ segment, path, linecap }) =>
         renderSegment ? (
-          renderSegment(segment, path)
+          renderSegment(segment, path, linecap)
         ) : (
-          <path key={segment.payload.account.key} d={path} stroke={color} strokeWidth={stroke} />
+          <path
+            key={segment.payload.account.key}
+            d={path}
+            stroke={color}
+            strokeWidth={stroke}
+            strokeLinecap={linecap}
+          />
         ),
       )}
-      {fill.refill > 0.1 ? (
+      {hatched ? (
         <path
-          d={arcPath(c, r, fill.filled, Math.min(100, fill.filled + fill.refill))}
+          d={hatched.path}
           stroke={`url(#${hatchId})`}
           strokeWidth={stroke}
+          strokeLinecap={hatched.linecap}
           className="pointer-events-none"
         />
       ) : null}
@@ -1188,7 +1253,7 @@ function WindowGauge({
   const unlimited = window.members.length > 0 && window.members.every((member) => member.unlimited);
   const stroke = 9;
   const resetAt = window.resets.find((reset) => reset.at > now)?.at;
-  const labelClassName = "min-w-0 text-xs leading-tight text-foreground";
+  const labelClassName = "line-clamp-2 min-w-0 text-xs leading-tight text-balance text-foreground";
   return (
     <div
       onPointerEnter={() => onHoverWindow(windowKey(window))}
@@ -1198,7 +1263,7 @@ function WindowGauge({
         dimmed && "opacity-35",
       )}
     >
-      <div className="@container/gauge relative aspect-square w-full max-w-28">
+      <div className="@container/gauge relative aspect-square w-full max-w-44">
         <svg viewBox="0 0 100 100" className="absolute inset-0 size-full" fill="none">
           <RingArcs
             c={50}
@@ -1207,7 +1272,7 @@ function WindowGauge({
             fill={fill}
             color={color}
             hatchId={id}
-            renderSegment={(segment, path) => (
+            renderSegment={(segment, path, linecap) => (
               <PopoverTrigger
                 key={segment.payload.account.key}
                 handle={popover}
@@ -1219,6 +1284,7 @@ function WindowGauge({
                     d={path}
                     stroke={color}
                     strokeWidth={stroke}
+                    strokeLinecap={linecap}
                     role="button"
                     tabIndex={0}
                     aria-label={segmentLabel(segment.payload, now, label)}
@@ -1235,7 +1301,7 @@ function WindowGauge({
         </svg>
         <span
           className={cn(
-            "pointer-events-none absolute inset-0 grid place-items-center text-sm @min-[5.5rem]/gauge:text-lg leading-none font-semibold tabular-nums",
+            "pointer-events-none absolute inset-0 grid place-items-center text-sm @min-[5.5rem]/gauge:text-lg @min-[8rem]/gauge:text-2xl leading-none font-semibold tabular-nums",
             fill.percent === null && "text-muted-foreground",
           )}
           style={fill.percent === null ? undefined : { color }}
@@ -1662,17 +1728,19 @@ function PoolSection({
   const cardClassName =
     "group/pool relative min-w-0 basis-full rounded-xl border border-border/80 bg-card px-3 py-2 shadow-md shadow-black/15 dark:border-white/10 dark:shadow-black/30 @min-[54rem]/board:px-4 @min-[54rem]/board:py-3";
   if (layout === "gauges") {
-    // Columns stop at a ring's width, so a wide card centers its rings instead of spreading them.
+    // Rings stay one size on the board: two a row in a narrow card, the odd last one centered on
+    // half-width tracks, and a row of them once the card fits. Tracks stop at a ring's width.
     const columns =
-      windows.length === 4
-        ? "grid-cols-[repeat(2,minmax(0,10rem))] @min-[30rem]/card:grid-cols-[repeat(4,minmax(0,10rem))]"
-        : windows.length > 4
-          ? "grid-cols-[repeat(3,minmax(0,10rem))]"
-          : [
-              "grid-cols-[minmax(0,10rem)]",
-              "grid-cols-[repeat(2,minmax(0,10rem))]",
-              "grid-cols-[repeat(3,minmax(0,10rem))]",
-            ][windows.length - 1];
+      windows.length === 1
+        ? "grid-cols-[minmax(0,11rem)]"
+        : cn(
+            "grid-cols-[repeat(4,minmax(0,5.5rem))] [&>*]:col-span-2 [&>*:last-child:nth-child(odd)]:col-start-2",
+            windows.length > 2 &&
+              "@min-[36rem]/card:[&>*]:col-span-1 @min-[36rem]/card:[&>*:last-child:nth-child(odd)]:col-start-auto",
+            windows.length === 3 && "@min-[36rem]/card:grid-cols-[repeat(3,minmax(0,11rem))]",
+            windows.length === 4 && "@min-[36rem]/card:grid-cols-[repeat(4,minmax(0,11rem))]",
+            windows.length > 4 && "@min-[36rem]/card:grid-cols-[repeat(3,minmax(0,11rem))]",
+          );
     return (
       <section
         ref={sectionRef}
@@ -1687,7 +1755,7 @@ function PoolSection({
         <RedeemScope accounts={pool.accounts.filter((account) => account.redeem)}>
           {(redeems) => (
             <div className="@container/card flex flex-1 items-center">
-              <div className={cn("grid w-full justify-center gap-x-2 gap-y-1", columns)}>
+              <div className={cn("grid w-full justify-center gap-x-4 gap-y-1", columns)}>
                 {windows.map((window, index) => (
                   <WindowGauge
                     key={windowKey(window)}
@@ -1737,7 +1805,7 @@ function PoolSection({
             <div
               className={cn(
                 "flex min-w-0 flex-col gap-2.5 self-center",
-                !dense && "@min-[54rem]/board:self-start",
+                !dense && "@min-[54rem]/board:self-stretch @min-[54rem]/board:justify-center",
               )}
             >
               {windows.map((window, index) => (
@@ -1860,16 +1928,18 @@ export function UsageLimitsPooled({
           layout === "gauges" || (layout === "rings" && dense)
             ? cn(
                 "flex flex-col @min-[54rem]/board:grid @min-[54rem]/board:grid-cols-6 @min-[54rem]/board:gap-3",
-                // Three cards a row; four make two rows of two, and a short last row widens to fill.
+                // Three same-width cards a row, a short last row centered; four make two rows of two.
                 pools.length === 4
                   ? "@min-[54rem]/board:[&>*]:col-span-3"
-                  : "@min-[54rem]/board:[&>*]:col-span-2",
-                pools.length !== 4 &&
+                  : pools.length === 1
+                    ? "@min-[54rem]/board:[&>*]:col-span-6"
+                    : "@min-[54rem]/board:[&>*]:col-span-2",
+                pools.length > 4 &&
                   pools.length % 3 === 2 &&
-                  "@min-[54rem]/board:[&>*:nth-last-child(-n+2)]:col-span-3",
-                pools.length !== 4 &&
+                  "@min-[54rem]/board:[&>*:nth-last-child(2)]:col-start-2",
+                pools.length > 4 &&
                   pools.length % 3 === 1 &&
-                  "@min-[54rem]/board:[&>*:last-child]:col-span-6",
+                  "@min-[54rem]/board:[&>*:last-child]:col-start-3",
                 layout === "gauges" && "content-start",
               )
             : layout === "rings"

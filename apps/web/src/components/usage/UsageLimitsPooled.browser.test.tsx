@@ -465,3 +465,36 @@ it("rings layout lights the hovered window's ring and bar and dims the rest", as
     .toEqual(["0.2", "1"]);
   expect(weeklyRow().className).not.toContain("opacity-35");
 });
+
+it("draws a narrow segment's account chip and figure past its fill", async () => {
+  await page.viewport(1280, 800);
+  await using _screen = await render(
+    <div className="w-[72rem]">
+      <UsageLimitsPooled
+        layout="list"
+        presentations={
+          new Map([
+            [
+              EnvironmentId.make("primary"),
+              {
+                entry: { target: { label: "Primary" } },
+                serverConfig: { providers: [provider("claudeAgent", 95)] },
+              },
+            ],
+          ])
+        }
+        now={now}
+      />
+    </div>,
+  );
+  const segment = page.getByRole("button", { name: /: 5% left, / });
+  await expect.element(segment).toBeVisible();
+  const label = segment.element().lastElementChild as HTMLElement;
+  expect(label.textContent).toBe("CE5%");
+  const fill = segment.element().getBoundingClientRect();
+  const shown = label.getBoundingClientRect();
+  const bar = segment.element().parentElement!.getBoundingClientRect();
+  expect(shown.width).toBeGreaterThan(0);
+  expect(shown.left).toBeGreaterThanOrEqual(fill.right);
+  expect(shown.right).toBeLessThanOrEqual(bar.right);
+});
