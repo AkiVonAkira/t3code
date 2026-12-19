@@ -14,6 +14,7 @@ import {
 } from "~/providerInstances";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
+import { readUsagePagePreferences, saveUsagePagePreferences } from "./usagePagePreferences";
 
 const now = Date.parse("2026-01-01T00:00:00.000Z");
 
@@ -227,16 +228,16 @@ it("shows a failed limits read only for a connected machine", async () => {
   expect(document.body.textContent).not.toContain("Could not read limits.");
 });
 
-it("rings layout lists each account's windows and pins one from its dot", async () => {
+function TwoCodexAccounts(props: { readonly layout: "rings" | "gauges" }) {
   const second: ServerProvider = {
     ...provider("codex", 70),
     instanceId: ProviderInstanceId.make("codex-second"),
     auth: { status: "authenticated", email: "second@example.com" },
   };
-  await using _screen = await render(
+  return (
     <div className="h-[40rem] w-[72rem]">
       <UsageLimitsPooled
-        layout="rings"
+        layout={props.layout}
         presentations={
           new Map([
             [
@@ -250,17 +251,53 @@ it("rings layout lists each account's windows and pins one from its dot", async 
         }
         now={now}
       />
-    </div>,
+    </div>
   );
-  await expect.element(page.getByRole("button", { name: /^Session, .*: 80% left/ })).toBeVisible();
-  await expect.element(page.getByRole("button", { name: /^Session, .*: 30% left/ })).toBeVisible();
+}
+
+it("rings layout draws each window as a bar of account segments and pins an account from the header", async () => {
+  await page.viewport(1280, 800);
+  await using _screen = await render(<TwoCodexAccounts layout="rings" />);
+  await expect.element(page.getByRole("button", { name: /: 80% left, / })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: /: 30% left, / })).toBeVisible();
+  expect(document.body.textContent).not.toContain("Accounts");
 
   await page.getByRole("button", { name: /: 30% left$/ }).click();
   await expect.element(page.getByRole("button", { name: "Show all accounts" })).toBeVisible();
+  await expect.element(page.getByText("Not reported")).not.toBeInTheDocument();
+  expect(page.getByRole("button", { name: /: 80% left, / }).all()).toHaveLength(0);
   await page.getByRole("button", { name: "Show all accounts" }).click();
   await expect
     .element(page.getByRole("button", { name: "Show all accounts" }))
     .not.toBeInTheDocument();
+  await expect.element(page.getByRole("button", { name: /: 80% left, / })).toBeVisible();
+});
+
+it("gauge layout gives each window its own ring whose account arcs open the account popover", async () => {
+  await page.viewport(1280, 800);
+  await using _screen = await render(<TwoCodexAccounts layout="gauges" />);
+  await expect.element(page.getByText("55%", { exact: true })).toBeVisible();
+  expect(document.querySelectorAll(`section svg[viewBox="0 0 100 100"]`)).toHaveLength(1);
+
+  const arc = page.getByRole("button", { name: /^Session, .*: 80% left/ });
+  await expect.element(arc).toBeInTheDocument();
+  await expect
+    .element(page.getByRole("button", { name: /^Session, .*: 30% left/ }))
+    .toBeInTheDocument();
+  arc.element().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  await expect.element(page.getByText("80%", { exact: true })).toBeVisible();
+});
+
+it("remembers the gauge layout and still reads a saved ring or list choice", () => {
+  const key = "t3code:usage-page-preferences:v1";
+  localStorage.setItem(
+    key,
+    JSON.stringify({ metric: "limits", windowDays: 30, limitsLayout: "list" }),
+  );
+  expect(readUsagePagePreferences().limitsLayout).toBe("list");
+  saveUsagePagePreferences({ metric: "limits", windowDays: 30, limitsLayout: "gauges" });
+  expect(readUsagePagePreferences().limitsLayout).toBe("gauges");
+  localStorage.removeItem(key);
 });
 
 it("list layout shows banked resets on an account's dot and beside a lone account's plan", async () => {
@@ -362,7 +399,7 @@ it("keeps a pace column on every row and marks a window nobody has used as not s
   expect(clock.right).toBeLessThanOrEqual(barStarts[0]!);
 });
 
-it("rings layout lights the hovered window's ring, row, and account cells and dims the rest", async () => {
+it("rings layout lights the hovered window's ring and bar and dims the rest", async () => {
   await page.viewport(1280, 800);
   const codex: ServerProvider = {
     ...provider("codex", 20),
@@ -407,10 +444,10 @@ it("rings layout lights the hovered window's ring, row, and account cells and di
       />
     </div>,
   );
-  const weeklyRow = () => page.getByText("Weekly", { exact: true }).element().parentElement!;
-  const weeklyCell = page.getByRole("button", { name: /^Weekly, / });
+  const weeklyLabel = page.getByText("Weekly", { exact: true });
+  const weeklyRow = () => weeklyLabel.element().closest(".transition-opacity")!;
   const rings = () => [...document.querySelectorAll<SVGGElement>("section svg > g")];
-  await expect.element(weeklyCell).toBeVisible();
+  await expect.element(weeklyLabel).toBeVisible();
   expect(rings().map((ring) => ring.getAttribute("opacity"))).toEqual(["1", "1"]);
 
   // The dial has no height in this unstretched harness, so send the pointer to the ring directly.
@@ -421,9 +458,8 @@ it("rings layout lights the hovered window's ring, row, and account cells and di
     .poll(() => rings().map((ring) => ring.getAttribute("opacity")))
     .toEqual(["1", "0.2"]);
   expect(weeklyRow().className).toContain("opacity-35");
-  expect(weeklyCell.element().className).toContain("opacity-30");
 
-  await userEvent.hover(weeklyCell);
+  await userEvent.hover(weeklyLabel);
   await expect
     .poll(() => rings().map((ring) => ring.getAttribute("opacity")))
     .toEqual(["0.2", "1"]);
