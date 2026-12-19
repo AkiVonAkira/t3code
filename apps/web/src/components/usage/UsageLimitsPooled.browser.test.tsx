@@ -499,7 +499,7 @@ it("draws a narrow segment's account chip and figure past its fill", async () =>
   expect(shown.right).toBeLessThanOrEqual(bar.right);
 });
 
-it("rings layout groups crowded accounts into one bar piece and collapses the header strip", async () => {
+it("rings layout groups crowded accounts into one bar piece and lists every account below", async () => {
   await page.viewport(1280, 800);
   const accounts = [10, 20, 30, 40, 50].map((used, index) => ({
     ...provider("codex", used),
@@ -528,8 +528,94 @@ it("rings layout groups crowded accounts into one bar piece and collapses the he
   await expect.element(page.getByText("+2", { exact: true })).toBeVisible();
   expect(page.getByRole("button", { name: /% left, / }).all()).toHaveLength(3);
 
-  await page.getByRole("button", { name: "+1" }).click();
+  expect(page.getByRole("button", { name: /^\w+: \d+% left$/ }).all()).toHaveLength(5);
   await page.getByRole("button", { name: /: 50% left$/ }).click();
   await expect.element(page.getByRole("button", { name: "Show all accounts" })).toBeVisible();
   expect(page.getByRole("button", { name: /% left, / }).all()).toHaveLength(1);
+});
+
+it("card layouts show a lone account's banked resets and the pinned account's count", async () => {
+  await page.viewport(1280, 800);
+  const banked = (used: number, availableCount: number, index: number): ServerProvider => {
+    const base = provider("codex", used);
+    return {
+      ...base,
+      instanceId: ProviderInstanceId.make(`codex-${index}`),
+      auth: { status: "authenticated", email: `user${index}@example${index}.com` },
+      usageLimits: { ...base.usageLimits!, resetCredits: { availableCount } },
+    };
+  };
+  const presentations = (providers: ServerProvider[]) =>
+    new Map([
+      [
+        EnvironmentId.make("primary"),
+        { entry: { target: { label: "Primary" } }, serverConfig: { providers } },
+      ],
+    ]);
+  {
+    await using _screen = await render(
+      <div className="h-[40rem] w-[72rem]">
+        <UsageLimitsPooled
+          layout="gauges"
+          presentations={presentations([banked(20, 1, 0)])}
+          now={now}
+        />
+      </div>,
+    );
+    await expect.element(page.getByText("1 reset credit banked")).toBeInTheDocument();
+  }
+  await using _screen = await render(
+    <div className="h-[40rem] w-[72rem]">
+      <UsageLimitsPooled
+        layout="rings"
+        presentations={presentations([banked(20, 0, 0), banked(100, 2, 1)])}
+        now={now}
+      />
+    </div>,
+  );
+  await page.getByRole("button", { name: /0% left, 2 reset credits banked$/ }).click();
+  await expect.element(page.getByRole("button", { name: "Show all accounts" })).toBeVisible();
+  // The header totals the pool, and the pinned account's details repeat its own count.
+  expect(page.getByText("2 reset credits banked").all()).toHaveLength(2);
+});
+
+it("rings layout heads windows that share a leading phrase and keeps their full names for readers", async () => {
+  await page.viewport(1280, 800);
+  const antigravity: ServerProvider = {
+    ...provider("antigravity", 40),
+    usageLimits: {
+      checkedAt,
+      windows: ["Claude and GPT Session", "Claude and GPT Weekly"].map((label, index) => ({
+        id: `claude_gpt_${index}`,
+        kind: index === 0 ? ("session" as const) : ("weekly" as const),
+        label,
+        usedPercent: 40,
+        windowDurationMins: 300,
+        resetsAt: "2026-09-03T14:00:00.000Z",
+      })),
+    },
+  };
+  await using screen = await render(
+    <div className="h-[40rem] w-[72rem]">
+      <UsageLimitsPooled
+        layout="rings"
+        presentations={
+          new Map([
+            [
+              EnvironmentId.make("primary"),
+              {
+                entry: { target: { label: "Primary" } },
+                serverConfig: { providers: [antigravity] },
+              },
+            ],
+          ])
+        }
+        now={now}
+      />
+    </div>,
+  );
+  const headings = [...screen.container.querySelectorAll("p")].map((p) => p.textContent);
+  expect(headings).toEqual(["Claude and GPT"]);
+  await expect.element(page.getByText("Claude and GPT Weekly")).toBeInTheDocument();
+  expect(screen.container.textContent).not.toContain("Claude and GPT SessionClaude");
 });
