@@ -25,6 +25,7 @@ import {
   useRef,
   useState,
   type ComponentProps,
+  type CSSProperties,
   type ReactElement,
 } from "react";
 import { createPortal } from "react-dom";
@@ -1672,6 +1673,40 @@ describe("MessagesTimeline citations", () => {
       ]),
     ).toEqual([[true, true, false]]);
     await expect.element(screen.getByRole("button", { name: "Scroll to end" })).toBeVisible();
+  });
+
+  it("keeps the minimap at the chat's left edge when the end inset depends on the chat width", async () => {
+    setup();
+    const routeThreadKey = `environment-local:thread-edge-${Math.random().toString(36).slice(2)}`;
+    const entries = Array.from({ length: 4 }, (_, index) => [
+      message(`Question ${index}`, {}, `edge-user-${index}`),
+      message(`Answer ${index}`, { role: "assistant" }, `edge-assistant-${index}`),
+    ]).flat();
+    await using screen = await renderElement(
+      <div
+        data-chat-canvas
+        style={{ "--chat-lane-inset-end": "max(0px, 900px - 100%)" } as CSSProperties}
+      >
+        <CitationFollowTimeline
+          entries={entries}
+          routeThreadKey={routeThreadKey}
+          citationRequest={null}
+        />
+      </div>,
+    );
+    const viewport = screen.container.querySelector<HTMLElement>(".messages-timeline-scroll")!;
+    screen.container
+      .querySelector<HTMLElement>("[data-chat-canvas]")!
+      .style.setProperty(
+        "--chat-timeline-gutter",
+        `${(viewport.offsetWidth - viewport.clientWidth) / 2}px`,
+      );
+    await vi.waitFor(() =>
+      expect(
+        screen.container.querySelector('[data-testid="timeline-minimap"]')?.getBoundingClientRect()
+          .left,
+      ).toBe(viewport.getBoundingClientRect().left),
+    );
   });
 
   it("shows Scroll to end when opening a remembered scrolled-up thread", async () => {

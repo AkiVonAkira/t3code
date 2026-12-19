@@ -179,8 +179,9 @@ export function TimelineMinimap({
     <div
       className={cn(
         "pointer-events-none absolute bottom-0 h-[calc(100cqh+var(--chat-header-height,0px))] w-18",
-        // Align to the viewport edge even when the scroller's lane insets differ.
-        "left-[calc(50%-50cqw+(var(--chat-lane-inset-end,0px)-var(--chat-lane-inset-start,0px))/2)]",
+        // The end inset can hold `100%`, which resolves against this box rather than the scroller,
+        // so only the start side is used. Outside a chat canvas the scroller's padding is symmetric.
+        "left-[calc(-1*var(--chat-timeline-lane-start,calc(50cqw-50%)))]",
         !hasPersistentGutter && "hidden [@media(pointer:fine)]:block",
       )}
       data-testid="timeline-minimap"
