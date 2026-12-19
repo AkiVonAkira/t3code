@@ -1343,6 +1343,10 @@ export function createEnvironmentThreadShellAtoms(input: {
   const listedThreadGroupsAtom = Atom.make((get) =>
     readListedGroups(get(navigationThreadShellsAtom)),
   );
+  const readSettledGroups = createListedThreadGroupsCache(true);
+  const settledThreadGroupsAtom = Atom.make((get) =>
+    readSettledGroups(get(navigationThreadShellsAtom)),
+  );
 
   // Quiet subagent children grouped by parent thread; suppresses streaming ticks on running subagents.
   const subagentChildrenByParentAtomFamily = Atom.family((environmentId: EnvironmentId) => {
@@ -1412,6 +1416,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     liveNavigationThreadShellsAtom,
     navigationThreadShellsAtom,
     listedThreadGroupsAtom,
+    settledThreadGroupsAtom,
     delegatedUnderParentAtom,
     pendingSubagentRequestsAtom,
     threadShellsForProjectRefsAtom: (refs: ReadonlyArray<ScopedProjectRef>) =>
