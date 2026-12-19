@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { randomUUID } from "../lib/utils";
+import { cn, randomUUID } from "../lib/utils";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -75,16 +75,26 @@ export function ungrouped(threads: readonly Thread[]): GroupChange[] {
 }
 
 /**
- * The groups a menu offers for `threads`, by name: each unsettled group that does not hold all
- * of them.
+ * The groups a menu offers for `threads`, by name: each group that does not hold all of them,
+ * open ones apart from those whose threads have all settled.
  * Null when a thread's machine has Thread groups off, so the menu has no group items.
  */
-export function joinableGroups(threads: readonly Thread[]): ThreadGroup[] | null {
+export function joinableGroups(
+  threads: readonly Thread[],
+): { readonly open: ThreadGroup[]; readonly settled: ThreadGroup[] } | null {
   if (!threads.every((thread) => readEnvironmentThreadGroupsEnabled(thread.environmentId)))
     return null;
-  return appAtomRegistry
-    .get(environmentThreadShells.listedThreadGroupsAtom)
-    .filter((group) => threads.some((thread) => thread.group?.id !== group.id));
+  const joinable = (group: ThreadGroup) => threads.some((thread) => thread.group?.id !== group.id);
+  return {
+    open: appAtomRegistry.get(environmentThreadShells.listedThreadGroupsAtom).filter(joinable),
+    settled: appAtomRegistry.get(environmentThreadShells.settledThreadGroupsAtom).filter(joinable),
+  };
+}
+
+/** The joinable group a menu item names; read when it is clicked, as groups change meanwhile. */
+export function findJoinableGroup(threads: readonly Thread[], id: string) {
+  const groups = joinableGroups(threads);
+  return [...(groups?.open ?? []), ...(groups?.settled ?? [])].find((group) => group.id === id);
 }
 
 /**
@@ -128,6 +138,9 @@ export function useSetThreadGroups() {
 
 const searchableGroupsAtom = Atom.make((get) =>
   searchableThreadGroups(get(environmentThreadShells.listedThreadGroupsAtom)),
+);
+const searchableSettledGroupsAtom = Atom.make((get) =>
+  searchableThreadGroups(get(environmentThreadShells.settledThreadGroupsAtom)),
 );
 const EMPTY_SEARCHABLE_GROUPS_ATOM = Atom.make<Atom.Type<typeof searchableGroupsAtom>>([]);
 const ZERO_MEMBER_COUNT_ATOM = Atom.make(0);
@@ -193,6 +206,9 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
   const listedGroups = useAtomValue(
     request.kind === "add" ? searchableGroupsAtom : EMPTY_SEARCHABLE_GROUPS_ATOM,
   );
+  const listedSettledGroups = useAtomValue(
+    request.kind === "add" ? searchableSettledGroupsAtom : EMPTY_SEARCHABLE_GROUPS_ATOM,
+  );
   const memberCount = useAtomValue(
     request.kind === "rename"
       ? visibleGroupMemberCountAtom(request.group.id)
@@ -212,6 +228,8 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
   // A new group is in the list before the reply, but the dialog that makes it must not offer it.
   const [groups, setOfferedGroups] = useState(listedGroups);
   if (!busy && groups !== listedGroups) setOfferedGroups(listedGroups);
+  const [settledGroups, setOfferedSettledGroups] = useState(listedSettledGroups);
+  if (!busy && settledGroups !== listedSettledGroups) setOfferedSettledGroups(listedSettledGroups);
   const [failedThreads, setFailedThreads] = useState<readonly PendingThread[]>([]);
   const pending = useAtomValue(pendingThreadsAtom(failedThreads));
   const pendingThreads =
@@ -221,11 +239,36 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
   const setGroups = useSetThreadGroups();
   const removing = request.kind === "dissolve";
   const groupName = threadGroupName(name);
+  // An open group wins a shared name; a settled one still beats making a second group by that name.
   // Only groups created by this dialog can be retried outside the list of offered groups.
   const namedGroup =
-    groups.find((g) => g.lowercaseName === groupName?.toLowerCase())?.group ??
-    retryGroups.find((g) => g.name === groupName);
+    [...groups, ...settledGroups].find((g) => g.lowercaseName === groupName?.toLowerCase())
+      ?.group ?? retryGroups.find((g) => g.name === groupName);
   const matchesSearch = threadGroupSearch(groupName ?? "");
+  const offered = (list: typeof groups) =>
+    request.kind === "add"
+      ? list
+          .filter(
+            (g) => pendingThreads.some((t) => t.group?.id !== g.group.id) && matchesSearch(g),
+          )
+          .map((g) => g.group)
+      : [];
+  const offeredOpen = offered(groups);
+  const offeredSettled = offered(settledGroups);
+  const groupButton = (g: ThreadGroup) => (
+    <button
+      key={g.id}
+      type="button"
+      disabled={busy}
+      onClick={() => void apply(g)}
+      className="flex h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-accent"
+    >
+      <ThreadGroupIcon icon={g.icon} className="size-4 shrink-0 text-muted-foreground" />
+      <span className="truncate" dir={textDirection(g.name)}>
+        {g.name}
+      </span>
+    </button>
+  );
 
   const apply = async (target: ThreadGroup | null) => {
     setBusy(true);
@@ -243,7 +286,7 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
       request.kind === "add" &&
       targets.length > 1 &&
       target &&
-      !groups.some((g) => g.group.id === target.id) &&
+      ![...groups, ...settledGroups].some((g) => g.group.id === target.id) &&
       !retryGroups.some((g) => g.id === target.id)
         ? createdGroupsAtom([target, ...retryGroups])
         : undefined;
@@ -344,30 +387,22 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
                 onChange={(event) => setName(event.target.value)}
               />
             )}
-            {request.kind === "add" && groups.length > 0 ? (
+            {offeredOpen.length + offeredSettled.length > 0 ? (
               <div className="mt-3 flex flex-col">
-                {groups
-                  .filter(
-                    (g) =>
-                      pendingThreads.some((t) => t.group?.id !== g.group.id) && matchesSearch(g),
-                  )
-                  .map(({ group: g }) => (
-                    <button
-                      key={g.id}
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void apply(g)}
-                      className="flex h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-accent"
+                {offeredOpen.map(groupButton)}
+                {offeredSettled.length > 0 ? (
+                  <>
+                    <div
+                      className={cn(
+                        "px-2 pb-1 font-medium text-muted-foreground text-xs",
+                        offeredOpen.length > 0 && "pt-2",
+                      )}
                     >
-                      <ThreadGroupIcon
-                        icon={g.icon}
-                        className="size-4 shrink-0 text-muted-foreground"
-                      />
-                      <span className="truncate" dir={textDirection(g.name)}>
-                        {g.name}
-                      </span>
-                    </button>
-                  ))}
+                      <T>Settled</T>
+                    </div>
+                    {offeredSettled.map(groupButton)}
+                  </>
+                ) : null}
               </div>
             ) : null}
           </DialogPanel>

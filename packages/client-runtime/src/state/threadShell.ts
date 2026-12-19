@@ -1656,6 +1656,10 @@ export function createEnvironmentThreadShellAtoms(input: {
   const listedThreadGroupsAtom = Atom.make((get) =>
     readListedGroups(get(navigationThreadShellsAtom)),
   );
+  const readSettledGroups = createListedThreadGroupsCache(true);
+  const settledThreadGroupsAtom = Atom.make((get) =>
+    readSettledGroups(get(navigationThreadShellsAtom)),
+  );
 
   /** Every captain in the lists, the newest first. Their activity changes neither names nor order. */
   const listedCaptainsAtom = Atom.make((get): ReadonlyArray<ListedCaptain> => {
@@ -1784,6 +1788,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     navigationThreadShellsAtom,
     listedThreadGroupsAtom,
     listedCaptainsAtom,
+    settledThreadGroupsAtom,
     delegatedUnderParentAtom,
     pendingSubagentRequestsAtom,
     threadShellsForProjectRefsAtom: (refs: ReadonlyArray<ScopedProjectRef>) =>
