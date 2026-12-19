@@ -885,6 +885,78 @@ describe("sidebar settled pagination", () => {
   });
 });
 
+describe("sidebar thread group rows", () => {
+  it("draws a settled group member on one line and keeps two lines for an active one", async () => {
+    using stack = new DisposableStack();
+    const key = "t3code:sidebar:collapsed-groups";
+    const previous = window.localStorage.getItem(key);
+    stack.defer(() =>
+      previous === null
+        ? window.localStorage.removeItem(key)
+        : window.localStorage.setItem(key, previous),
+    );
+    window.localStorage.removeItem(key);
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+
+    const proj = project("t3code");
+    const group = { id: "row-group", name: "Row Group" };
+    const thread = (id: string, settled: boolean) =>
+      makeThreadFixture({
+        environmentId: proj.environmentId,
+        id: ThreadId.make(id),
+        projectId: proj.id,
+        title: id,
+        group,
+        ...(settled ? { settledOverride: "settled", settledAt: "2026-01-01T00:00:00.000Z" } : {}),
+      });
+    vi.mocked(useProjects).mockReturnValue([proj]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      thread("active-1", false),
+      thread("active-2", false),
+      thread("settled-1", true),
+      thread("settled-2", true),
+    ]);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [proj.environmentId, { environment: { environmentId: proj.environmentId } } as never],
+      ]),
+    );
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+
+    await using screen = await render(
+      <SidebarProvider>
+        <div className="flex w-64 min-w-0 flex-col overflow-hidden">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+    );
+    const shelf = () =>
+      screen.container.querySelector<HTMLElement>('[data-sidebar-row="shelf:settled"]');
+    await expect.poll(shelf).not.toBeNull();
+    if (shelf()!.getAttribute("aria-expanded") === "false") await act(() => shelf()!.click());
+
+    const rows = (section: string) => [
+      ...screen.container.querySelectorAll<HTMLElement>(
+        `li[data-sidebar-section="${section}"] [data-testid="sidebar-row-outline"]`,
+      ),
+    ];
+    const settledGroup = () =>
+      screen.container.querySelector<HTMLElement>('[data-sidebar-row="group:settled:row-group"]');
+    await expect.poll(settledGroup).not.toBeNull();
+    if (settledGroup()!.getAttribute("aria-expanded") === "false") {
+      await act(() => settledGroup()!.click());
+    }
+    await expect.poll(() => rows("settled").length).toBe(2);
+    await expect.poll(() => rows("active").length).toBe(2);
+    const height = (row: HTMLElement) => row.getBoundingClientRect().height;
+    for (const row of rows("settled")) expect(height(row)).toBeLessThan(40);
+    for (const row of rows("active")) expect(height(row)).toBeGreaterThan(44);
+  });
+});
+
 describe("sidebar settled placement", () => {
   // regression: #57384 a settled thread showed in Active while its environment's config was missing
   it("keeps a settled thread in Settled while its environment's config has not loaded", async () => {
