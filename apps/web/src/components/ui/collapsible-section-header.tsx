@@ -38,7 +38,11 @@ export function CollapsibleSectionHeader({
       <span
         aria-hidden
         // Without `leader`, a header with a trailing count drops its rule so it reads as a plain count.
-        className={cn("h-px min-w-2 flex-1", tones[tone].line, accessory && !leader && "invisible")}
+        className={cn(
+          "h-px min-w-2 flex-1",
+          leader && tone === "muted" ? "bg-sidebar-foreground/15" : tones[tone].line,
+          accessory && !leader && "invisible",
+        )}
       />
       {accessory}
       {expanded !== undefined ? (
