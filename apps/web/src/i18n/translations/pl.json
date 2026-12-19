@@ -23861,9 +23861,6 @@
   "e3305f5f4f7cadf9": ["next in ", ["duration"]],
   "ed8b44d7627e5303": "Fewer",
   "deeb08432d8222dd": ["+", ["count"]],
-  "19514803987cdc9d": "Nie zgłoszono resetu",
-  "c7544b1b91c150cf": "Wykorzystano",
-  "8566079a9b29c819": "Pozostało",
   "84b7f012ec317799": "No limit",
   "160189be3ab6ae91": [
     { "t": "span", "i": 1, "c": ["↻ +", { "i": 2, "v": "v" }, "%"] },
@@ -23878,7 +23875,6 @@
     "usable"
   ],
   "a8f7a533ff658141": [{ "i": 1, "v": "v" }, "/", { "i": 2, "v": "v" }, " usable"],
-  "01fc9f76f59fca54": "Konta",
   "d57eef71f53204b9": "Koszt",
   "794c799ae95f95cd": "Bez ceny",
   "f22f04439026c7a9": "Tokeny",
@@ -23906,6 +23902,7 @@
   "8b0f4fd2fc72dc41": [["start"], " do ", ["end"]],
   "cd02fddfd56eedd1": "Układ limitów użycia",
   "fffb25474b3f96fa": "Widok pierścieni",
+  "86b9e5a7f093916b": "Widok wskaźników",
   "a202e2569bd75081": "Widok listy",
   "40093c0b46900f0d": "Okruszek użycia",
   "5adbe01453656c71": "Okres użycia",

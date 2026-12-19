@@ -22266,9 +22266,6 @@
   "e3305f5f4f7cadf9": ["next in ", ["duration"]],
   "ed8b44d7627e5303": "Fewer",
   "deeb08432d8222dd": ["+", ["count"]],
-  "19514803987cdc9d": "Kein Zurücksetzen gemeldet",
-  "c7544b1b91c150cf": "Verbraucht",
-  "8566079a9b29c819": "Verbleibend",
   "84b7f012ec317799": "No limit",
   "160189be3ab6ae91": [
     { "t": "span", "i": 1, "c": ["↻ +", { "i": 2, "v": "v" }, "%"] },
@@ -22283,7 +22280,6 @@
     "usable"
   ],
   "a8f7a533ff658141": [{ "i": 1, "v": "v" }, "/", { "i": 2, "v": "v" }, " usable"],
-  "01fc9f76f59fca54": "Konten",
   "d57eef71f53204b9": "Kosten",
   "794c799ae95f95cd": "Ohne Preis",
   "f22f04439026c7a9": "Tokens",
@@ -22320,6 +22316,7 @@
   "8b0f4fd2fc72dc41": [["start"], " bis ", ["end"]],
   "cd02fddfd56eedd1": "Layout der Nutzungslimits",
   "fffb25474b3f96fa": "Ringansicht",
+  "86b9e5a7f093916b": "Messuhransicht",
   "a202e2569bd75081": "Listenansicht",
   "40093c0b46900f0d": "Navigationspfad der Nutzung",
   "5adbe01453656c71": "Nutzungszeitraum",

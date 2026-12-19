@@ -22054,9 +22054,6 @@
   "e3305f5f4f7cadf9": ["next in ", ["duration"]],
   "ed8b44d7627e5303": "Fewer",
   "deeb08432d8222dd": ["+", ["count"]],
-  "19514803987cdc9d": "Ingen återställning rapporterad",
-  "c7544b1b91c150cf": "Använt",
-  "8566079a9b29c819": "Kvar",
   "84b7f012ec317799": "No limit",
   "160189be3ab6ae91": [
     { "t": "span", "i": 1, "c": ["↻ +", { "i": 2, "v": "v" }, "%"] },
@@ -22071,7 +22068,6 @@
     "usable"
   ],
   "a8f7a533ff658141": [{ "i": 1, "v": "v" }, "/", { "i": 2, "v": "v" }, " usable"],
-  "01fc9f76f59fca54": "Konton",
   "d57eef71f53204b9": "Kostnad",
   "794c799ae95f95cd": "Utan pris",
   "f22f04439026c7a9": "Token",
@@ -22099,6 +22095,7 @@
   "8b0f4fd2fc72dc41": [["start"], " till ", ["end"]],
   "cd02fddfd56eedd1": "Layout för användningsgränser",
   "fffb25474b3f96fa": "Ringvy",
+  "86b9e5a7f093916b": "Mätarvy",
   "a202e2569bd75081": "Listvy",
   "40093c0b46900f0d": "Sökväg i användning",
   "5adbe01453656c71": "Användningsperiod",
