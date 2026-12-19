@@ -1958,14 +1958,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // An outline row ends the line under its title with its pull request and provider icon.
   const endsOutline = (token: SidebarRowToken) =>
     variant === "outline" && (token.id === "pullRequest" || token.id === "agents");
-  // A folder heading names the project. A group mixes projects, so its rows keep theirs.
-  const namesProject = (token: SidebarRowToken) =>
-    variant !== "outline" && (token.id === "projectIcon" || token.id === "projectName");
   const withoutFolderItems = (tokens: ReadonlyArray<SidebarRowToken>) =>
     tokens.filter(
       // Folder rows show the time in their own slot.
       (token) =>
-        !namesProject(token) && token.id !== "title" && token.id !== "time" && !endsOutline(token),
+        token.id !== "projectIcon" &&
+        token.id !== "projectName" &&
+        token.id !== "title" &&
+        token.id !== "time" &&
+        !endsOutline(token),
     );
   const outlineEnd = (["pullRequest", "agents"] as const).flatMap((id) =>
     [...layout.top, ...layout.middle, ...layout.bottom].filter(
@@ -1975,17 +1976,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const joinedLine = withoutStraySpacers(
     (["top", "middle", "bottom"] as const)
       .filter((line) => line !== titleLine)
-      // A spacer that pushed an item off its own line would float the next line's items.
-      .flatMap((line) => withoutStraySpacers(withoutFolderItems(layout[line])))
+      .flatMap((line) => withoutFolderItems(layout[line]))
       .concat(outlineEnd),
   );
-  // An outline row keeps the card's order: when the card's other items all sit above its title,
-  // the joined line does too.
-  const metaAbove =
-    variant === "outline" &&
-    titleLine !== "top" &&
-    (titleLine === "bottom" ||
-      withoutFolderItems(props.layout.bottom).every((token) => token.id === "spacer"));
   // In the row layout an end sits right after a spacer, or after a title stretching on a line
   // without one. The joined line has no title, and may have lost its spacers, so it adds one back.
   const sitsRight = (token: SidebarRowToken) => {
@@ -2050,8 +2043,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     <div
       className={cn(
         // A kept line holds its height with nothing on it.
-        "flex min-h-4 min-w-0 items-center gap-1.5 overflow-x-clip text-secondary-label text-xs",
-        metaAbove ? "mb-0.5" : "mt-0.5",
+        "mt-0.5 flex min-h-4 min-w-0 items-center gap-1.5 overflow-x-clip text-secondary-label text-xs",
         // Clipped across only: the line can be shorter than the badge's reach below the icon.
         LINE_BADGE_ROOM_CLASS_NAME,
         titleLine === "bottom" &&
@@ -2194,7 +2186,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             />
           }
         >
-          {multiline && metaAbove ? metaLine : null}
           {/* `contents` keeps one-line rows a single flex row. */}
           <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
             {inFolder || !shows("projectIcon") ? null : (
@@ -2214,7 +2205,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 ) : null}
               </span>
             )}
-            {settledOutline && shows("projectIcon") ? projectFavicon : null}
+            {outline && shows("projectIcon") ? projectFavicon : null}
             {draftIndicator}
             {title}
             {settledOutline ? (
@@ -2382,7 +2373,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             {props.sweepAction !== null ? dragDestination : null}
           </div>
           {multiline ? captainLineNode : null}
-          {multiline && !metaAbove ? metaLine : null}
+          {multiline ? metaLine : null}
         </ThreadHoverCardTrigger>
       </li>
     );

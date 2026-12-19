@@ -1114,7 +1114,7 @@ describe("sidebar settled pagination", () => {
 });
 
 describe("sidebar thread group rows", () => {
-  it("draws a settled group member on one line and an active one on two with its project", async () => {
+  it("draws a settled group member on one line and keeps two lines for an active one", async () => {
     using stack = new DisposableStack();
     const key = "t3code:sidebar:collapsed-groups";
     const previous = window.localStorage.getItem(key);
@@ -1182,8 +1182,6 @@ describe("sidebar thread group rows", () => {
     const height = (row: HTMLElement) => row.getBoundingClientRect().height;
     for (const row of rows("settled")) expect(height(row)).toBeLessThan(40);
     for (const row of rows("active")) expect(height(row)).toBeGreaterThan(44);
-    // A group mixes projects, so its rows name theirs.
-    for (const row of rows("active")) expect(row.textContent).toContain("t3code");
   });
 });
 
