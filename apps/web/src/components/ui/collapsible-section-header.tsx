@@ -14,12 +14,15 @@ export function CollapsibleSectionHeader({
   tone = "muted",
   variant = "default",
   accessory,
+  leader = false,
   ...buttonProps
 }: Omit<ComponentProps<"button">, "className" | "style" | "aria-expanded"> & {
   expanded: boolean;
   tone?: keyof typeof tones;
   variant?: "default" | "panel";
   accessory?: ReactNode;
+  /** Keep the rule between the label and the accessory. */
+  leader?: boolean;
 }) {
   return (
     <button
@@ -35,8 +38,8 @@ export function CollapsibleSectionHeader({
       <span className="min-w-0 truncate">{children}</span>
       <span
         aria-hidden
-        // A header with a trailing count drops its rule so it doesn't read as a leader.
-        className={cn("h-px min-w-2 flex-1", tones[tone].line, accessory && "invisible")}
+        // Without `leader`, a header with a trailing count drops its rule so it reads as a plain count.
+        className={cn("h-px min-w-2 flex-1", tones[tone].line, accessory && !leader && "invisible")}
       />
       {accessory}
       <ChevronDownIcon
