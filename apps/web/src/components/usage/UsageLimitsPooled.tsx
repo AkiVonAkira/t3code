@@ -357,8 +357,6 @@ function ActiveSegmentPopover({
 
 /** Avatars shown before an account strip collapses into "+N". */
 const ACCOUNT_STRIP_LIMIT = 12;
-/** A card header is narrow, so its strip collapses sooner. */
-const CARD_STRIP_LIMIT = 4;
 
 type RedeemState = ReturnType<typeof useResetCredit>;
 type RedeemMap = ReadonlyMap<string, RedeemState>;
@@ -801,6 +799,7 @@ function PoolWindowLine({
   redeems,
   onHover,
   stacked = false,
+  labelPrefix,
 }: {
   readonly window: LimitPoolWindow;
   readonly label: string;
@@ -813,6 +812,8 @@ function PoolWindowLine({
   readonly onHover: (key: string | null) => void;
   /** Label and figure over the bar, refill under it, for a narrow card. */
   readonly stacked?: boolean;
+  /** A heading shared with neighbouring windows, shown above them and kept only for readers. */
+  readonly labelPrefix?: string;
 }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const gt = useGT();
@@ -848,7 +849,7 @@ function PoolWindowLine({
     <PaceSlot
       pace={pinned ? null : window.pace}
       notStarted={!pinned && windowNotStarted(window)}
-      className={stacked ? "ms-auto size-3.5" : "ms-auto size-4"}
+      className={stacked ? "size-3.5" : "ms-auto size-4"}
       iconClassName={stacked ? "size-3.5" : "size-4"}
     />
   );
@@ -934,7 +935,9 @@ function PoolWindowLine({
     <span
       className={cn(
         "flex min-w-0 items-center justify-end gap-1.5 truncate text-xs whitespace-nowrap text-muted-foreground tabular-nums",
-        stacked && "text-2xs",
+        // A narrow card row drops the refill figure first; the hatched band still shows it.
+        stacked &&
+          "text-2xs *:text-muted-foreground [&>span:first-child]:hidden @min-[17rem]/row:[&>span:first-child]:inline",
       )}
     >
       {pinned ? (
@@ -975,16 +978,23 @@ function PoolWindowLine({
       "min-w-0 text-xs leading-tight text-foreground",
       pinned && !own && "opacity-40",
     );
+    const shown = (
+      <>
+        {labelPrefix ? <span className="sr-only">{labelPrefix} </span> : null}
+        {labelPrefix ? label.slice(labelPrefix.length).trimStart() : label}
+      </>
+    );
     return (
-      <div className="flex min-w-0 flex-col gap-1">
+      <div className="@container/row flex min-w-0 flex-col gap-1">
         <span className="flex min-w-0 items-end gap-1.5">
           {description ? (
             <SharedTooltipTrigger render={<span className={labelClassName} />} label={description}>
-              {label}
+              {shown}
             </SharedTooltipTrigger>
           ) : (
-            <span className={labelClassName}>{label}</span>
+            <span className={labelClassName}>{shown}</span>
           )}
+          <span className="ms-auto min-w-0">{trailing}</span>
           {paceSlot}
           <span
             className={cn(
@@ -997,7 +1007,6 @@ function PoolWindowLine({
           </span>
         </span>
         {bar}
-        {trailing}
       </div>
     );
   }
@@ -1227,8 +1236,11 @@ function QuotaDial({
   readonly onHoverWindow: (key: string | null) => void;
 }) {
   const id = useSvgId();
-  const pitch = Math.min(16, 60 / windows.length);
+  // Four or more rings get thinner tracks, so the innermost one keeps room around the logo.
+  const pitch = Math.min(windows.length >= 4 ? 13 : 16, 60 / windows.length);
   const stroke = pitch * 0.72;
+  const freeRadius = 92 - windows.length * pitch;
+  const logo = Math.min(23, freeRadius * 0.55);
   return (
     <div
       aria-hidden
@@ -1268,13 +1280,18 @@ function QuotaDial({
           </g>
         ))}
       </svg>
-      <ProviderInstanceIcon
-        driverKind={pool.driver}
-        displayName={poolLabel(pool)}
-        indicatorBackground="var(--card)"
-        className="pointer-events-none absolute size-[23cqmin]"
-        iconClassName="size-full text-foreground"
-      />
+      <span
+        className="pointer-events-none absolute"
+        style={{ width: `${logo}cqmin`, height: `${logo}cqmin` }}
+      >
+        <ProviderInstanceIcon
+          driverKind={pool.driver}
+          displayName={poolLabel(pool)}
+          indicatorBackground="var(--card)"
+          className="size-full"
+          iconClassName="size-full text-foreground"
+        />
+      </span>
     </div>
   );
 }
@@ -1291,9 +1308,11 @@ function WindowGauge({
   dimmed,
   onHoverWindow,
   onHoverAccount,
+  labelPrefix,
 }: {
   readonly window: LimitPoolWindow;
   readonly label: string;
+  readonly labelPrefix?: string;
   readonly description: string | undefined;
   readonly fill: WindowFill;
   readonly color: string;
@@ -1312,6 +1331,12 @@ function WindowGauge({
   const stroke = 9;
   const resetAt = window.resets.find((reset) => reset.at > now)?.at;
   const labelClassName = "line-clamp-2 min-w-0 text-xs leading-tight text-balance text-foreground";
+  const shownLabel = (
+    <>
+      {labelPrefix ? <span className="sr-only">{labelPrefix} </span> : null}
+      {labelPrefix ? label.slice(labelPrefix.length).trimStart() : label}
+    </>
+  );
   return (
     <div
       onPointerEnter={() => onHoverWindow(windowKey(window))}
@@ -1373,10 +1398,10 @@ function WindowGauge({
       </div>
       {description ? (
         <SharedTooltipTrigger render={<span className={labelClassName} />} label={description}>
-          {label}
+          {shownLabel}
         </SharedTooltipTrigger>
       ) : (
-        <span className={labelClassName}>{label}</span>
+        <span className={labelClassName}>{shownLabel}</span>
       )}
       <span className="text-2xs whitespace-nowrap text-muted-foreground tabular-nums">
         {unlimited ? (
@@ -1509,6 +1534,43 @@ function SortablePoolSection(
   );
 }
 
+/**
+ * The leading phrase that runs of neighbouring window labels share, such as "Claude and GPT" for
+ * "Claude and GPT Session" and "Claude and GPT Weekly", per window; undefined outside a run.
+ */
+function sharedLabelPrefixes(labels: readonly string[]): readonly (string | undefined)[] {
+  const prefixes: (string | undefined)[] = labels.map(() => undefined);
+  const words = labels.map((label) => label.split(" "));
+  let index = 0;
+  while (index < labels.length - 1) {
+    const [first, second] = [words[index]!, words[index + 1]!];
+    let shared = 0;
+    while (
+      shared < first.length - 1 &&
+      shared < second.length - 1 &&
+      first[shared] === second[shared]
+    ) {
+      shared += 1;
+    }
+    if (shared === 0) {
+      index += 1;
+      continue;
+    }
+    const prefix = first.slice(0, shared).join(" ");
+    let end = index;
+    while (
+      end < labels.length &&
+      words[end]!.length > shared &&
+      labels[end]!.startsWith(`${prefix} `)
+    ) {
+      prefixes[end] = prefix;
+      end += 1;
+    }
+    index = end;
+  }
+  return prefixes;
+}
+
 function PoolSection({
   pool,
   now,
@@ -1549,8 +1611,7 @@ function PoolSection({
   const pinned = accounts.find(({ account }) => account.key === pinnedKey)?.account;
   const focus = pinned?.key ?? hovered;
   const multi = accounts.length > 1;
-  const stripLimit = layout === "list" ? ACCOUNT_STRIP_LIMIT : CARD_STRIP_LIMIT;
-  const strip = showAll ? accounts : accounts.slice(0, stripLimit);
+  const strip = showAll ? accounts : accounts.slice(0, ACCOUNT_STRIP_LIMIT);
   const windowDetails = (window: LimitPoolWindow) => {
     const details =
       pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
@@ -1573,12 +1634,12 @@ function PoolSection({
           onPin={() => setPinnedKey((key) => (key === account.key ? null : account.key))}
         />
       ))}
-      {accounts.length > stripLimit ? (
+      {accounts.length > ACCOUNT_STRIP_LIMIT ? (
         <Button size="xs" variant="ghost-muted" onClick={() => setShowAll((value) => !value)}>
           {showAll
             ? gt({ context: "collapse the account list" })`Fewer`
             : gt({ context: "accounts hidden from the list" })`+${{
-                count: accounts.length - stripLimit,
+                count: accounts.length - ACCOUNT_STRIP_LIMIT,
               }}`}
           {!showAll && hiddenBanked ? <BankedResets count={hiddenBanked} /> : null}
         </Button>
@@ -1598,6 +1659,7 @@ function PoolSection({
         />
       ) : null}
       {pinned.plan ? <span>{pinned.plan}</span> : null}
+      {bankedResets(pinned) ? <BankedResets count={bankedResets(pinned)} /> : null}
       <Button
         size="icon-micro"
         variant="ghost-muted"
@@ -1732,59 +1794,69 @@ function PoolSection({
       </section>
     );
   }
+  const totalBanked = accounts.reduce((sum, { account }) => sum + bankedResets(account), 0);
+  const details = windows.map(windowDetails);
+  const prefixes = sharedLabelPrefixes(details.map(({ label: windowLabel }) => windowLabel));
   const header = (
-    <div className="col-span-full flex min-h-7 min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+    <div className="col-span-full flex min-h-7 min-w-0 items-center gap-x-1.5">
       {dragHandle}
-      <h2 className="flex items-center gap-2 text-sm font-semibold tracking-tight text-foreground @min-[54rem]/board:text-base">
-        {layout === "gauges" ? (
-          <ProviderInstanceIcon
-            driverKind={pool.driver}
-            displayName={label}
-            indicatorBackground="var(--card)"
-            className="size-4"
-            iconClassName="size-4 text-foreground/80"
-          />
-        ) : null}
-        {label}
+      <h2 className="flex min-w-0 items-center gap-2 text-sm font-semibold tracking-tight text-foreground @min-[54rem]/board:text-base">
+        <ProviderInstanceIcon
+          driverKind={pool.driver}
+          displayName={label}
+          indicatorBackground="var(--card)"
+          className="size-4 shrink-0"
+          iconClassName="size-4 text-foreground/80"
+        />
+        <span className="truncate">{label}</span>
       </h2>
       {links.map((link) => (
         <ExternalUsageInfo key={link.driver + link.url} link={link} />
       ))}
-      <span
-        className={cn(
-          "ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5 text-2xs text-muted-foreground tabular-nums",
-          showAll && "basis-full",
-        )}
-      >
-        {pinned ? (
-          pinnedDetails
-        ) : (
-          <>
-            {accountStrip}
-            <span
-              className={cn(
-                "flex items-center gap-1.5",
-                multi && "ms-1",
-                usable === 0 && "text-destructive-foreground",
-              )}
-            >
-              <span
-                className={cn(
-                  "size-1.5 rounded-full",
-                  usable === accounts.length
-                    ? "bg-success/80"
-                    : usable
-                      ? "bg-warning/80"
-                      : "bg-destructive",
-                )}
-              />
-              <T context="accounts in a provider that still have usage left">
-                <Var>{usable}</Var>/<Var>{accounts.length}</Var> usable
-              </T>
-            </span>
-          </>
-        )}
+      <span className="ms-auto flex shrink-0 items-center gap-2.5 text-2xs text-muted-foreground tabular-nums">
+        {totalBanked ? <BankedResets count={totalBanked} /> : null}
+        <span
+          className={cn("flex items-center gap-1.5", usable === 0 && "text-destructive-foreground")}
+        >
+          <span
+            className={cn(
+              "size-1.5 rounded-full",
+              usable === accounts.length
+                ? "bg-success/80"
+                : usable
+                  ? "bg-warning/80"
+                  : "bg-destructive",
+            )}
+          />
+          <T context="accounts in a provider that still have usage left">
+            <Var>{usable}</Var>/<Var>{accounts.length}</Var> usable
+          </T>
+        </span>
       </span>
+    </div>
+  );
+  // Every account, wrapping as needed, so the header keeps room for the provider's name.
+  const footer = (
+    <div className="col-span-full flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-2.5 border-t border-border/60 pt-2 pb-1.5 text-2xs text-muted-foreground tabular-nums">
+      {accounts.map(({ account, left }) => (
+        <AccountDot
+          key={account.key}
+          account={account}
+          left={left}
+          color={accountColor(account, color)}
+          active={focus === account.key}
+          dimmed={focus !== null && focus !== account.key}
+          onHover={setHovered}
+          onPin={() => setPinnedKey((key) => (key === account.key ? null : account.key))}
+        />
+      ))}
+      {pinned ? (
+        <span className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+          {pinnedDetails}
+        </span>
+      ) : !multi && accounts[0]?.account.plan ? (
+        <span>{accounts[0].account.plan}</span>
+      ) : null}
     </div>
   );
   const cardClassName =
@@ -1792,17 +1864,24 @@ function PoolSection({
   if (layout === "gauges") {
     // Rings stay one size on the board: two a row in a narrow card, the odd last one centered on
     // half-width tracks, and a row of them once the card fits. Tracks stop at a ring's width.
-    const columns =
-      windows.length === 1
+    const columns = (count: number) =>
+      count === 1
         ? "grid-cols-[minmax(0,11rem)]"
         : cn(
             "grid-cols-[repeat(4,minmax(0,5.5rem))] [&>*]:col-span-2 [&>*:last-child:nth-child(odd)]:col-start-2",
-            windows.length > 2 &&
+            count > 2 &&
               "@min-[36rem]/card:[&>*]:col-span-1 @min-[36rem]/card:[&>*:last-child:nth-child(odd)]:col-start-auto",
-            windows.length === 3 && "@min-[36rem]/card:grid-cols-[repeat(3,minmax(0,11rem))]",
-            windows.length === 4 && "@min-[36rem]/card:grid-cols-[repeat(4,minmax(0,11rem))]",
-            windows.length > 4 && "@min-[36rem]/card:grid-cols-[repeat(3,minmax(0,11rem))]",
+            count === 3 && "@min-[36rem]/card:grid-cols-[repeat(3,minmax(0,11rem))]",
+            count === 4 && "@min-[36rem]/card:grid-cols-[repeat(4,minmax(0,11rem))]",
+            count > 4 && "@min-[36rem]/card:grid-cols-[repeat(3,minmax(0,11rem))]",
           );
+    // Consecutive windows that share a label prefix sit under one caption.
+    const blocks: { prefix: string | undefined; indexes: number[] }[] = [];
+    windows.forEach((_, index) => {
+      const last = blocks.at(-1);
+      if (last && last.prefix === prefixes[index]) last.indexes.push(index);
+      else blocks.push({ prefix: prefixes[index], indexes: [index] });
+    });
     return (
       <section
         ref={sectionRef}
@@ -1816,26 +1895,48 @@ function PoolSection({
         {header}
         <RedeemScope accounts={pool.accounts.filter((account) => account.redeem)}>
           {(redeems) => (
-            <div className="@container/card flex flex-1 items-center">
-              <div className={cn("grid w-full justify-center gap-x-4 gap-y-1", columns)}>
-                {windows.map((window, index) => (
-                  <WindowGauge
-                    key={windowKey(window)}
-                    window={window}
-                    {...windowDetails(window)}
-                    fill={windowFill(window, pinned, showUsed, now, redeems)}
-                    color={ringColor(index)}
-                    now={now}
-                    pinned={pinned !== undefined}
-                    dimmed={windowDimmed(window)}
-                    onHoverWindow={setHoveredWindow}
-                    onHoverAccount={setHovered}
-                  />
-                ))}
-              </div>
+            <div className="@container/card flex flex-1 flex-col justify-center gap-2">
+              {blocks.map(({ prefix, indexes }) => (
+                <div key={indexes[0]} className="flex flex-col gap-1">
+                  {prefix ? (
+                    <p
+                      aria-hidden
+                      className="text-center text-2xs font-medium text-muted-foreground"
+                    >
+                      {prefix}
+                    </p>
+                  ) : null}
+                  <div
+                    className={cn(
+                      "grid w-full justify-center gap-x-4 gap-y-1",
+                      columns(indexes.length),
+                    )}
+                  >
+                    {indexes.map((index) => {
+                      const window = windows[index]!;
+                      return (
+                        <WindowGauge
+                          key={windowKey(window)}
+                          window={window}
+                          {...details[index]!}
+                          {...(prefix ? { labelPrefix: prefix } : {})}
+                          fill={windowFill(window, pinned, showUsed, now, redeems)}
+                          color={ringColor(index)}
+                          now={now}
+                          pinned={pinned !== undefined}
+                          dimmed={windowDimmed(window)}
+                          onHoverWindow={setHoveredWindow}
+                          onHoverAccount={setHovered}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </RedeemScope>
+        {footer}
       </section>
     );
   }
@@ -1846,9 +1947,9 @@ function PoolSection({
       data-dense
       className={cn(
         cardClassName,
-        "grid grid-cols-[25%_1fr] grid-rows-[auto_1fr] gap-x-3 gap-y-2 @min-[54rem]/board:grid-cols-1 @min-[54rem]/board:row-span-3 @min-[54rem]/board:grid-rows-subgrid",
+        "grid grid-cols-[25%_1fr] grid-rows-[auto_1fr_auto] gap-x-3 gap-y-2 @min-[54rem]/board:grid-cols-1 @min-[54rem]/board:row-span-4 @min-[54rem]/board:grid-rows-subgrid",
         dense &&
-          "@min-[54rem]/board:row-span-1 @min-[54rem]/board:grid-cols-[35%_1fr] @min-[54rem]/board:grid-rows-[auto_1fr] @min-[54rem]/board:py-2",
+          "@min-[54rem]/board:row-span-1 @min-[54rem]/board:grid-cols-[35%_1fr] @min-[54rem]/board:grid-rows-[auto_1fr_auto] @min-[54rem]/board:py-2",
         dragging && "z-10 shadow-xl ring-border",
       )}
     >
@@ -1870,30 +1971,43 @@ function PoolSection({
                 !dense && "@min-[54rem]/board:self-start",
               )}
             >
-              {windows.map((window, index) => (
-                <div
-                  key={windowKey(window)}
-                  onPointerEnter={() => setHoveredWindow(windowKey(window))}
-                  onPointerLeave={() => setHoveredWindow(null)}
-                  className={cn("transition-opacity", windowDimmed(window) && "opacity-35")}
-                >
-                  <PoolWindowLine
-                    window={window}
-                    {...windowDetails(window)}
-                    pinned={pinned}
-                    focus={focus}
-                    color={ringColor(index)}
-                    now={now}
-                    redeems={redeems}
-                    onHover={setHovered}
-                    stacked
-                  />
-                </div>
-              ))}
+              {windows.map((window, index) => {
+                const prefix = prefixes[index];
+                return (
+                  <div
+                    key={windowKey(window)}
+                    onPointerEnter={() => setHoveredWindow(windowKey(window))}
+                    onPointerLeave={() => setHoveredWindow(null)}
+                    className={cn(
+                      "flex flex-col gap-1 transition-opacity",
+                      windowDimmed(window) && "opacity-35",
+                    )}
+                  >
+                    {prefix && prefix !== prefixes[index - 1] ? (
+                      <p aria-hidden className="text-2xs font-medium text-muted-foreground">
+                        {prefix}
+                      </p>
+                    ) : null}
+                    <PoolWindowLine
+                      window={window}
+                      {...details[index]!}
+                      {...(prefix ? { labelPrefix: prefix } : {})}
+                      pinned={pinned}
+                      focus={focus}
+                      color={ringColor(index)}
+                      now={now}
+                      redeems={redeems}
+                      onHover={setHovered}
+                      stacked
+                    />
+                  </div>
+                );
+              })}
             </div>
           </>
         )}
       </RedeemScope>
+      {footer}
     </section>
   );
 }
@@ -2006,7 +2120,7 @@ export function UsageLimitsPooled({
                 layout === "gauges" && "content-start",
               )
             : layout === "rings"
-              ? "flex flex-wrap items-stretch @min-[54rem]/board:grid @min-[54rem]/board:grid-flow-col @min-[54rem]/board:auto-cols-fr @min-[54rem]/board:grid-rows-[auto_1fr_auto] @min-[54rem]/board:gap-x-3"
+              ? "flex flex-wrap items-stretch @min-[54rem]/board:grid @min-[54rem]/board:grid-flow-col @min-[54rem]/board:auto-cols-fr @min-[54rem]/board:grid-rows-[auto_1fr_auto_auto] @min-[54rem]/board:gap-x-3"
               : "grid grid-cols-1 gap-x-4 sm:grid-cols-[minmax(10rem,max-content)_minmax(0,1fr)_auto]",
           layout === "list" &&
             dense &&
