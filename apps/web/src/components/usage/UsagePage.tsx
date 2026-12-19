@@ -13,6 +13,7 @@ import {
 import {
   CircleAlertIcon,
   ChevronDownIcon,
+  GaugeIcon,
   InfoIcon,
   LayoutGridIcon,
   ListIcon,
@@ -125,6 +126,7 @@ import {
   rankProvidersByMetric,
 } from "./usageProviders";
 import {
+  LIMITS_LAYOUTS,
   readUsagePagePreferences,
   saveUsagePagePreferences,
   type UsagePagePreferences,
@@ -441,11 +443,15 @@ export function UsagePage() {
       value={[limitsLayout]}
       onValueChange={(next) => {
         const value = next[0];
-        if (value === "rings" || value === "list") updatePreferences({ limitsLayout: value });
+        const layout = LIMITS_LAYOUTS.find((candidate) => candidate === value);
+        if (layout) updatePreferences({ limitsLayout: layout });
       }}
     >
       <Toggle value="rings" aria-label={gt`Ring layout`}>
         <LayoutGridIcon className="size-4" aria-hidden />
+      </Toggle>
+      <Toggle value="gauges" aria-label={gt`Gauge layout`}>
+        <GaugeIcon className="size-4" aria-hidden />
       </Toggle>
       <Toggle value="list" aria-label={gt`List layout`}>
         <ListIcon className="size-4" aria-hidden />
