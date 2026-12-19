@@ -185,6 +185,40 @@ it("rings layout lists each account's windows and pins one from its dot", async 
     .not.toBeInTheDocument();
 });
 
+it("list layout shows banked resets on an account's dot and beside a lone account's plan", async () => {
+  const banked = (base: ServerProvider, count: number): ServerProvider => ({
+    ...base,
+    usageLimits: { ...base.usageLimits!, resetCredits: { availableCount: count } },
+  });
+  const empty: ServerProvider = {
+    ...banked(provider("codex", 100), 2),
+    instanceId: ProviderInstanceId.make("codex-second"),
+    auth: { status: "authenticated", email: "second@example.com" },
+  };
+  await using _screen = await render(
+    <UsageLimitsPooled
+      presentations={
+        new Map([
+          [
+            EnvironmentId.make("primary"),
+            {
+              entry: { target: { label: "Primary" } },
+              serverConfig: {
+                providers: [provider("codex", 20), empty, banked(provider("claudeAgent", 30), 1)],
+              },
+            },
+          ],
+        ])
+      }
+      now={now}
+    />,
+  );
+  await expect
+    .element(page.getByRole("button", { name: /: 0% left, 2 reset credits banked$/ }))
+    .toBeVisible();
+  await expect.element(page.getByText("1 reset credit banked")).toBeInTheDocument();
+});
+
 it("keeps a pace column on every row and marks a window nobody has used as not started", async () => {
   const antigravity: ServerProvider = {
     ...provider("antigravity", 40),
