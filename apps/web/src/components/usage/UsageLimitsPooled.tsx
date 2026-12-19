@@ -15,7 +15,7 @@ import {
   type ResetCreditChoice,
   withAccountPlans,
 } from "@t3tools/shared/usageLimits";
-import { T, Var, useGT, useMessages } from "gt-react";
+import { T, Var, part, plural, useGT, useMessages } from "gt-react";
 import {
   closestCenter,
   DndContext,
@@ -470,6 +470,8 @@ function AccountDot({
 }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const gt = useGT();
+  const bankedLabel = useBankedResetsLabel();
+  const banked = bankedResets(account);
   const name =
     account.displayName ??
     (account.email
@@ -479,26 +481,72 @@ function AccountDot({
     <button
       type="button"
       aria-pressed={active}
-      aria-label={
+      aria-label={[
         left === null
           ? name
           : showUsed
             ? gt`${{ name }}: ${{ used: usageLimitDisplayPercent(left, true) }}% used`
-            : gt`${{ name }}: ${{ remaining: left }}% left`
-      }
+            : gt`${{ name }}: ${{ remaining: left }}% left`,
+        banked ? bankedLabel(banked) : null,
+      ]
+        .filter(Boolean)
+        .join(", ")}
       onClick={onPin}
       onPointerEnter={() => onHover(account.key)}
       onPointerLeave={() => onHover(null)}
       onFocus={() => onHover(account.key)}
       onBlur={() => onHover(null)}
       className={cn(
-        "shrink-0 rounded-full outline-none transition-opacity focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+        "relative shrink-0 rounded-full outline-none transition-opacity focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
         dimmed && "opacity-40",
-        left === 0 && !dimmed && !active && "opacity-45 grayscale",
       )}
     >
-      <AccountBadge account={account} name={name} left={left} color={color} />
+      {/* Only the badge greys out, so an empty account's banked resets stay visible. */}
+      <span
+        className={cn(
+          "block transition-opacity",
+          left === 0 && !dimmed && !active && "opacity-45 grayscale",
+        )}
+      >
+        <AccountBadge account={account} name={name} left={left} color={color} />
+      </span>
+      {banked ? (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute -end-1.5 -bottom-1 flex h-3.5 items-center gap-px rounded-full bg-foreground px-1 text-3xs leading-none font-semibold text-background tabular-nums shadow-sm shadow-black/40"
+        >
+          <TicketIcon className="size-2.5" />
+          {banked}
+        </span>
+      ) : null}
     </button>
+  );
+}
+
+function bankedResets(account: LimitAccount): number {
+  return account.limits.resetCredits?.availableCount ?? 0;
+}
+
+function useBankedResetsLabel() {
+  const gt = useGT();
+  return (count: number) =>
+    gt`${plural(
+      { count },
+      {
+        one: part`${{ count }} reset credit banked`,
+        other: part`${{ count }} reset credits banked`,
+      },
+    )}`;
+}
+
+function BankedResets({ count }: { readonly count: number }) {
+  const label = useBankedResetsLabel();
+  return (
+    <span className="inline-flex items-center gap-0.5 font-semibold text-foreground tabular-nums">
+      <TicketIcon aria-hidden className="size-3" />
+      <span aria-hidden>{count}</span>
+      <span className="sr-only">{label(count)}</span>
+    </span>
   );
 }
 
@@ -1180,6 +1228,9 @@ function PoolSection({
       .toSorted((a, b) => a - b)[0];
     const strip = showAll ? accounts : accounts.slice(0, ACCOUNT_STRIP_LIMIT);
     const single = accounts.length === 1 ? accounts[0]?.account : undefined;
+    const hiddenBanked = accounts
+      .slice(ACCOUNT_STRIP_LIMIT)
+      .reduce((sum, { account }) => sum + bankedResets(account), 0);
     return (
       <section
         ref={sectionRef}
@@ -1272,8 +1323,11 @@ function PoolSection({
                         </>
                       ) : null}
                     </span>
-                  ) : single?.plan ? (
-                    <span>{single.plan}</span>
+                  ) : single ? (
+                    <>
+                      {single.plan ? <span>{single.plan}</span> : null}
+                      {bankedResets(single) ? <BankedResets count={bankedResets(single)} /> : null}
+                    </>
                   ) : null}
                 </span>
                 {multi ? (
@@ -1308,6 +1362,7 @@ function PoolSection({
                           : gt({ context: "accounts hidden from the list" })`+${{
                               count: accounts.length - ACCOUNT_STRIP_LIMIT,
                             }}`}
+                        {!showAll && hiddenBanked ? <BankedResets count={hiddenBanked} /> : null}
                       </Button>
                     ) : null}
                   </div>
