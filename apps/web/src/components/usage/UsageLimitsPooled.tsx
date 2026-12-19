@@ -566,6 +566,23 @@ function accountPayload(
 
 const FOOTER_PLAN_LIMIT = 4;
 
+/** Plans by account count, with the words every plan name starts with dropped ("Claude Max 5x" to "Max 5x"). */
+function planCounts(accounts: readonly LimitAccount[]): [string, number][] {
+  const counts = new Map<string, number>();
+  for (const { plan } of accounts) if (plan) counts.set(plan, (counts.get(plan) ?? 0) + 1);
+  const words = [...counts.keys()].map((plan) => plan.split(" "));
+  let shared = 0;
+  while (
+    words.length > 0 &&
+    words.every((plan) => plan.length > shared + 1 && plan[shared] === words[0]![shared])
+  ) {
+    shared += 1;
+  }
+  return [...counts]
+    .map(([plan, count]): [string, number] => [plan.split(" ").slice(shared).join(" "), count])
+    .toSorted((a, b) => b[1] - a[1]);
+}
+
 function bankedResets(account: LimitAccount): number {
   return account.limits.resetCredits?.availableCount ?? 0;
 }
@@ -972,9 +989,8 @@ function PoolWindowLine({
     <span
       className={cn(
         "flex min-w-0 items-center justify-end gap-1.5 truncate text-xs whitespace-nowrap text-muted-foreground tabular-nums",
-        // A narrow card row keeps the refill and drops its time; the account popover still has it.
         stacked &&
-          "text-2xs *:text-muted-foreground [&_[data-duration]]:hidden @min-[17rem]/row:[&_[data-duration]]:inline",
+          "gap-1 text-3xs *:min-w-0 *:text-muted-foreground @min-[17rem]/row:gap-1.5 @min-[17rem]/row:text-2xs",
       )}
     >
       {pinned ? (
@@ -998,7 +1014,7 @@ function PoolWindowLine({
               <span className="min-w-[7ch] grow text-start text-foreground">
                 ↻ +<Var>{nextRefill.restoresPercent}</Var>%
               </span>{" "}
-              <span data-duration className="min-w-[7ch] text-end">
+              <span className="min-w-[7ch] text-end">
                 <Var>{formatDuration(nextRefill.at - now, m)}</Var>
               </span>
             </T>
@@ -1012,7 +1028,7 @@ function PoolWindowLine({
   );
   if (stacked) {
     const labelClassName = cn(
-      "max-w-3/5 shrink-0 truncate text-xs leading-tight text-foreground",
+      "min-w-0 truncate text-xs leading-tight text-foreground",
       pinned && !own && "opacity-40",
     );
     const shown = (
@@ -1031,11 +1047,11 @@ function PoolWindowLine({
           ) : (
             <span className={labelClassName}>{shown}</span>
           )}
-          <span className="ms-auto min-w-0">{trailing}</span>
+          <span className="ms-auto shrink-0">{trailing}</span>
           {paceSlot}
           <span
             className={cn(
-              "text-base leading-none font-semibold tabular-nums",
+              "shrink-0 text-base leading-none font-semibold tabular-nums",
               percent === null && "text-muted-foreground",
             )}
             style={percent === null ? undefined : { color }}
@@ -1278,6 +1294,12 @@ function QuotaDial({
   const stroke = pitch * (windows.length >= 4 ? 0.6 : 0.72);
   const freeRadius = 92 - windows.length * pitch;
   const logo = Math.min(23, freeRadius * 0.55);
+  // Four rings of refill hatching drown the fills, so only the tightest window keeps its band.
+  const tightest = windows.reduce(
+    (best, window, index) =>
+      window.remainingPercent < windows[best]!.remainingPercent ? index : best,
+    0,
+  );
   return (
     <div
       aria-hidden
@@ -1309,7 +1331,11 @@ function QuotaDial({
               c={100}
               r={92 - index * pitch - stroke / 2}
               stroke={stroke}
-              fill={fills[index]!}
+              fill={
+                windows.length >= 4 && index !== tightest
+                  ? { ...fills[index]!, refill: 0 }
+                  : fills[index]!
+              }
               color={ringColor(index)}
               hatchId={`${id}-${index}`}
               mergeCrowd
@@ -1895,6 +1921,14 @@ function PoolSection({
         <span className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
           {pinnedDetails}
         </span>
+      ) : accounts.length > FOOTER_PLAN_LIMIT ? (
+        <span className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-x-2">
+          {planCounts(accounts.map(({ account }) => account)).map(([plan, count]) => (
+            <span key={plan} className="whitespace-nowrap">
+              {plan} <span className="text-foreground">×{count}</span>
+            </span>
+          ))}
+        </span>
       ) : null}
     </div>
   );
@@ -2009,7 +2043,7 @@ function PoolSection({
             <div
               className={cn(
                 "flex min-w-0 flex-col gap-2.5 self-center",
-                !dense && "@min-[54rem]/board:self-start",
+                !dense && "@min-[54rem]/board:self-end",
               )}
             >
               {windows.map((window, index) => {
