@@ -195,6 +195,18 @@ it("rings layout draws each window as a bar of account segments and pins an acco
   await expect.element(page.getByRole("button", { name: /: 80% left, / })).toBeVisible();
 });
 
+it("rings layout opens the account popover when a footer dot is hovered", async () => {
+  await page.viewport(1280, 800);
+  await using _screen = await render(<TwoCodexAccounts layout="rings" />);
+  const emailToggle = page.getByRole("button", { name: "Toggle account email visibility" });
+  await expect.element(page.getByRole("button", { name: /: 30% left$/ })).toBeVisible();
+  await expect.element(emailToggle).not.toBeInTheDocument();
+
+  await userEvent.hover(page.getByRole("button", { name: /: 30% left$/ }));
+
+  await expect.element(emailToggle).toBeVisible();
+});
+
 it("gauge layout gives each window its own ring whose account arcs open the account popover", async () => {
   await page.viewport(1280, 800);
   await using _screen = await render(<TwoCodexAccounts layout="gauges" />);
