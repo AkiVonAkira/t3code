@@ -489,6 +489,7 @@ function AccountDot({
   color,
   active,
   dimmed = false,
+  payload,
   onHover,
   onPin,
 }: {
@@ -497,11 +498,13 @@ function AccountDot({
   readonly color: string;
   readonly active: boolean;
   readonly dimmed?: boolean;
+  readonly payload: SegmentPayload | null;
   readonly onHover: (key: string | null) => void;
   readonly onPin: () => void;
 }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const gt = useGT();
+  const popover = use(SegmentPopoverContext) ?? undefined;
   const bankedLabel = useBankedResetsLabel();
   const banked = bankedResets(account);
   const name =
@@ -509,7 +512,7 @@ function AccountDot({
     (account.email
       ? accountInitials(account.email)
       : (providerClients.get(account.driver)?.label ?? String(account.driver)));
-  return (
+  const dot = (
     <button
       type="button"
       aria-pressed={active}
@@ -553,6 +556,35 @@ function AccountDot({
       ) : null}
     </button>
   );
+  return payload && popover ? (
+    <PopoverTrigger handle={popover} payload={payload} openOnHover render={dot} />
+  ) : (
+    dot
+  );
+}
+
+function accountPayload(
+  windows: readonly LimitPoolWindow[],
+  account: LimitAccount,
+  redeems: RedeemMap,
+): SegmentPayload | null {
+  let tightest: { window: LimitPoolWindow; own: LimitPoolMember["window"] } | null = null;
+  for (const window of windows) {
+    const own = accountWindow(window, account.key);
+    if (own && (tightest === null || remainingPercent(own) < remainingPercent(tightest.own))) {
+      tightest = { window, own };
+    }
+  }
+  if (!tightest) return null;
+  return {
+    account,
+    window: tightest.own,
+    unlimited: tightest.window.members.some(
+      (member) => member.account.key === account.key && member.unlimited,
+    ),
+    reset: tightest.window.resets.find((reset) => reset.member.account.key === account.key),
+    redeem: redeems.get(account.key) ?? null,
+  };
 }
 
 function bankedResets(account: LimitAccount): number {
@@ -1646,32 +1678,34 @@ function PoolSection({
   const hiddenBanked = accounts
     .slice(ACCOUNT_STRIP_LIMIT)
     .reduce((sum, { account }) => sum + bankedResets(account), 0);
-  const accountStrip = multi ? (
-    <>
-      {strip.map(({ account, left }) => (
-        <AccountDot
-          key={account.key}
-          account={account}
-          left={left}
-          color={accountColor(account, color)}
-          active={focus === account.key}
-          dimmed={focus !== null && focus !== account.key}
-          onHover={setHovered}
-          onPin={() => setPinnedKey((key) => (key === account.key ? null : account.key))}
-        />
-      ))}
-      {accounts.length > ACCOUNT_STRIP_LIMIT ? (
-        <Button size="xs" variant="ghost-muted" onClick={() => setShowAll((value) => !value)}>
-          {showAll
-            ? gt({ context: "collapse the account list" })`Fewer`
-            : gt({ context: "accounts hidden from the list" })`+${{
-                count: accounts.length - ACCOUNT_STRIP_LIMIT,
-              }}`}
-          {!showAll && hiddenBanked ? <BankedResets count={hiddenBanked} /> : null}
-        </Button>
-      ) : null}
-    </>
-  ) : null;
+  const accountStrip = (redeems: RedeemMap) =>
+    multi ? (
+      <>
+        {strip.map(({ account, left }) => (
+          <AccountDot
+            key={account.key}
+            account={account}
+            left={left}
+            payload={accountPayload(windows, account, redeems)}
+            color={accountColor(account, color)}
+            active={focus === account.key}
+            dimmed={focus !== null && focus !== account.key}
+            onHover={setHovered}
+            onPin={() => setPinnedKey((key) => (key === account.key ? null : account.key))}
+          />
+        ))}
+        {accounts.length > ACCOUNT_STRIP_LIMIT ? (
+          <Button size="xs" variant="ghost-muted" onClick={() => setShowAll((value) => !value)}>
+            {showAll
+              ? gt({ context: "collapse the account list" })`Fewer`
+              : gt({ context: "accounts hidden from the list" })`+${{
+                  count: accounts.length - ACCOUNT_STRIP_LIMIT,
+                }}`}
+            {!showAll && hiddenBanked ? <BankedResets count={hiddenBanked} /> : null}
+          </Button>
+        ) : null}
+      </>
+    ) : null;
   const pinnedDetails = pinned ? (
     <>
       <AccountName account={pinned} className="text-foreground" />
@@ -1790,7 +1824,7 @@ function PoolSection({
                       dense && "@min-[54rem]/board:ms-0 @min-[54rem]/board:justify-start",
                     )}
                   >
-                    {accountStrip}
+                    {accountStrip(redeems)}
                   </div>
                 ) : null}
               </div>
@@ -1862,13 +1896,14 @@ function PoolSection({
     </div>
   );
   // Every account, wrapping as needed, so the header keeps room for the provider's name.
-  const footer = (
+  const footer = (redeems: RedeemMap) => (
     <div className="col-span-full flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-2.5 border-t border-border/60 pt-2 pb-1.5 text-2xs text-muted-foreground tabular-nums">
       {accounts.map(({ account, left }) => (
         <AccountDot
           key={account.key}
           account={account}
           left={left}
+          payload={accountPayload(windows, account, redeems)}
           color={accountColor(account, color)}
           active={focus === account.key}
           dimmed={focus !== null && focus !== account.key}
@@ -1921,48 +1956,50 @@ function PoolSection({
         {header}
         <RedeemScope accounts={pool.accounts.filter((account) => account.redeem)}>
           {(redeems) => (
-            <div className="@container/card flex flex-1 flex-col justify-center gap-2">
-              {blocks.map(({ prefix, indexes }) => (
-                <div key={indexes[0]} className="flex flex-col gap-1">
-                  {prefix ? (
-                    <p
-                      aria-hidden
-                      className="text-center text-2xs font-medium text-muted-foreground"
+            <>
+              <div className="@container/card flex flex-1 flex-col justify-center gap-2">
+                {blocks.map(({ prefix, indexes }) => (
+                  <div key={indexes[0]} className="flex flex-col gap-1">
+                    {prefix ? (
+                      <p
+                        aria-hidden
+                        className="text-center text-2xs font-medium text-muted-foreground"
+                      >
+                        {prefix}
+                      </p>
+                    ) : null}
+                    <div
+                      className={cn(
+                        "grid w-full justify-center gap-x-4 gap-y-1",
+                        columns(indexes.length),
+                      )}
                     >
-                      {prefix}
-                    </p>
-                  ) : null}
-                  <div
-                    className={cn(
-                      "grid w-full justify-center gap-x-4 gap-y-1",
-                      columns(indexes.length),
-                    )}
-                  >
-                    {indexes.map((index) => {
-                      const window = windows[index]!;
-                      return (
-                        <WindowGauge
-                          key={windowKey(window)}
-                          window={window}
-                          {...details[index]!}
-                          {...(prefix ? { labelPrefix: prefix } : {})}
-                          fill={windowFill(window, pinned, showUsed, now, redeems)}
-                          color={ringColor(index)}
-                          now={now}
-                          pinned={pinned !== undefined}
-                          dimmed={windowDimmed(window)}
-                          onHoverWindow={setHoveredWindow}
-                          onHoverAccount={setHovered}
-                        />
-                      );
-                    })}
+                      {indexes.map((index) => {
+                        const window = windows[index]!;
+                        return (
+                          <WindowGauge
+                            key={windowKey(window)}
+                            window={window}
+                            {...details[index]!}
+                            {...(prefix ? { labelPrefix: prefix } : {})}
+                            fill={windowFill(window, pinned, showUsed, now, redeems)}
+                            color={ringColor(index)}
+                            now={now}
+                            pinned={pinned !== undefined}
+                            dimmed={windowDimmed(window)}
+                            onHoverWindow={setHoveredWindow}
+                            onHoverAccount={setHovered}
+                          />
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+              {footer(redeems)}
+            </>
           )}
         </RedeemScope>
-        {footer}
       </section>
     );
   }
@@ -2030,10 +2067,10 @@ function PoolSection({
                 );
               })}
             </div>
+            {footer(redeems)}
           </>
         )}
       </RedeemScope>
-      {footer}
     </section>
   );
 }

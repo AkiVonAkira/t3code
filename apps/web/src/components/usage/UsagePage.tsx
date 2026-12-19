@@ -13,7 +13,6 @@ import {
 import {
   CircleAlertIcon,
   ChevronDownIcon,
-  GaugeIcon,
   InfoIcon,
   LayoutGridIcon,
   ListIcon,
@@ -232,7 +231,8 @@ export function UsagePage() {
     ),
   }));
   const metric = preferences.metric;
-  const limitsLayout = preferences.limitsLayout ?? "rings";
+  const limitsLayout =
+    preferences.limitsLayout === "gauges" ? "rings" : (preferences.limitsLayout ?? "rings");
   const showingLimits = metric === "limits";
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [limitsNow, setLimitsNow] = useState(() => Date.now());
@@ -450,9 +450,6 @@ export function UsagePage() {
     >
       <Toggle value="rings" aria-label={gt`Ring layout`}>
         <LayoutGridIcon className="size-4" aria-hidden />
-      </Toggle>
-      <Toggle value="gauges" aria-label={gt`Gauge layout`}>
-        <GaugeIcon className="size-4" aria-hidden />
       </Toggle>
       <Toggle value="list" aria-label={gt`List layout`}>
         <ListIcon className="size-4" aria-hidden />
