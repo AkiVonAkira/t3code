@@ -1074,11 +1074,7 @@ describe("sidebar thread group rows", () => {
       thread("settled-1", true),
       thread("settled-2", true),
     ]);
-    vi.mocked(useServerConfigs).mockReturnValue(
-      new Map([
-        [proj.environmentId, { environment: { environmentId: proj.environmentId } } as never],
-      ]),
-    );
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([proj.environmentId]));
     vi.mocked(useThreadRouteTarget).mockReturnValue(null);
 
     await using screen = await render(
