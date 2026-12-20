@@ -2043,7 +2043,7 @@ function PoolSection({
             <div
               className={cn(
                 "flex min-w-0 flex-col gap-2.5 self-center",
-                !dense && "@min-[54rem]/board:self-end",
+                !dense && "@min-[54rem]/board:self-start",
               )}
             >
               {windows.map((window, index) => {
