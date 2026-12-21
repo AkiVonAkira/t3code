@@ -75,7 +75,12 @@ import { Button } from "../ui/button";
 import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
-import { useAccountPlans } from "./accountPlans";
+import {
+  activePromotions,
+  useAccountPlans,
+  useUsagePromotions,
+  type UsagePromotion,
+} from "./accountPlans";
 import type { LimitsLayout } from "./usagePagePreferences";
 import { PaceSlot, ResetCreditDialog, barColor, usePaceMark, useResetCredit } from "./UsageLimits";
 import {
@@ -1569,10 +1574,44 @@ function ExternalUsageInfo({ link }: { readonly link: ExternalUsageLink }) {
   );
 }
 
+/** A hub-announced usage boost, such as "2× until Jan 3", beside the provider's name. */
+function PromotionChip({
+  promotion,
+  now,
+}: {
+  readonly promotion: UsagePromotion;
+  readonly now: number;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const endsAt = new Date(promotion.endsAt);
+  const endDay = endsAt.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const endTime = formatUpcomingTimestamp(promotion.endsAt, timestampFormat, now, undefined, m);
+  const multiplier = `${promotion.multiplier}×`;
+  return (
+    <SharedTooltipTrigger
+      render={
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-sm bg-primary/12 px-1.5 py-0.5 text-2xs leading-none text-muted-foreground tabular-nums" />
+      }
+      label={gt({
+        context:
+          "a provider's usage promotion, such as 'Holiday usage: 2× usage until Jan 3, 4:00 PM'",
+      })`${promotion.label}: ${multiplier} usage until ${endTime}`}
+    >
+      <span className="font-semibold text-primary">{multiplier}</span>
+      <T context="when a usage promotion ends, as a short date">
+        until <Var>{endDay}</Var>
+      </T>
+    </SharedTooltipTrigger>
+  );
+}
+
 type PoolSectionProps = {
   readonly pool: LimitPool;
   readonly now: number;
   readonly links: readonly ExternalUsageLink[];
+  readonly promotions: readonly UsagePromotion[];
   readonly dense: boolean;
   readonly layout: LimitsLayout;
 };
@@ -1664,6 +1703,7 @@ function PoolSection({
   pool,
   now,
   links,
+  promotions,
   dense,
   layout,
   dragHandle,
@@ -1903,6 +1943,13 @@ function PoolSection({
       </h2>
       {links.map((link) => (
         <ExternalUsageInfo key={link.driver + link.url} link={link} />
+      ))}
+      {promotions.map((promotion) => (
+        <PromotionChip
+          key={`${promotion.label} ${promotion.endsAt}`}
+          promotion={promotion}
+          now={now}
+        />
       ))}
       <span className="ms-auto flex shrink-0 items-center gap-2.5 text-2xs text-muted-foreground tabular-nums">
         {totalBanked ? <BankedResets count={totalBanked} /> : null}
@@ -2147,6 +2194,7 @@ export function UsageLimitsPooled({
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
   const plans = useAccountPlans();
+  const promotions = useUsagePromotions();
   const pools = sortByProviderOrder(
     collectLimitPools(withAccountPlans(collectLimitAccounts(presentations), plans), now),
     driverOrder,
@@ -2188,6 +2236,7 @@ export function UsageLimitsPooled({
       pool,
       now,
       links: externalLinks.filter((link) => link.driver === pool.driver),
+      promotions: activePromotions(promotions, pool.driver, now),
       dense,
       layout,
     };

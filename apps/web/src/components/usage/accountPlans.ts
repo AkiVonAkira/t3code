@@ -20,11 +20,22 @@ const ForkPlans = Schema.Struct({
       capacity: Schema.Number,
     }),
   ),
+  promotions: Schema.optional(Schema.Array(Schema.Unknown)),
 });
 const decodeForkPlans = Schema.decodeUnknownOption(ForkPlans);
+const UsagePromotion = Schema.Struct({
+  driver: Schema.String,
+  label: Schema.String,
+  multiplier: Schema.Number.check(Schema.isGreaterThan(1)),
+  startsAt: Schema.optional(Schema.String),
+  endsAt: Schema.String,
+});
+export type UsagePromotion = typeof UsagePromotion.Type;
+const decodeUsagePromotion = Schema.decodeUnknownOption(UsagePromotion);
 const PLANS_TIMEOUT_MS = 10_000;
 
 let plans: ReadonlyMap<string, LimitAccountPlan> = new Map();
+let promotions: readonly UsagePromotion[] = [];
 let loadedUrls = "";
 const listeners = new Set<() => void>();
 
@@ -55,8 +66,32 @@ export async function loadAccountPlans(urls: readonly string[], fetchImpl: typeo
       ),
     ),
   );
+  const seen = new Set<string>();
+  promotions = answers
+    .flatMap((answer) => answer?.promotions ?? [])
+    .flatMap((entry) => Option.toArray(decodeUsagePromotion(entry)))
+    .filter((promotion) => {
+      const key = `${promotion.driver} ${promotion.label} ${promotion.endsAt}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
   for (const listener of listeners) listener();
   return plans;
+}
+
+/** Hub-announced promotions for one provider that are running at `now`. */
+export function activePromotions(
+  all: readonly UsagePromotion[],
+  driver: string,
+  now: number,
+): UsagePromotion[] {
+  return all.filter((promotion) => {
+    if (promotion.driver !== driver) return false;
+    const endsAt = Date.parse(promotion.endsAt);
+    const startsAt = promotion.startsAt === undefined ? -Infinity : Date.parse(promotion.startsAt);
+    return endsAt > now && !(startsAt > now);
+  });
 }
 
 /** Plan URLs of the hubs on every connected environment. */
@@ -79,13 +114,26 @@ const subscribe = (listener: () => void) => {
   return () => listeners.delete(listener);
 };
 
-/** Hub-reported plans keyed by `limitAccountPlanKey`, read once per set of hubs. */
-export function useAccountPlans(): ReadonlyMap<string, LimitAccountPlan> {
+function useHubPlanReads() {
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   const urls = connectedForkPlanUrls(presentations).join(" ");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads plans from the cpaxi hubs whenever the set of connected hubs changes
   useEffect(() => {
     if (urls !== loadedUrls) void loadAccountPlans(urls ? urls.split(" ") : []);
   }, [urls]);
+}
+
+/** Hub-reported plans keyed by `limitAccountPlanKey`, read once per set of hubs. */
+export function useAccountPlans(): ReadonlyMap<string, LimitAccountPlan> {
+  useHubPlanReads();
   return useSyncExternalStore(subscribe, () => plans);
+}
+
+/** The promotions from the last hub read that answered. */
+export const currentUsagePromotions = (): readonly UsagePromotion[] => promotions;
+
+/** Usage promotions the hubs announce, such as a provider's 2x holiday campaign. */
+export function useUsagePromotions(): readonly UsagePromotion[] {
+  useHubPlanReads();
+  return useSyncExternalStore(subscribe, currentUsagePromotions);
 }

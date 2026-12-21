@@ -12900,5 +12900,7 @@
   "a202e2569bd75081": "Listvy",
   "3d618ec95d1e455c": "Inte startad: takten visas när första användningen startar periodens klocka",
   "149825f414e80c4e": "Klara",
-  "946196e49bad6204": "Klara"
+  "946196e49bad6204": "Klara",
+  "14bd54d463163a1c": [["_gt_1"], ": ", ["_gt_2"], " användning till ", ["_gt_3"]],
+  "b529f6ce03b80821": ["till ", { "i": 1, "v": "v" }]
 }

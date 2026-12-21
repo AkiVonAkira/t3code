@@ -2,7 +2,7 @@ import type { UsageLimitSourceConfig } from "@t3tools/contracts/settings";
 import { limitAccountPlanKey } from "@t3tools/shared/usageLimits";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { loadAccountPlans } from "./accountPlans";
+import { activePromotions, currentUsagePromotions, loadAccountPlans } from "./accountPlans";
 import { forkPlanUrls } from "./forkQuotaRefresh";
 
 const source = (url: string, enabled = true) =>
@@ -37,5 +37,52 @@ describe("account plans", () => {
       }) as unknown as typeof fetch,
     );
     expect(refused.size).toBe(1);
+  });
+
+  it("reads hub promotions, skips malformed ones, and shows only those running now", async () => {
+    const holiday = {
+      driver: "claudeAgent",
+      label: "Holiday usage",
+      multiplier: 2,
+      endsAt: "2027-01-04T00:00:00Z",
+    };
+    const body = {
+      version: 1,
+      plans: [{ driver: "codex", email: "plus@example.com", plan: "Plus", capacity: 1 }],
+      promotions: [
+        holiday,
+        holiday,
+        {
+          driver: "codex",
+          label: "Later",
+          multiplier: 2,
+          startsAt: "2027-02-01T00:00:00Z",
+          endsAt: "2027-02-08T00:00:00Z",
+        },
+        { driver: "claudeAgent", label: "No end", multiplier: 2 },
+        {
+          driver: "claudeAgent",
+          label: "Not a boost",
+          multiplier: 1,
+          endsAt: "2027-01-04T00:00:00Z",
+        },
+      ],
+    };
+    const plans = await loadAccountPlans(
+      ["https://cpaxi.lan/fork/t3-plans"],
+      vi.fn(async () => Response.json(body)) as unknown as typeof fetch,
+    );
+    expect(plans.size).toBe(1);
+    expect(currentUsagePromotions().map(({ label }) => label)).toEqual(["Holiday usage", "Later"]);
+
+    const dec25 = Date.parse("2026-12-25T12:00:00Z");
+    expect(activePromotions(currentUsagePromotions(), "claudeAgent", dec25)).toEqual([holiday]);
+    expect(activePromotions(currentUsagePromotions(), "codex", dec25)).toEqual([]);
+    expect(
+      activePromotions(currentUsagePromotions(), "claudeAgent", Date.parse(holiday.endsAt)),
+    ).toEqual([]);
+    expect(
+      activePromotions(currentUsagePromotions(), "codex", Date.parse("2027-02-02T00:00:00Z")),
+    ).toHaveLength(1);
   });
 });

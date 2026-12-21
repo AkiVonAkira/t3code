@@ -12626,5 +12626,7 @@
   "a202e2569bd75081": "List layout",
   "3d618ec95d1e455c": "Not started: pace shows after the first use starts the window's clock",
   "149825f414e80c4e": "Settled",
-  "946196e49bad6204": "Settled"
+  "946196e49bad6204": "Settled",
+  "14bd54d463163a1c": [["_gt_1"], ": ", ["_gt_2"], " usage until ", ["_gt_3"]],
+  "b529f6ce03b80821": ["until ", { "i": 1, "v": "v" }]
 }

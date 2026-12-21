@@ -13120,5 +13120,7 @@
   "a202e2569bd75081": "Visualização em lista",
   "3d618ec95d1e455c": "Não iniciado: o ritmo aparece quando o primeiro uso inicia o relógio do período",
   "149825f414e80c4e": "Concluídas",
-  "946196e49bad6204": "Concluídas"
+  "946196e49bad6204": "Concluídas",
+  "14bd54d463163a1c": [["_gt_1"], ": ", ["_gt_2"], " de uso até ", ["_gt_3"]],
+  "b529f6ce03b80821": ["até ", { "i": 1, "v": "v" }]
 }
