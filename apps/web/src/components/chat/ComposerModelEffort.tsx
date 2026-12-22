@@ -545,7 +545,9 @@ function OptionMenu(props: { descriptor: SelectDescriptor; traits: TraitsSelecti
               <MenuRadioItem key={choice.id} value={choice.id} closeOnClick>
                 <span className="flex items-center gap-3">
                   <span className="flex min-w-0 flex-1 flex-col">
-                    <span dir="auto" className="truncate">{choice.label}</span>
+                    <span dir="auto" className="truncate">
+                      {choice.label}
+                    </span>
                     {choice.description ? (
                       <span dir="auto" className="line-clamp-2 text-muted-foreground text-xs">
                         {choice.description}
