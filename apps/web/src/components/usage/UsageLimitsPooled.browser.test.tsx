@@ -16,7 +16,7 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
 import { readUsagePagePreferences, saveUsagePagePreferences } from "./usagePagePreferences";
 
-const now = Date.parse("2026-01-01T00:00:00.000Z");
+const badgeNow = Date.parse("2026-01-01T00:00:00.000Z");
 
 function claude(instanceId: string, usedPercent: number, resetsAt: string): ServerProvider {
   return {
@@ -65,7 +65,7 @@ it.each([
   await using screen = await render(
     <RegistryContext.Provider value={appAtomRegistry}>
       <UsageLimitsPooled
-        now={now}
+        now={badgeNow}
         presentations={
           new Map([
             [
@@ -91,8 +91,8 @@ it.each([
   }).toEqual({ default: defaultBadge, second: secondBadge });
 });
 
-const reorderNow = Date.parse("2026-09-03T12:00:00.000Z");
-const reorderCheckedAt = "2026-09-03T11:59:00.000Z";
+const now = Date.parse("2026-09-03T12:00:00.000Z");
+const checkedAt = "2026-09-03T11:59:00.000Z";
 
 function provider(driver: string, usedPercent: number): ServerProvider {
   return {
@@ -103,12 +103,12 @@ function provider(driver: string, usedPercent: number): ServerProvider {
     version: null,
     status: "ready",
     auth: { status: "authenticated", email: `${driver}@example.com` },
-    checkedAt: reorderCheckedAt,
+    checkedAt,
     models: [],
     slashCommands: [],
     skills: [],
     usageLimits: {
-      checkedAt: reorderCheckedAt,
+      checkedAt,
       windows: [
         {
           id: "five_hour",
@@ -142,7 +142,7 @@ function Limits(props: { readonly saved: string[][] }) {
             ],
           ])
         }
-        now={reorderNow}
+        now={now}
         onReorderDrivers={(next) => {
           props.saved.push([...next]);
           setOrder(next);
