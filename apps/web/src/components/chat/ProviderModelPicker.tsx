@@ -486,7 +486,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       >
         {props.effortSection ? (
           <DockedPickerContext value={{ modelLabel: triggerTitle, entry: activeEntry }}>
-            <div className="flex h-113 max-h-(--available-height) w-screen max-w-[min(27rem,var(--available-width))] flex-col">
+            <div className="flex h-113 max-h-(--available-height) w-screen max-w-[min(27rem,calc(100vw-1rem))] flex-col">
               {picker}
               <div
                 data-model-picker-effort

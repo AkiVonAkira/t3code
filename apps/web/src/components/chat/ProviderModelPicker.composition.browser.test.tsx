@@ -8,6 +8,8 @@ import { createPortal } from "react-dom";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import "~/index.css";
+
 import { act, render } from "../../../test/render";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { OwnerWindowContext } from "../../lib/ownerWindow";
@@ -262,4 +264,46 @@ it("sets a model's effort from its row and applies it when that model is picked"
   await userEvent.hover(page.getByRole("option", { name: /Original model/ }));
   await userEvent.click(levelBar(/Original model/, "high"));
   await expect.element(selected).toHaveTextContent("original effort=high");
+});
+
+it.each([
+  [1416, 549],
+  [380, 800],
+])("opens the docked picker over its trigger and on screen at %ipx wide", async (width, height) => {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await page.viewport(width, height);
+  await using _screen = await render(
+    <div style={{ display: "flex", justifyContent: "flex-end", width: "100vw", paddingTop: 320 }}>
+      <ProviderModelPicker
+        environmentId={null}
+        activeInstanceId={instanceId}
+        model="original"
+        lockedProvider={null}
+        instanceEntries={effortEntries}
+        keybindings={[]}
+        modelOptionsByInstance={new Map([[instanceId, effortModels]])}
+        triggerAriaLabel="Choose model"
+        effortSection={<div>Effort</div>}
+        onInstanceModelChange={() => {}}
+      />
+    </div>,
+  );
+  try {
+    const trigger = page.getByRole("button", { name: "Choose model" });
+    await trigger.click();
+    await expect.element(page.getByPlaceholder("Search models...")).toHaveFocus();
+    const popup = page.getByRole("dialog", { name: "Choose model" }).element();
+    const triggerBox = trigger.element().getBoundingClientRect();
+    await expect
+      .poll(() => {
+        const box = popup.getBoundingClientRect();
+        return {
+          overTrigger: box.left <= triggerBox.right && box.right >= triggerBox.left,
+          onScreen: box.left >= 0 && box.right <= width,
+        };
+      })
+      .toEqual({ overTrigger: true, onScreen: true });
+  } finally {
+    await page.viewport(viewport.width, viewport.height);
+  }
 });
