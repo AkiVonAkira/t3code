@@ -265,7 +265,7 @@ import {
   useThreadHandoffBannerItem,
 } from "./chat/ThreadHandoffBanner";
 import { BranchToolbar, type BranchToolbarHandle } from "./BranchToolbar";
-import { finalStepFor, latestTurnTotals, useTokenStats } from "./chat/tokenStats";
+import { finalStepSelector, latestTurnTotals, useTokenStats } from "./chat/tokenStats";
 import { ScreenshotExportHeaderButton } from "./chat/ThreadScreenshotExport";
 import { ComposerContextPermissions } from "./ComposerContextPermissions";
 import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
@@ -1263,16 +1263,19 @@ export default function ChatView(props: ChatViewProps) {
   })();
   const activeThreadRef = useActiveThreadRef(activeThread);
   const activeThreadKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
-  const tokenStats = useTokenStats(
-    activeThreadLiveTokenUsage,
-    activeThreadKey,
-    finalStepFor(
+  const finalStep = useQuietThreadVisibleTurnItemsValue(
+    routeThreadDetailRef,
+    finalStepSelector(
       activeProviderThread?.driver,
       serverProjection?.providerTurns.find(
         (turn) => turn.tokenUsage === activeThreadLiveTokenUsage,
       ),
-      serverVisibleTurnItems ?? [],
     ),
+  );
+  const tokenStats = useTokenStats(
+    activeThreadLiveTokenUsage,
+    activeThreadKey,
+    finalStep,
     latestTurnTotals(serverProjection?.providerTurns ?? [], activeProviderThread?.id),
   );
   const activeEnvironmentServerBrowser = useEnvironmentSupportsServerBrowser(

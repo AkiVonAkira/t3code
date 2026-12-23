@@ -1,4 +1,4 @@
-import type { OrchestrationV2ProviderTurnTokenUsage } from "@t3tools/contracts";
+import type { OrchestrationV2ProviderTurnTokenUsage } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import { useState } from "react";
 
@@ -127,6 +127,26 @@ export function finalStepFor(
   if (driver !== "opencode" && driver !== "codex") return null;
   const seconds = finalStepSeconds(...args);
   return seconds === null ? null : { seconds, addsReasoning: driver === "opencode" };
+}
+
+type FinalStepTurn = Parameters<typeof finalStepSeconds>[0];
+type FinalStepSelector = (entries: Parameters<typeof finalStepSeconds>[1]) => FinalStep | null;
+
+const selectNoFinalStep: FinalStepSelector = () => null;
+const finalStepSelectors = new WeakMap<object, FinalStepSelector>();
+
+/** `finalStepFor` as a row selector that keeps its identity while the turn does. */
+export function finalStepSelector(
+  driver: string | undefined,
+  turn: FinalStepTurn,
+): FinalStepSelector {
+  if (turn?.status !== "completed") return selectNoFinalStep;
+  let select = finalStepSelectors.get(turn);
+  if (select === undefined) {
+    select = (entries) => finalStepFor(driver, turn, entries);
+    finalStepSelectors.set(turn, select);
+  }
+  return select;
 }
 
 type TurnTotals = {
