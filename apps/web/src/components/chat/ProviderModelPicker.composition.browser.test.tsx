@@ -268,8 +268,9 @@ it("sets a model's effort from its row and applies it when that model is picked"
 
 it.each([
   [1416, 549],
+  [1280, 800],
   [380, 800],
-])("opens the docked picker over its trigger and on screen at %ipx wide", async (width, height) => {
+])("opens the docked picker over its trigger and on screen at %ix%i", async (width, height) => {
   const viewport = { width: window.innerWidth, height: window.innerHeight };
   await page.viewport(width, height);
   await using _screen = await render(
@@ -299,10 +300,11 @@ it.each([
         const box = popup.getBoundingClientRect();
         return {
           overTrigger: box.left <= triggerBox.right && box.right >= triggerBox.left,
-          onScreen: box.left >= 0 && box.right <= width,
+          onScreen: box.left >= 0 && box.right <= width && box.top >= 0 && box.bottom <= height,
+          fullHeight: box.height > 400,
         };
       })
-      .toEqual({ overTrigger: true, onScreen: true });
+      .toEqual({ overTrigger: true, onScreen: true, fullHeight: true });
   } finally {
     await page.viewport(viewport.width, viewport.height);
   }

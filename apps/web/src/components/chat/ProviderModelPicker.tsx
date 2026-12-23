@@ -486,7 +486,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       >
         {props.effortSection ? (
           <DockedPickerContext value={{ modelLabel: triggerTitle, entry: activeEntry }}>
-            <div className="flex h-113 max-h-(--available-height) w-screen max-w-[min(27rem,calc(100vw-1rem))] flex-col">
+            {/* Capped by the window, not --available-*: Base UI sets those to max-content while it
+                measures, which would shrink this box and place the popup for the wrong size. */}
+            <div className="flex h-113 max-h-[calc(100dvh-1rem)] w-screen max-w-[min(27rem,calc(100vw-1rem))] flex-col">
               {picker}
               <div
                 data-model-picker-effort
