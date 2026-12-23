@@ -7,6 +7,7 @@ import {
   cacheHitPercent,
   finalStepFor,
   finalStepSeconds,
+  finalStepSelector,
   latestTurnTotals,
   nextTokenStats,
 } from "./tokenStats";
@@ -142,6 +143,15 @@ describe("OpenCode final step", () => {
       293 / 4.917,
       3,
     );
+  });
+
+  it("reads the final step through one selector per turn", () => {
+    const select = finalStepSelector("codex", turn);
+    expect(finalStepSelector("codex", turn)).toBe(select);
+    expect(select(entries)).toEqual(finalStepFor("codex", turn, entries));
+    const running = finalStepSelector("codex", { ...turn, status: "running" });
+    expect(running(entries)).toBeNull();
+    expect(finalStepSelector("codex", undefined)).toBe(running);
   });
 
   it("leaves Claude to its own start and end samples", () => {
