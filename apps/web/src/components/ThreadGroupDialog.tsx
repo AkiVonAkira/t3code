@@ -248,9 +248,7 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
   const offered = (list: typeof groups) =>
     request.kind === "add"
       ? list
-          .filter(
-            (g) => pendingThreads.some((t) => t.group?.id !== g.group.id) && matchesSearch(g),
-          )
+          .filter((g) => pendingThreads.some((t) => t.group?.id !== g.group.id) && matchesSearch(g))
           .map((g) => g.group)
       : [];
   const offeredOpen = offered(groups);
