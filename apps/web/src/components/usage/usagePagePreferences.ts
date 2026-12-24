@@ -3,11 +3,16 @@ import * as Schema from "effect/Schema";
 
 import { getLocalStorageItem, setLocalStorageItem } from "../../hooks/useLocalStorage";
 
+/** Rings is the concentric dial per provider, gauges one ring per window. */
+export const LIMITS_LAYOUTS = ["rings", "gauges", "list"] as const;
+export type LimitsLayout = (typeof LIMITS_LAYOUTS)[number];
+
 const STORAGE_KEY = "t3code:usage-page-preferences:v1";
 const UsagePagePreferencesSchema = Schema.Struct({
   metric: Schema.Literals(["cost", "tokens", "limits"]),
   windowDays: Schema.Literals([1, 7, 30, 90]),
   hiddenProviders: Schema.optional(Schema.Array(UsageProviderKind)),
+  limitsLayout: Schema.optional(Schema.Literals(LIMITS_LAYOUTS)),
 });
 export type UsagePagePreferences = typeof UsagePagePreferencesSchema.Type;
 

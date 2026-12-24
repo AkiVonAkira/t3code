@@ -21,6 +21,7 @@ import {
   resolveNewThreadModelSelection,
   unshownFailedHubAccounts,
 } from "./usageLimits.ts";
+import { collectLimitNotices } from "./usageLimitsCopy.ts";
 
 const now = Date.parse("2026-09-03T12:00:00.000Z");
 
@@ -660,6 +661,155 @@ describe("pools", () => {
     expect(sources.at(-1)?.quotaAccounts?.[0]?.label).toBe("2026-09-03T11:30:00.000Z");
   });
 
+  it("pools HTTP quota accounts bound to an instance under its driver, one segment each", () => {
+    const antigravity = provider({
+      driver: ProviderDriverKind.make("antigravity"),
+      instanceId: ProviderInstanceId.make("antigravity"),
+    });
+    const instanceId = ProviderInstanceId.make("antigravity");
+    const windows = (gemini: number) => [
+      { id: "gemini-5h", kind: "session" as const, label: "Gemini 5h", usedPercent: gemini },
+      {
+        id: "gemini-weekly",
+        kind: "weekly" as const,
+        label: "Gemini 7d",
+        usedPercent: 60,
+        resetsAt: "2026-09-07T12:00:00.000Z",
+      },
+    ];
+    const quota = (at: string, gemini: number) => ({
+      ...source,
+      id: UsageLimitSourceId.make("antigravity-quota"),
+      kind: "http" as const,
+      label: "Antigravity quota",
+      endpoint: "https://proxy.example.test/fork/t3-quota",
+      checkedAt: at,
+      accounts: [],
+      quotaAccounts: [
+        { id: "g", label: "g•••@k•••", providerInstanceId: instanceId, windows: windows(gemini) },
+        { id: "s", label: "s•••@g•••", providerInstanceId: instanceId, windows: windows(0) },
+        { id: "loose", label: "Unbound", windows: windows(10) },
+      ],
+    });
+    const input = new Map([
+      [
+        EnvironmentId.make("env-a"),
+        {
+          ...laptop,
+          serverConfig: { providers: [antigravity], usageLimitSources: [quota(checkedAt, 1)] },
+        },
+      ],
+      [
+        EnvironmentId.make("env-b"),
+        {
+          entry: { target: { label: "Desktop" } },
+          serverConfig: {
+            providers: [antigravity],
+            usageLimitSources: [quota("2026-09-03T11:30:00.000Z", 20)],
+          },
+        },
+      ],
+    ]);
+
+    const accounts = collectLimitAccounts(input);
+    expect(accounts.map((account) => [account.driver, account.email])).toEqual([
+      ["antigravity", "g•••@k•••"],
+      ["antigravity", "s•••@g•••"],
+    ]);
+    // The newer reading wins when both environments report the shared source.
+    expect(accounts[0]?.limits.windows[0]).toMatchObject({
+      usedPercent: 20,
+      windowDurationMins: 300,
+    });
+    expect(accounts[0]?.limits.windows[1]?.windowDurationMins).toBe(7 * 24 * 60);
+
+    const pools = collectLimitPools(accounts, now);
+    expect(pools).toHaveLength(1);
+    expect(pools[0]?.windows.map((pool) => pool.members.length)).toEqual([2, 2]);
+
+    expect(
+      collectHttpQuotaSources(input).map((listed) =>
+        listed.quotaAccounts?.map((account) => account.label),
+      ),
+    ).toEqual([["Unbound"]]);
+  });
+
+  it("drops a failed probe's notice when bound HTTP quota accounts show the instance", () => {
+    const failed = provider({
+      driver: ProviderDriverKind.make("antigravity"),
+      instanceId: ProviderInstanceId.make("antigravity"),
+      displayName: "Antigravity",
+      usageLimits: {
+        checkedAt,
+        windows: [],
+        unavailable: { reason: "probeFailed" as const, message: "Could not read." },
+      },
+    });
+    const quota = (providerInstanceId?: ProviderInstanceId) => ({
+      ...source,
+      kind: "http" as const,
+      label: "Gateway",
+      accounts: [],
+      quotaAccounts: [
+        {
+          id: "a",
+          label: "a•••@e•••",
+          ...(providerInstanceId ? { providerInstanceId } : {}),
+          windows: [window],
+        },
+      ],
+    });
+    const notices = (sources: ReturnType<typeof quota>[]) =>
+      collectLimitNotices(
+        new Map([
+          [
+            EnvironmentId.make("env-a"),
+            { ...laptop, serverConfig: { providers: [failed], usageLimitSources: sources } },
+          ],
+        ]),
+      );
+    expect(notices([quota(ProviderInstanceId.make("antigravity"))])).toEqual([]);
+    expect(notices([quota()])).toEqual(["Antigravity: Could not read."]);
+  });
+
+  it("keeps HTTP quota accounts in the list when their instance is off", () => {
+    const quota = {
+      ...source,
+      kind: "http" as const,
+      label: "Gateway",
+      endpoint: "https://proxy.example.test/quota",
+      accounts: [],
+      quotaAccounts: [
+        {
+          id: "a",
+          label: "a•••@e•••",
+          providerInstanceId: ProviderInstanceId.make("antigravity"),
+          windows: [window],
+        },
+      ],
+    };
+    const input = new Map([
+      [
+        EnvironmentId.make("env-a"),
+        {
+          ...laptop,
+          serverConfig: {
+            providers: [
+              provider({
+                driver: ProviderDriverKind.make("antigravity"),
+                instanceId: ProviderInstanceId.make("antigravity"),
+                enabled: false,
+              }),
+            ],
+            usageLimitSources: [quota],
+          },
+        },
+      ],
+    ]);
+    expect(collectLimitAccounts(input)).toEqual([]);
+    expect(collectHttpQuotaSources(input)).toHaveLength(1);
+  });
+
   it("names a failed account of a hub shared by two environments once", () => {
     const hub = {
       ...source,
@@ -814,11 +964,55 @@ describe("pools", () => {
     // Pro 20x holds 20 of the pool's 21 capacity parts.
     expect(pooledWeekly?.remainingPercent).toBe(5);
     expect(
+      [...(pooledWeekly?.shares ?? [])].map(([key, share]) => [key.split(":").at(-1), share]),
+    ).toEqual(
+      expect.arrayContaining([
+        ["pro", 20 / 21],
+        ["plus", 1 / 21],
+      ]),
+    );
+    expect(
       pooledWeekly?.resets.map(({ member, restoresPercent }) => [
         member.account.email,
         restoresPercent,
       ]),
     ).toContainEqual(["pro@example.com", 95]);
+  });
+
+  it("weights Claude accounts by their plan label", () => {
+    const accounts = collectLimitAccounts(
+      new Map([
+        [
+          EnvironmentId.make("env-a"),
+          {
+            ...laptop,
+            serverConfig: {
+              providers: [],
+              usageLimitSources: [
+                {
+                  ...source,
+                  accounts: [
+                    ["max", "Claude Ultra Subscription", 0],
+                    ["hub", "Claude Subscription", 100],
+                  ].map(([id, plan, usedPercent]) => ({
+                    id: String(id),
+                    email: `${id}@example.com`,
+                    driver: ProviderDriverKind.make("claudeAgent"),
+                    plan: String(plan),
+                    usageLimits: {
+                      checkedAt,
+                      windows: [{ ...weekly, id: "seven_day", usedPercent: Number(usedPercent) }],
+                    },
+                  })),
+                },
+              ],
+            },
+          },
+        ],
+      ]),
+    );
+    // "Claude Subscription" names no tier, so it counts as Pro: Max 20x full beside it is 20 of 21.
+    expect(collectLimitPools(accounts, now)[0]?.windows[0]?.remainingPercent).toBe(95);
   });
 
   it("pools windows by id across accounts and orders resets by when they land", () => {
@@ -1036,6 +1230,37 @@ describe("pooled account columns", () => {
       });
     },
   );
+
+  it("counts a Codex account with only a weekly window as untouched session quota", () => {
+    const codex = (key: string, plan: string, windows: LimitAccount["limits"]["windows"]) => ({
+      ...account(key, windows),
+      driver: ProviderDriverKind.make("codex"),
+      plan,
+    });
+    const [pool] = collectLimitPools(
+      [
+        codex("plus", "ChatGPT Plus Subscription", [
+          { ...window, id: "primary", usedPercent: 100 },
+          { ...weekly, id: "secondary", usedPercent: 40 },
+        ]),
+        codex("pro", "ChatGPT Pro 100 Subscription", [
+          { ...weekly, id: "secondary", usedPercent: 10 },
+        ]),
+        codex("blocked", "ChatGPT Plus Subscription", [
+          { ...weekly, id: "secondary", usedPercent: 100 },
+        ]),
+      ],
+      now,
+    );
+    const session = pool?.windows.find((row) => row.kind === "session");
+    // Plus 1 spent, Pro 5 uncapped, blocked Plus 1 spent: 5 of 7 parts left.
+    expect.soft(session?.remainingPercent).toBe(71);
+    expect(
+      Object.fromEntries(
+        session?.members.map((member) => [member.account.key, member.unlimited ?? false]) ?? [],
+      ),
+    ).toEqual({ plus: false, pro: true, blocked: false });
+  });
 
   it("excludes weekly-blocked sessions from the pool without changing snapshots or model allowances", () => {
     const blocked = account("blocked", [
