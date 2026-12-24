@@ -312,7 +312,7 @@ it("remembers the gauge layout and still reads a saved ring or list choice", () 
   localStorage.removeItem(key);
 });
 
-it("list layout shows banked resets on an account's dot and beside a lone account's plan", async () => {
+it("list layout gives every account a dot with its banked resets, even a lone one", async () => {
   const banked = (base: ServerProvider, count: number): ServerProvider => ({
     ...base,
     usageLimits: { ...base.usageLimits!, resetCredits: { availableCount: count } },
@@ -343,7 +343,9 @@ it("list layout shows banked resets on an account's dot and beside a lone accoun
   await expect
     .element(page.getByRole("button", { name: /: 0% left, 2 reset credits banked$/ }))
     .toBeVisible();
-  await expect.element(page.getByText("1 reset credit banked")).toBeInTheDocument();
+  await expect
+    .element(page.getByRole("button", { name: /: 70% left, 1 reset credit banked$/ }))
+    .toBeVisible();
 });
 
 it("keeps a pace column on every row and marks a window nobody has used as not started", async () => {
