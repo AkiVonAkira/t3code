@@ -1,4 +1,4 @@
-import { isThreadMoveMessage } from "@t3tools/contracts";
+import { isThreadMoveMessage } from "@t3tools/contracts/orchestratorMcp";
 import { create } from "zustand";
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
 
