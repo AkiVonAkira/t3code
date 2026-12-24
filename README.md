@@ -1,3 +1,65 @@
+# Usage Limits panel (T3 Code fork)
+
+This branch is T3 Code `v0.1.18-nightly.20261224.6720` with a redesigned **Limits** tab in the Usage dialog. It changes only the web frontend, so you can load it into the T3 Code desktop app as a custom frontend. Everything below the line is the upstream T3 Code README.
+
+![Limits in the ring layout: one card per provider with a ring and a bar for each limit window, and each account's badge and plan underneath](./.github/readme/usage-limits/rings.webp)
+
+## What it shows
+
+- **One card per provider.** Every account you are signed in to for that provider (Claude, Codex, Antigravity, Grok Build, OpenCode and the rest) is pooled into one card. The header says how many accounts can still take work, such as `1/2 usable`.
+- **Rings or List.** The toggle next to Cost / Tokens / Limits switches between ring cards and full-width bars. The choice is remembered.
+- **One row per limit window.** Session, Weekly, and model windows such as Fable each get a row with the pooled percent left, the time until the next reset, and `↻ +N%`, the share of the pool that comes back at that reset.
+- **What comes back.** The hatched part of a bar or ring is the quota the next reset returns.
+- **Pace.** The white notch marks where an even pace would leave you right now. An icon on each row says whether you are using the window faster or slower than that. A window nobody has touched yet shows a clock instead, because its timer has not started.
+- **Accounts.** Every account is a badge with its initials inside a ring of what it has left. Click a badge or its part of a bar for that account's plan, reset time, even pace, and what its reset restores. Claude and Codex accounts are weighted by their plan, so a Max account counts for more than a Pro account.
+- **Many accounts.** Cards with more accounts than fit fold the small ones into a `+N` segment and count the plans in the footer.
+- **Banked resets.** An account that holds reset credits T3 Code reports shows their count next to its badge, and you can use one from the account's popover.
+- **Hover to focus.** Hover or focus a ring or a row to light that window and dim the rest of the card. Hover an account badge to light that account.
+- **Reorder.** Drag a card by its grip to change the provider order. The order is saved to your server settings.
+- **No emails on screen.** Accounts show as initials with the plan name, in the Usage dialog and in the thread details panel. Emails stay blurred unless you click to reveal one.
+
+![Hovering the Claude Session row lights that window and dims the card's other rings and rows](./.github/readme/usage-limits/rings-hover.webp)
+
+![An account's popover: its plan, what is left, when it resets, the even pace, and what the reset restores, with the email blurred](./.github/readme/usage-limits/account.webp)
+
+![The List layout: one bar per window, split by account, with the pace notch and the reset time on the right](./.github/readme/usage-limits/list.webp)
+
+![Ten accounts per provider: small accounts fold into one segment and the footer counts plans](./.github/readme/usage-limits/many-accounts.webp)
+
+<p align="center"><img src="./.github/readme/usage-limits/phone.webp" width="360" alt="The ring layout on a phone-width window" /></p>
+
+The screenshots use the built-in demo data. To see it in a dev build, open `/usage?fixture=limits&providers=6`, or add `&accounts=10` for many accounts.
+
+## Use it in the desktop app
+
+The desktop app must be T3 Code `0.1.18-nightly.20261224.6720`, or a version whose frontend still matches it. Check **About T3 Code**.
+
+1. Clone this branch and build the web app. You need [Vite+](./docs/operations/00_development.md) (`vp`).
+
+   ```sh
+   git clone --branch usage-limits https://github.com/AkiVonAkira/t3code.git t3code-usage-limits
+   cd t3code-usage-limits
+   vp i
+   cd apps/web
+   vp build
+   ```
+
+2. In the desktop app, open **View → Use Custom Frontend…** (on Windows and Linux, tap **Alt** to show the menu).
+3. Choose **Browse…**, pick the `apps/web/dist` folder, then **Trust and Use**.
+4. Open **Usage** and pick **Limits**.
+
+To go back, use **View → Restore Bundled Frontend**. The full guide, including how to keep a fork current when the app updates, is [Custom frontends on desktop](./docs/user/custom-frontends.md).
+
+## Where the code is
+
+- [`apps/web/src/components/usage/UsageLimitsPooled.tsx`](./apps/web/src/components/usage/UsageLimitsPooled.tsx): the ring and list cards, hover focus, and reorder.
+- [`apps/web/src/components/usage/UsageLimits.tsx`](./apps/web/src/components/usage/UsageLimits.tsx): pace icons and shared rows.
+- [`apps/web/src/components/usage/usagePagePreferences.ts`](./apps/web/src/components/usage/usagePagePreferences.ts): the saved layout choice.
+- [`packages/shared/src/usageLimits.ts`](./packages/shared/src/usageLimits.ts): pooling accounts and plan weights.
+- [`apps/web/src/components/chat/ThreadDetailsUsage.tsx`](./apps/web/src/components/chat/ThreadDetailsUsage.tsx): limits in the thread details panel.
+
+---
+
 <p align="center">
   <a href="https://t3.codes">
     <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="T3 Code logo" />
