@@ -41,6 +41,13 @@ export function forkPlanUrls(
   return forkQuotaRouteUrls(sources, "/fork/t3-plans");
 }
 
+/** Banked reset URLs (`/fork/t3-resets`) beside each enabled cpaxi-style quota source. */
+export function forkResetUrls(
+  sources: Readonly<Record<string, UsageLimitSourceConfig>> | undefined,
+): string[] {
+  return forkQuotaRouteUrls(sources, "/fork/t3-resets");
+}
+
 /**
  * Asks each source to read plan usage now, then runs `refresh`. The POST is opaque (no-cors), so
  * a source that is down or slow only delays the refresh, up to the timeout.

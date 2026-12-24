@@ -94,9 +94,10 @@ export function activePromotions(
   });
 }
 
-/** Plan URLs of the hubs on every connected environment. */
-export function connectedForkPlanUrls(
+/** URLs of one cpaxi route on the hubs of every connected environment. */
+export function connectedForkUrls(
   presentations: ReadonlyMap<EnvironmentId, { readonly connection: { readonly phase: string } }>,
+  routeUrls: typeof forkPlanUrls,
 ): string[] {
   const urls = new Set<string>();
   for (const [environmentId, presentation] of presentations) {
@@ -104,7 +105,7 @@ export function connectedForkPlanUrls(
     const sources = appAtomRegistry.get(
       serverEnvironment.settingsValueAtom(environmentId),
     )?.usageLimitSources;
-    for (const url of forkPlanUrls(sources)) urls.add(url);
+    for (const url of routeUrls(sources)) urls.add(url);
   }
   return [...urls].toSorted();
 }
@@ -116,7 +117,7 @@ const subscribe = (listener: () => void) => {
 
 function useHubPlanReads() {
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
-  const urls = connectedForkPlanUrls(presentations).join(" ");
+  const urls = connectedForkUrls(presentations, forkPlanUrls).join(" ");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads plans from the cpaxi hubs whenever the set of connected hubs changes
   useEffect(() => {
     if (urls !== loadedUrls) void loadAccountPlans(urls ? urls.split(" ") : []);
