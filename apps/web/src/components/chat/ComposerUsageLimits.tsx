@@ -1,4 +1,5 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import type { UsageLimitsReport } from "@t3tools/contracts/providerUsageLimits";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
@@ -11,6 +12,7 @@ import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { providerClients } from "../settings/providerDriverMeta";
 import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
+import { hubResetsFor, useHubResets } from "../usage/hubResets";
 import { LimitWindows, ResetCredits } from "../usage/UsageLimits";
 import { ComposerBanner } from "./ComposerBanner";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
@@ -138,14 +140,23 @@ function UsageLimitsBannerBody({
   readonly environmentId: EnvironmentId;
 }) {
   const messages = useMessages();
+  const hubResets = useHubResets();
   const now = Date.parse(report.createdAt);
   return (
     <ComposerBanner.Scroll>
       <ComposerBanner.Body className="flex flex-col gap-2 pt-1 pb-1.5 pe-2">
         {report.accounts.map((account) => {
+          const hubCredits = hubResetsFor(account, account.limits, hubResets);
+          const resetCredits = account.limits.resetCredits ?? hubCredits;
           const resetCreditInput =
-            account.resetCreditInput ??
-            (account.instanceId ? { instanceId: account.instanceId } : undefined);
+            hubCredits?.nextCreditId !== undefined
+              ? {
+                  sourceId: UsageLimitSourceId.make("cpaxi"),
+                  accountId: account.id,
+                  creditId: hubCredits.nextCreditId,
+                }
+              : (account.resetCreditInput ??
+                (account.instanceId ? { instanceId: account.instanceId } : undefined));
           const notice = limitsNotice(account.limits, messages);
           const externalUsage = account.limits.externalUsage;
           return (
@@ -176,11 +187,11 @@ function UsageLimitsBannerBody({
                   <T>Manage usage</T>
                 </Button>
               ) : null}
-              {resetCreditInput && account.limits.resetCredits ? (
+              {resetCreditInput && resetCredits ? (
                 <ResetCredits
                   environmentId={environmentId}
                   input={resetCreditInput}
-                  credits={account.limits.resetCredits}
+                  credits={resetCredits}
                   now={now}
                 />
               ) : null}

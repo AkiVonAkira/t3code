@@ -82,6 +82,7 @@ import {
   type UsagePromotion,
 } from "./accountPlans";
 import type { LimitsLayout } from "./usagePagePreferences";
+import { useHubResets, withHubResetPresentations } from "./hubResets";
 import { PaceSlot, ResetCreditDialog, barColor, usePaceMark, useResetCredit } from "./UsageLimits";
 import {
   collectExternalUsageLinks,
@@ -478,7 +479,7 @@ function RedeemAccount({
         disabled={!redeem.canManageProviders}
       />
       {redeem.busyKey !== null || redeem.status ? (
-        <span role="status" className="text-xs text-muted-foreground">
+        <span role="status" className="col-span-full text-xs text-muted-foreground">
           <AccountName account={account} className="font-medium text-foreground" />{" "}
           {redeem.busyKey !== null ? gt`Using reset credit…` : redeem.status}
         </span>
@@ -2154,7 +2155,7 @@ function PoolSection({
 }
 
 export function UsageLimitsPooled({
-  presentations,
+  presentations: reportedPresentations,
   now,
   layout = "list",
   onReorderDrivers,
@@ -2172,7 +2173,8 @@ export function UsageLimitsPooled({
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
-  const savedDriverOrder = providerDriverOrder(presentations);
+  const presentations = withHubResetPresentations(reportedPresentations, useHubResets());
+  const savedDriverOrder = providerDriverOrder(reportedPresentations);
   const savedKey = savedDriverOrder.join(",");
   // A dragged order shows until the saved order it was made from changes.
   const [pendingDriverOrder, setPendingDriverOrder] = useState<{

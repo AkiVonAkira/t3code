@@ -12,7 +12,7 @@ import { UsageProviderKind } from "@t3tools/contracts/usage";
 import { useAtomValue } from "@effect/atom-react";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import type { EnvironmentPresentationWithProviders } from "@t3tools/client-runtime/state/presentation";
-import { resetCreditFailureText } from "@t3tools/client-runtime/state/usage";
+import { refreshUsageLimits, resetCreditFailureText } from "@t3tools/client-runtime/state/usage";
 import {
   type LimitPace,
   paceOf,
@@ -55,6 +55,7 @@ import {
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
+import { claimHubReset, isHubResetCredit } from "./hubResets";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
 import type { LimitsLayout } from "./usagePagePreferences";
 import { formatResetsIn, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
@@ -334,6 +335,9 @@ const OUTCOME_TEXT: Record<ProviderConsumeResetCreditOutcome, string> = {
 export function useResetCredit(environmentId: EnvironmentId) {
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const consume = useAtomCommand(serverEnvironment.consumeResetCredit, { reportFailure: false });
+  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
+    reportFailure: false,
+  });
   const m = useMessages();
   // Kept after close so the dialog's text survives its exit animation.
   const [choice, setChoice] = useState<ResetCreditChoice | null>(null);
@@ -346,6 +350,19 @@ export function useResetCredit(environmentId: EnvironmentId) {
     if (!choice || !readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
     setBusyKey(choice.key);
     setStatus(null);
+    if (isHubResetCredit(choice.input.creditId)) {
+      const claim = await claimHubReset(choice.input.creditId);
+      setBusyKey(null);
+      setStatus(
+        "outcome" in claim
+          ? m(OUTCOME_TEXT[claim.outcome])
+          : (claim.error ?? m(msg("Could not use the reset credit."))),
+      );
+      void refreshUsageLimits(environmentId, () =>
+        refreshProviders({ environmentId, input: { limitsOnly: true, fresh: true } }),
+      );
+      return;
+    }
     const result = await consume({ environmentId, input: choice.input });
     setBusyKey(null);
     if (result._tag === "Success") {

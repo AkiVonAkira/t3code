@@ -48,8 +48,14 @@ import { useOrderWhileOpen } from "../../hooks/useOrderWhileOpen";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { resolveHour12 } from "../../timestampFormat";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { connectedForkPlanUrls, loadAccountPlans } from "./accountPlans";
-import { forkQuotaRefreshUrls, refreshWithForkQuota } from "./forkQuotaRefresh";
+import { connectedForkUrls, loadAccountPlans } from "./accountPlans";
+import {
+  forkPlanUrls,
+  forkQuotaRefreshUrls,
+  forkResetUrls,
+  refreshWithForkQuota,
+} from "./forkQuotaRefresh";
+import { loadHubResets } from "./hubResets";
 import { environmentPresentations } from "../../state/presentation";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../../state/server";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
@@ -377,7 +383,8 @@ export function UsagePage() {
       refreshingRef.current = true;
       setIsRefreshing(true);
       // A plan change (an upgrade) shows on the next refresh instead of the next launch.
-      void loadAccountPlans(connectedForkPlanUrls(presentations));
+      void loadAccountPlans(connectedForkUrls(presentations, forkPlanUrls));
+      void loadHubResets(connectedForkUrls(presentations, forkResetUrls));
       void refreshWithForkQuota(forkQuotaUrls(), () => refreshLimits()).finally(() => {
         refreshingRef.current = false;
         setIsRefreshing(false);
