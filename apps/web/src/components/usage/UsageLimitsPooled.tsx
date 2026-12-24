@@ -1794,34 +1794,33 @@ function PoolSection({
   const hiddenBanked = accounts
     .slice(ACCOUNT_STRIP_LIMIT)
     .reduce((sum, { account }) => sum + bankedResets(account), 0);
-  const accountStrip = (redeems: RedeemMap) =>
-    multi ? (
-      <>
-        {strip.map(({ account, left }) => (
-          <AccountDot
-            key={account.key}
-            account={account}
-            left={left}
-            payload={accountPayload(windows, account, redeems)}
-            color={accountColor(account, color)}
-            active={focus === account.key}
-            dimmed={focus !== null && focus !== account.key}
-            onHover={setHovered}
-            onPin={() => setPinnedKey((key) => (key === account.key ? null : account.key))}
-          />
-        ))}
-        {accounts.length > ACCOUNT_STRIP_LIMIT ? (
-          <Button size="xs" variant="ghost-muted" onClick={() => setShowAll((value) => !value)}>
-            {showAll
-              ? gt({ context: "collapse the account list" })`Fewer`
-              : gt({ context: "accounts hidden from the list" })`+${{
-                  count: accounts.length - ACCOUNT_STRIP_LIMIT,
-                }}`}
-            {!showAll && hiddenBanked ? <BankedResets count={hiddenBanked} /> : null}
-          </Button>
-        ) : null}
-      </>
-    ) : null;
+  const accountStrip = (redeems: RedeemMap) => (
+    <>
+      {strip.map(({ account, left }) => (
+        <AccountDot
+          key={account.key}
+          account={account}
+          left={left}
+          payload={accountPayload(windows, account, redeems)}
+          color={accountColor(account, color)}
+          active={focus === account.key}
+          dimmed={focus !== null && focus !== account.key}
+          onHover={setHovered}
+          onPin={() => setPinnedKey((key) => (key === account.key ? null : account.key))}
+        />
+      ))}
+      {accounts.length > ACCOUNT_STRIP_LIMIT ? (
+        <Button size="xs" variant="ghost-muted" onClick={() => setShowAll((value) => !value)}>
+          {showAll
+            ? gt({ context: "collapse the account list" })`Fewer`
+            : gt({ context: "accounts hidden from the list" })`+${{
+                count: accounts.length - ACCOUNT_STRIP_LIMIT,
+              }}`}
+          {!showAll && hiddenBanked ? <BankedResets count={hiddenBanked} /> : null}
+        </Button>
+      ) : null}
+    </>
+  );
   const pinnedDetails = pinned ? (
     <>
       <AccountName account={pinned} className="text-foreground" />
@@ -1853,7 +1852,6 @@ function PoolSection({
       )
       .filter((at) => at > now)
       .toSorted((a, b) => a - b)[0];
-    const single = accounts.length === 1 ? accounts[0]?.account : undefined;
     return (
       <section
         ref={sectionRef}
@@ -1926,29 +1924,24 @@ function PoolSection({
                         </>
                       ) : null}
                     </span>
-                  ) : single ? (
-                    <>
-                      {single.plan ? <span>{single.plan}</span> : null}
-                      {bankedResets(single) ? <BankedResets count={bankedResets(single)} /> : null}
-                    </>
+                  ) : accounts[0]?.account.plan ? (
+                    <span>{accounts[0].account.plan}</span>
                   ) : null}
                 </span>
-                {multi ? (
-                  <div
-                    className={cn(
-                      "ms-auto flex flex-wrap items-center justify-end gap-1.5",
-                      dense && "@min-[54rem]/board:ms-0 @min-[54rem]/board:justify-start",
-                    )}
-                  >
-                    {accountStrip(redeems)}
-                  </div>
-                ) : null}
+                <div
+                  className={cn(
+                    "ms-auto flex flex-wrap items-center justify-end gap-1.5",
+                    dense && "@min-[54rem]/board:ms-0 @min-[54rem]/board:justify-start",
+                  )}
+                >
+                  {accountStrip(redeems)}
+                </div>
                 {hasOtherModels ? (
                   <OtherModelsMenu
                     label={label}
                     checked={showOtherModels}
                     onCheckedChange={onShowOtherModelsChange}
-                    className={cn("-my-0.5", !multi && "ms-auto")}
+                    className="-my-0.5"
                   />
                 ) : null}
               </div>
