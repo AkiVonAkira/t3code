@@ -1145,9 +1145,9 @@ const DEFAULT_EFFECT_LANE_OPTIONS: Record<EffectOutbox.EffectLane, Orchestration
     // A provider request can hang indefinitely; release the soft slot sooner while the hard
     // cap bounds this lane's in-flight executions.
     turns: { concurrency: 20, hardCap: 64, slotWait: Duration.seconds(10) },
-    // Equal caps keep at most three generations running even after their slots time out.
     // One batch at a time. Cold provider processes share memory with the foreground app.
     recovery: { concurrency: 1, hardCap: 2, slotWait: Duration.infinity },
+    // Equal caps keep at most three generations running even after their slots time out.
     titles: { concurrency: 3, hardCap: 3, slotWait: Duration.seconds(30) },
     housekeeping: { concurrency: 4, hardCap: 8, slotWait: Duration.seconds(30) },
   };
@@ -1209,64 +1209,60 @@ export const runDaemonWithOptions = (options: OrchestrationEffectDaemonOptions =
         const runWorker = Effect.gen(function* () {
           while (true) {
             // Masked so the permit always passes to the forked attempt, which releases it on exit.
-            const outcome =
-              lane === "recovery"
-                ? yield* recoverBatch
-                : yield* Effect.uninterruptibleMask((restore) =>
-                    Effect.gen(function* () {
-                      yield* restore(hardSemaphore.take(1));
-                      const free = config.hardCap - inFlight;
-                      inFlight++;
-                      const slot = yield* Deferred.make<"worked" | "idle" | "failed">();
-                      yield* restore(
-                        worker
-                          .runOnce({
-                            lane,
-                            delegateFilter: yield* delegateFilter(free),
-                            launchSlot:
-                              lane === "turns"
-                                ? {
-                                    capacity: Math.max(
-                                      1,
-                                      Math.min(config.concurrency, config.hardCap) - 1,
-                                    ),
-                                    release: Deferred.succeed(slot, "worked"),
-                                  }
-                                : undefined,
-                          })
-                          .pipe(
-                            Effect.map((worked) =>
-                              worked ? ("worked" as const) : ("idle" as const),
-                            ),
-                            Effect.catchCause((cause) =>
-                              Effect.logWarning("Orchestration effect worker failed", cause).pipe(
-                                Effect.as("failed" as const),
+            const outcome = yield* Effect.uninterruptibleMask((restore) =>
+              Effect.gen(function* () {
+                if (lane === "recovery") return yield* restore(recoverBatch);
+                yield* restore(hardSemaphore.take(1));
+                const free = config.hardCap - inFlight;
+                inFlight++;
+                const slot = yield* Deferred.make<"worked" | "idle" | "failed">();
+                yield* restore(
+                  worker
+                    .runOnce({
+                      lane,
+                      delegateFilter: yield* delegateFilter(free),
+                      launchSlot:
+                        lane === "turns"
+                          ? {
+                              capacity: Math.max(
+                                1,
+                                Math.min(config.concurrency, config.hardCap) - 1,
                               ),
-                            ),
-                          ),
-                      ).pipe(
-                        Effect.onExit((exit) => {
-                          inFlight--;
-                          return hardSemaphore
-                            .release(1)
-                            .pipe(
-                              Effect.andThen(
-                                Deferred.succeed(slot, Exit.isSuccess(exit) ? exit.value : "idle"),
-                              ),
-                            );
-                        }),
-                        Effect.forkIn(scope),
-                      );
-                      // After this wait the slot claims other work while the execution keeps its running
-                      // row (which blocks its own thread) and settles it later.
-                      return yield* restore(
-                        Deferred.await(slot).pipe(
-                          Effect.timeoutOption(config.slotWait),
-                          Effect.map(Option.getOrElse(() => "worked" as const)),
+                              release: Deferred.succeed(slot, "worked"),
+                            }
+                          : undefined,
+                    })
+                    .pipe(
+                      Effect.map((worked) => (worked ? ("worked" as const) : ("idle" as const))),
+                      Effect.catchCause((cause) =>
+                        Effect.logWarning("Orchestration effect worker failed", cause).pipe(
+                          Effect.as("failed" as const),
+                        ),
+                      ),
+                    ),
+                ).pipe(
+                  Effect.onExit((exit) => {
+                    inFlight--;
+                    return hardSemaphore
+                      .release(1)
+                      .pipe(
+                        Effect.andThen(
+                          Deferred.succeed(slot, Exit.isSuccess(exit) ? exit.value : "idle"),
                         ),
                       );
-                    }),
-                  );
+                  }),
+                  Effect.forkIn(scope),
+                );
+                // After this wait the slot claims other work while the execution keeps its running
+                // row (which blocks its own thread) and settles it later.
+                return yield* restore(
+                  Deferred.await(slot).pipe(
+                    Effect.timeoutOption(config.slotWait),
+                    Effect.map(Option.getOrElse(() => "worked" as const)),
+                  ),
+                );
+              }),
+            );
 
             if (outcome === "worked") {
               yield* Effect.yieldNow;
