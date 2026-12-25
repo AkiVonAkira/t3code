@@ -64,6 +64,7 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("provider-turn.start"),
     runId: RunId,
+    limitRecovery: Schema.optional(Schema.Literal(true)),
   }),
   Schema.Struct({
     type: Schema.Literal("provider-turn.interrupt"),
@@ -174,7 +175,7 @@ export const PROCESS_BOUND_EFFECT_TYPES = [
   "runtime-request.respond",
 ] as const satisfies ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
 
-export const EFFECT_LANES = ["control", "turns", "titles", "housekeeping"] as const;
+export const EFFECT_LANES = ["control", "turns", "recovery", "titles", "housekeeping"] as const;
 export type EffectLane = (typeof EFFECT_LANES)[number];
 
 // Each lane has its own worker pool, so a wedged provider turn cannot starve a Stop or a cleanup.
@@ -206,6 +207,7 @@ const EFFECT_TYPES_BY_LANE: Record<
   const grouped: Record<EffectLane, Array<OrchestrationEffectRequestV2["type"]>> = {
     control: [],
     turns: [],
+    recovery: ["provider-turn.start"],
     titles: [],
     housekeeping: [],
   };
@@ -219,12 +221,15 @@ const EFFECT_TYPES_BY_LANE: Record<
 
 export const lanesForEffects = (
   effects: ReadonlyArray<{
-    readonly request: { readonly type: OrchestrationEffectRequestV2["type"] };
+    readonly request: {
+      readonly type: OrchestrationEffectRequestV2["type"];
+      readonly limitRecovery?: true;
+    };
   }>,
 ): ReadonlyArray<EffectLane> => {
   const seen = new Set<EffectLane>();
   for (const effect of effects) {
-    seen.add(EFFECT_LANE_BY_TYPE[effect.request.type]);
+    seen.add(effect.request.limitRecovery ? "recovery" : EFFECT_LANE_BY_TYPE[effect.request.type]);
   }
   return Array.from(seen);
 };
@@ -419,6 +424,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
     const available = {
       control: yield* Queue.dropping<void>(64),
       turns: yield* Queue.dropping<void>(64),
+      recovery: yield* Queue.dropping<void>(1),
       titles: yield* Queue.dropping<void>(64),
       housekeeping: yield* Queue.dropping<void>(64),
     } satisfies Record<EffectLane, Queue.Queue<void>>;
@@ -458,6 +464,12 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
             : sql`candidate.available_at <= ${availableBefore}`
         }
         AND candidate.status = 'pending'
+        ${
+          lane === "turns" || lane === "recovery"
+            ? sql`AND CASE WHEN candidate.effect_type = 'provider-turn.start' AND json_valid(candidate.payload_json)
+                THEN json_extract(candidate.payload_json, '$.limitRecovery') IS 1 ELSE 0 END = ${lane === "recovery" ? 1 : 0}`
+            : sql``
+        }
         AND ${
           delegateFilter
             ? sql`NOT EXISTS (
