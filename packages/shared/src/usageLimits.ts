@@ -75,6 +75,19 @@ function isSpent(window: ServerProviderUsageWindow, now: number) {
 
 const isCursorAutoModel = (model: string) => /^(auto|default|grok|composer)/.test(model);
 
+export function quotaModel(provider: ServerProvider | undefined, model: string | undefined) {
+  return provider?.driver === "antigravity" && model
+    ? (provider.models.find((entry) => entry.aliases?.includes(model))?.slug ?? model)
+    : model;
+}
+
+export function antigravityQuotaPool(slug: string | undefined) {
+  if (!slug) return;
+  if (slug.startsWith("gemini-")) return "gemini";
+  if (/^(claude|gpt)-/.test(slug)) return "3p";
+  return undefined;
+}
+
 /** The windows that meter the model. Empty when the reading covers none of them. */
 function modelUsageWindows(provider: ServerProvider | undefined, model: string) {
   const all = limitingWindows(provider);
@@ -100,15 +113,10 @@ function modelUsageWindows(provider: ServerProvider | undefined, model: string) 
     case "antigravity": {
       // `agy usage` meters Gemini and Claude/GPT ("3p-") models in separate buckets.
       // A saved default is an alias of the model the instance advertises as its default.
-      const slug = provider.models.find((entry) => entry.aliases?.includes(model))?.slug ?? model;
-      const family = slug.match(/^(gemini|claude|gpt)-/)?.[1];
+      const family = antigravityQuotaPool(quotaModel(provider, model));
       return windows.filter((window) => {
         const pool = window.id.match(/^(gemini|3p)-/)?.[1];
-        return (
-          pool === undefined ||
-          family === undefined ||
-          (pool === "gemini") === (family === "gemini")
-        );
+        return pool === undefined || family === undefined || pool === family;
       });
     }
     case "opencode":
@@ -122,9 +130,19 @@ function modelUsageWindows(provider: ServerProvider | undefined, model: string) 
 
 /** Whether the reading proves the model usable, unlike one that never covered its windows. */
 export function usageShowsRoom(provider: ServerProvider, now: number, model: string) {
+  const windows = modelUsageWindows(provider, model);
+  if (provider.driver === "antigravity") {
+    const pool = antigravityQuotaPool(quotaModel(provider, model));
+    // An unresolved alias can use either pool. A partial reading cannot clear its hold.
+    const pools = pool ? [pool] : ["gemini", "3p"];
+    return (
+      pools.every((id) =>
+        windows.some((window) => window.id.startsWith(`${id}-`) && window.usedPercent < 100),
+      ) && windows.every((window) => window.usedPercent < 100 || window.overageAllowed === true)
+    );
+  }
   return (
-    modelUsageWindows(provider, model).some((window) => !isSpent(window, now)) &&
-    !exhaustedUsageWindow(provider, now, model)
+    windows.some((window) => !isSpent(window, now)) && !exhaustedUsageWindow(provider, now, model)
   );
 }
 

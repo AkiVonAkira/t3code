@@ -229,9 +229,9 @@ const settleQueue = TestClock.adjust("1 second").pipe(Effect.repeat({ times: 9 }
 const withLimitedGateway = <E>(
   resetIn: Duration.Input,
   body: (input: {
-    /** What the source answers next. Null fails the read. */
-    readonly hitLimit: (model: string, duration: Duration.Input) => Effect.Effect<void>;
+    readonly hitLimit: (model: string, duration: Duration.Input | null) => Effect.Effect<void>;
     readonly send: (model: string) => Effect.Effect<number | "waiting" | "started">;
+    /** What the source answers next. Null fails the read. */
     readonly answer: (accounts: QuotaAccounts | null) => Effect.Effect<void>;
     readonly refresh: Effect.Effect<void>;
     readonly reads: Effect.Effect<number>;
@@ -248,7 +248,7 @@ const withLimitedGateway = <E>(
       driver,
       auth: { status: "authenticated", type: "gateway" },
       checkedAt: DateTime.formatIso(yield* DateTime.now),
-      models: [],
+      models: [{ slug: "gemini-4-neon", aliases: ["antigravity-default"] }],
     } as unknown as ServerProvider;
     const instance = {
       instanceId,
@@ -291,7 +291,7 @@ const withLimitedGateway = <E>(
     yield* Effect.gen(function* () {
       const launches = yield* DelegateLaunches.DelegateLaunches;
       const failedAt = yield* DateTime.now;
-      const hitLimit = (model: string, resetIn: Duration.Input) =>
+      const hitLimit = (model: string, resetIn: Duration.Input | null) =>
         launches.observe(
           instanceId,
           {
@@ -305,7 +305,10 @@ const withLimitedGateway = <E>(
               code: null,
               message: "Usage limit reached for every credential.",
               retryable: false,
-              resetAt: DateTime.formatIso(DateTime.addDuration(failedAt, resetIn)),
+              resetAt:
+                resetIn === null
+                  ? null
+                  : DateTime.formatIso(DateTime.addDuration(failedAt, resetIn)),
             },
           },
           { timedRetries: new Map(), model },
@@ -369,6 +372,8 @@ it.effect("Gemini and third-party quota holds retain separate deadlines and refi
   withLimitedGateway("48 hours", ({ hitLimit, send, answer, refresh }) =>
     Effect.gen(function* () {
       const claude = "claude-sonnet-4";
+      assert.equal(yield* send("antigravity-default"), 48 * 60 * 60_000);
+      assert.equal(yield* send(claude), "started");
       yield* hitLimit(claude, "12 hours");
       const reset = yield* send(claude);
       yield* answer([quotaAccount("mixed", { "gemini-weekly": 0, "3p-weekly": 100 })]);
@@ -376,10 +381,48 @@ it.effect("Gemini and third-party quota holds retain separate deadlines and refi
       yield* settleQueue;
       assert.equal(yield* send("gemini-4-neon"), "started");
       assert.equal(yield* send(claude), 12 * 60 * 60_000);
+      assert.equal(yield* send("gpt-5"), 12 * 60 * 60_000);
       assert.equal(reset, 12 * 60 * 60_000);
       yield* TestClock.adjust("12 hours");
       assert.equal(yield* send(claude), "started");
     }),
+  ),
+);
+
+it.effect("a quota without a reset waits for a matching reading", () =>
+  withLimitedGateway("48 hours", ({ hitLimit, send, answer, refresh }) =>
+    Effect.gen(function* () {
+      yield* hitLimit("gpt-5", null);
+      yield* answer([quotaAccount("partial", { "gemini-weekly": 0 })]);
+      yield* refresh;
+      yield* TestClock.adjust("6 minutes");
+      assert.equal(yield* send("claude-sonnet-4"), "waiting");
+      yield* answer([quotaAccount("refill", { "3p-weekly": 0 })]);
+      yield* refresh;
+      yield* settleQueue;
+      assert.equal(yield* send("gpt-5"), "started");
+    }),
+  ),
+);
+
+it.effect("an unidentified Antigravity quota needs fresh room in both pools", () =>
+  withLimitedGateway(
+    "48 hours",
+    ({ answer, delegate, refresh }) =>
+      Effect.gen(function* () {
+        yield* answer([quotaAccount("stale", { "gemini-weekly": 0, "3p-weekly": 0 })]);
+        yield* refresh;
+        assert.equal(yield* yield* delegate, "limited");
+        yield* answer([quotaAccount("partial", { "gemini-weekly": 0 })]);
+        yield* refresh;
+        yield* settleQueue;
+        assert.equal(yield* yield* delegate, "limited");
+        yield* answer([quotaAccount("full", { "gemini-weekly": 0, "3p-weekly": 0 })]);
+        yield* refresh;
+        yield* settleQueue;
+        assert.equal(yield* yield* delegate, "started");
+      }),
+    { driverKind: "antigravity", model: "unresolved" },
   ),
 );
 
