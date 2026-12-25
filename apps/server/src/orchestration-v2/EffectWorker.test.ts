@@ -12,8 +12,12 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
-import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { UsageLimitSourceSnapshot } from "@t3tools/contracts/providerUsageLimits";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import { VcsProcessExitError } from "@t3tools/contracts/vcs";
+import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -23,7 +27,9 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
 import * as SqlError from "effect/sql/SqlError";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -31,6 +37,7 @@ import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as UsageLimitSources from "../usage/UsageLimitSources.ts";
 import * as CheckpointRollbackService from "./CheckpointRollbackService.ts";
 import * as CheckpointService from "./CheckpointService.ts";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
@@ -195,6 +202,124 @@ it.effect(
         DelegateLaunches.layer.pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
       ),
     ),
+);
+
+it.effect("a quota source showing room for the model releases a gateway's waiting delegate", () =>
+  Effect.gen(function* () {
+    const instanceId = ProviderInstanceId.make("antigravity");
+    const driver = ProviderDriverKind.make("antigravity");
+    const reads = yield* Queue.unbounded<ReadonlyArray<UsageLimitSourceSnapshot>>();
+    const provider = {
+      instanceId,
+      driver,
+      auth: { status: "authenticated", type: "gateway" },
+      checkedAt: DateTime.formatIso(yield* DateTime.now),
+      models: [],
+    } as unknown as ServerProvider;
+    const instance = {
+      instanceId,
+      driverKind: driver,
+      snapshot: { getSnapshot: Effect.succeed(provider) },
+    } as unknown as ProviderInstance;
+    const layerInstances = Layer.effect(
+      ProviderInstanceRegistry.ProviderInstanceRegistry,
+      Effect.map(ProviderInstanceRegistry.ProviderInstanceRegistry, (registry) => ({
+        ...registry,
+        getInstance: () => Effect.succeed(instance),
+        listInstances: Effect.succeed([instance]),
+      })),
+    ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty));
+    const gemini = yield* Ref.make(100);
+    const readSources = Effect.fnUntraced(function* (bound = instanceId) {
+      const checkedAt = DateTime.formatIso(yield* DateTime.now);
+      const window = (id: string, usedPercent: number) => ({
+        id,
+        kind: "weekly" as const,
+        label: id,
+        usedPercent,
+      });
+      const snapshot: UsageLimitSourceSnapshot = {
+        id: UsageLimitSourceId.make("gateway"),
+        kind: "http",
+        label: "Gateway",
+        checkedAt,
+        accounts: [],
+        quotaAccounts: [
+          {
+            id: "spent",
+            label: "Spent",
+            providerInstanceId: bound,
+            windows: [window("gemini-weekly", 100), window("3p-weekly", 0)],
+          },
+          {
+            id: "other",
+            label: "Other",
+            providerInstanceId: bound,
+            windows: [window("gemini-weekly", yield* Ref.get(gemini)), window("3p-weekly", 0)],
+          },
+        ],
+      };
+      return [snapshot];
+    });
+    const layerSources = Layer.succeed(UsageLimitSources.UsageLimitSources, {
+      current: readSources(),
+      refresh: Effect.flatMap(readSources(), (read) => Queue.offer(reads, read)),
+      consumeResetCredit: () => Effect.die("unused"),
+      streamChanges: Stream.fromQueue(reads),
+    });
+
+    yield* Effect.gen(function* () {
+      const launches = yield* DelegateLaunches.DelegateLaunches;
+      const failedAt = yield* DateTime.now;
+      yield* launches.observe(
+        instanceId,
+        {
+          id: TurnItemId.make("limited"),
+          providerThreadId,
+          startedAt: failedAt,
+          updatedAt: failedAt,
+          status: "failed",
+          failure: {
+            class: "usage_limit",
+            code: null,
+            message: "Usage limit reached for every credential.",
+            retryable: false,
+            resetAt: DateTime.formatIso(DateTime.add(failedAt, { hours: 48 })),
+          },
+        },
+        { timedRetries: new Map(), model: "gemini-4-neon" },
+      );
+      const started = yield* Ref.make(false);
+      const waiting = yield* launches
+        .acquire(
+          instanceId,
+          threadId,
+          RunAttemptId.make("gateway"),
+          { capacity: 1, release: Effect.void },
+          "gemini-4-neon",
+        )
+        .pipe(
+          Effect.flatMap(({ valid }) => valid),
+          Effect.tap((valid) => Ref.set(started, valid)),
+          Effect.scoped,
+          Effect.forkScoped,
+        );
+
+      yield* TestClock.adjust("1 hour");
+      assert.isFalse(yield* Ref.get(started), "Claude and GPT room does not serve Gemini");
+      yield* Ref.set(gemini, 0);
+      yield* Queue.offer(reads, yield* readSources(ProviderInstanceId.make("antigravity_2")));
+      yield* TestClock.adjust("1 second");
+      assert.isFalse(yield* Ref.get(started), "another instance's room does not count");
+      yield* TestClock.adjust("5 minutes");
+      assert.isTrue(yield* Ref.get(started));
+      yield* Fiber.join(waiting);
+    }).pipe(
+      Effect.provide(
+        DelegateLaunches.layer.pipe(Layer.provide(Layer.merge(layerInstances, layerSources))),
+      ),
+    );
+  }).pipe(Effect.scoped),
 );
 
 const lockedIndexMessage =

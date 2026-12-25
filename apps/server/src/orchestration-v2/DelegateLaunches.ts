@@ -23,6 +23,7 @@ import * as Stream from "effect/Stream";
 import type * as Scope from "effect/Scope";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as UsageLimitSources from "../usage/UsageLimitSources.ts";
 import type { EffectOutboxError } from "./EffectOutbox.ts";
 
 // A provider accepts a turn before it sends the first retry. Count recent launches
@@ -30,6 +31,8 @@ import type { EffectOutboxError } from "./EffectOutbox.ts";
 const OBSERVATION_MS = 30_000;
 const MAX_RECOVERY_WINDOW = 24;
 const BACKOFF_MS = 2_000;
+// Matches how often a hub's accounts are read automatically.
+const HELD_QUOTA_READ_INTERVAL = "5 minutes";
 
 type Pressure =
   | { readonly phase: "healthy" }
@@ -161,6 +164,8 @@ interface QuotaHold {
   readonly model?: string | Pick<ServerProviderUsageWindow, "id" | "modelIds">;
   readonly probeUntil?: number;
   readonly candidateUntil?: number;
+  /** The model whose turn hit the limit. Absent once the instance's own usage report sets the hold. */
+  readonly failedModel?: string;
   readonly auth: ServerProvider["auth"] | undefined;
   readonly at: number;
   readonly reset: number;
@@ -392,6 +397,9 @@ const make = Effect.gen(function* () {
   const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const providers = Option.getOrUndefined(
     yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry),
+  );
+  const quotaSources = Option.getOrUndefined(
+    yield* Effect.serviceOption(UsageLimitSources.UsageLimitSources),
   );
   const accounts = new Map<string, Account>();
   const knownAccounts = new WeakMap<ProviderInstance, string>();
@@ -639,6 +647,56 @@ const make = Effect.gen(function* () {
       ),
       Effect.forkScoped,
     );
+
+  // An instance on a gateway cannot probe its own allowance. An HTTP quota source bound to it can
+  // show that a pooled account refilled before the reset the failed turn reported.
+  if (quotaSources) {
+    yield* quotaSources.streamChanges.pipe(
+      Stream.runForEach((sources) =>
+        Effect.gen(function* () {
+          if (!accounts.size) return;
+          const now = yield* Clock.currentTimeMillis;
+          for (const { instanceId, snapshot } of yield* instances.listInstances) {
+            const pool = sources.flatMap(({ checkedAt, quotaAccounts = [] }) =>
+              quotaAccounts
+                .filter((account) => account.providerInstanceId === instanceId)
+                .map(({ windows }) => ({ checkedAt, windows })),
+            );
+            if (!pool.length) continue;
+            const provider = yield* snapshot.getSnapshot;
+            const { key } = yield* accountKey(instanceId, provider);
+            const account = accounts.get(key);
+            const failedModel = account?.quota?.failedModel;
+            if (!account?.quota || !failedModel) continue;
+            const { at } = account.quota;
+            const refilled = pool.some(
+              (usageLimits) =>
+                usageLimits.windows.length > 0 &&
+                Date.parse(usageLimits.checkedAt) > at &&
+                !exhaustedUsageWindow({ ...provider, usageLimits }, now, failedModel),
+            );
+            if (!refilled) continue;
+            delete account.quota;
+            account.pressure = transition(account.pressure, now, { type: "quota-opened" });
+            yield* signal;
+          }
+        }),
+      ),
+      Effect.forkScoped,
+    );
+    // Automatic reads stop while no client is connected, but a delegate can still be waiting.
+    yield* Effect.sleep(HELD_QUOTA_READ_INTERVAL).pipe(
+      Effect.andThen(quotaSources.current),
+      Effect.flatMap((sources) =>
+        sources.some(({ quotaAccounts }) => quotaAccounts?.length) &&
+        accounts.values().some(({ pending, quota }) => pending.size > 0 && quota?.failedModel)
+          ? quotaSources.refresh
+          : Effect.void,
+      ),
+      Effect.forever,
+      Effect.forkScoped,
+    );
+  }
 
   let sequence = 0;
   const dispatch = Effect.gen(function* () {
@@ -893,7 +951,8 @@ const make = Effect.gen(function* () {
       const snapshots = providers ? yield* providers.getProviders : [];
       const { latest, sources } = yield* accountSnapshots(snapshots);
       const source = sources.get(instanceId) ?? (yield* accountKey(instanceId));
-      const key = launchKey(source.key, restoring ? item.model : context?.model);
+      const failedModel = restoring ? item.model : context?.model;
+      const key = launchKey(source.key, failedModel);
       const current = latest.get(key);
       const account = accountFor(key);
       for (const report of current ?? []) updateLogin(account, report);
@@ -921,6 +980,7 @@ const make = Effect.gen(function* () {
       const hold: QuotaHold = {
         ...(restoring && { candidateUntil: reset }),
         ...(awaitingProbe && { probeUntil: Math.min(reset || Infinity, now + OBSERVATION_MS) }),
+        ...(failedModel && { failedModel }),
         auth: restoring ? undefined : auth,
         at,
         reset: restoring ? 0 : reset,
