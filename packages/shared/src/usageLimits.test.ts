@@ -22,6 +22,7 @@ import {
   usageLimitDisplayPercent,
   resolveNewThreadModelSelection,
   unshownFailedHubAccounts,
+  usageShowsRoom,
 } from "./usageLimits.ts";
 
 const now = Date.parse("2026-09-03T12:00:00.000Z");
@@ -227,6 +228,41 @@ describe("new thread model fallback", () => {
       ).toEqual(usesFallback ? fallback : defaultSelection);
     },
   );
+});
+
+describe("room for a model", () => {
+  const reads = (driver: string, model: string, windows: Record<string, number>) =>
+    usageShowsRoom(
+      provider({
+        driver: ProviderDriverKind.make(driver),
+        usageLimits: {
+          checkedAt: "2026-09-03T12:00:00.000Z",
+          windows: Object.entries(windows).map(([id, usedPercent]) => ({
+            id,
+            kind: "weekly" as const,
+            label: id,
+            usedPercent,
+          })),
+        },
+      }),
+      now,
+      model,
+    );
+
+  it.each([
+    ["antigravity", "gemini-4-neon", { "3p-weekly": 100 }, false],
+    ["antigravity", "gemini-4-neon", { "3p-weekly": 0 }, false],
+    ["antigravity", "gemini-4-neon", { "gemini-weekly": 0, "gemini-5h": 100 }, false],
+    ["antigravity", "gemini-4-neon", { "gemini-weekly": 0, "3p-weekly": 100 }, true],
+    ["claudeAgent", "claude-opus-5-6", { seven_day_sonnet: 0 }, false],
+    ["claudeAgent", "claude-opus-5-6", { five_hour: 10, seven_day_sonnet: 100 }, true],
+    ["cursor", "claude-opus-5-6", { autoPercentUsed: 0 }, false],
+    ["cursor", "auto", { autoPercentUsed: 100 }, false],
+    ["cursor", "auto", { autoPercentUsed: 100, apiPercentUsed: 50 }, true],
+    ["codex", "gpt-6.3-astra", {}, false],
+  ] as const)("%s %s with %j: %s", (driver, model, windows, expected) => {
+    expect(reads(driver, model, windows)).toBe(expected);
+  });
 });
 
 describe("pace", () => {

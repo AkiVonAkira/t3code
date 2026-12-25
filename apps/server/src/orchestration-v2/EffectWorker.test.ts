@@ -12,8 +12,12 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
-import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { UsageLimitSourceSnapshot } from "@t3tools/contracts/providerUsageLimits";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import { VcsProcessExitError } from "@t3tools/contracts/vcs";
+import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -23,7 +27,9 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
 import * as SqlError from "effect/sql/SqlError";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -31,6 +37,7 @@ import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as UsageLimitSources from "../usage/UsageLimitSources.ts";
 import * as CheckpointRollbackService from "./CheckpointRollbackService.ts";
 import * as CheckpointService from "./CheckpointService.ts";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
@@ -195,6 +202,224 @@ it.effect(
         DelegateLaunches.layer.pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
       ),
     ),
+);
+
+type QuotaAccounts = NonNullable<UsageLimitSourceSnapshot["quotaAccounts"]>;
+
+const quotaAccount = (
+  id: string,
+  windows: Record<string, number>,
+  instance = "antigravity",
+): QuotaAccounts[number] => ({
+  id,
+  label: id,
+  providerInstanceId: ProviderInstanceId.make(instance),
+  windows: Object.entries(windows).map(([window, usedPercent]) => ({
+    id: window,
+    kind: "weekly",
+    label: window,
+    usedPercent,
+  })),
+});
+
+// The launch queue needs several fiber turns to answer, and each step gives it some.
+const settleQueue = TestClock.adjust("1 second").pipe(Effect.repeat({ times: 9 }));
+
+/** Holds a gateway's Gemini model behind a usage limit. Only the server's own reads reach the source. */
+const withLimitedGateway = <E>(
+  resetIn: Duration.Input,
+  body: (input: {
+    /** What the source answers next. Null fails the read. */
+    readonly answer: (accounts: QuotaAccounts | null) => Effect.Effect<void>;
+    readonly refresh: Effect.Effect<void>;
+    readonly reads: Effect.Effect<number>;
+    /** Sends a delegate and returns a reader of its outcome. */
+    readonly delegate: Effect.Effect<Effect.Effect<"waiting" | "started" | "limited">>;
+  }) => Effect.Effect<void, E>,
+) =>
+  Effect.gen(function* () {
+    const instanceId = ProviderInstanceId.make("antigravity");
+    const driver = ProviderDriverKind.make("antigravity");
+    const provider = {
+      instanceId,
+      driver,
+      auth: { status: "authenticated", type: "gateway" },
+      checkedAt: DateTime.formatIso(yield* DateTime.now),
+      models: [],
+    } as unknown as ServerProvider;
+    const instance = {
+      instanceId,
+      driverKind: driver,
+      snapshot: { getSnapshot: Effect.succeed(provider) },
+    } as unknown as ProviderInstance;
+    const layerInstances = Layer.effect(
+      ProviderInstanceRegistry.ProviderInstanceRegistry,
+      Effect.map(ProviderInstanceRegistry.ProviderInstanceRegistry, (registry) => ({
+        ...registry,
+        getInstance: () => Effect.succeed(instance),
+        listInstances: Effect.succeed([instance]),
+      })),
+    ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty));
+    const next = yield* Ref.make<QuotaAccounts | null>(null);
+    const current = yield* Ref.make<ReadonlyArray<UsageLimitSourceSnapshot>>([]);
+    const reads = yield* Ref.make(0);
+    const changes = yield* Queue.unbounded<ReadonlyArray<UsageLimitSourceSnapshot>>();
+    const refresh = Effect.gen(function* () {
+      const quotaAccounts = yield* Ref.get(next);
+      const snapshot: UsageLimitSourceSnapshot = {
+        id: UsageLimitSourceId.make("gateway"),
+        kind: "http",
+        label: "Gateway",
+        checkedAt: DateTime.formatIso(yield* DateTime.now),
+        accounts: [],
+        ...(quotaAccounts ? { quotaAccounts } : { error: "Could not read the HTTP quota source." }),
+      };
+      yield* Ref.update(reads, (count) => count + 1);
+      yield* Ref.set(current, [snapshot]);
+      yield* Queue.offer(changes, [snapshot]);
+    });
+    const layerSources = Layer.succeed(UsageLimitSources.UsageLimitSources, {
+      current: Ref.get(current),
+      refresh,
+      consumeResetCredit: () => Effect.die("unused"),
+      streamChanges: Stream.fromQueue(changes),
+    });
+
+    yield* Effect.gen(function* () {
+      const launches = yield* DelegateLaunches.DelegateLaunches;
+      const failedAt = yield* DateTime.now;
+      yield* launches.observe(
+        instanceId,
+        {
+          id: TurnItemId.make("limited"),
+          providerThreadId,
+          startedAt: failedAt,
+          updatedAt: failedAt,
+          status: "failed",
+          failure: {
+            class: "usage_limit",
+            code: null,
+            message: "Usage limit reached for every credential.",
+            retryable: false,
+            resetAt: DateTime.formatIso(DateTime.addDuration(failedAt, resetIn)),
+          },
+        },
+        { timedRetries: new Map(), model: "gemini-4-neon" },
+      );
+      const resetAt = DateTime.toEpochMillis(DateTime.addDuration(failedAt, resetIn));
+      const scope = yield* Effect.scope;
+      let sent = 0;
+      const delegate = Effect.gen(function* () {
+        const outcome = yield* Ref.make<"waiting" | "started" | "limited">("waiting");
+        yield* launches
+          .acquire(
+            instanceId,
+            threadId,
+            RunAttemptId.make(`gateway-${++sent}`),
+            { capacity: 1, release: Effect.void },
+            "gemini-4-neon",
+          )
+          .pipe(
+            Effect.tap(({ refusedUntil, valid }) =>
+              Effect.gen(function* () {
+                if (refusedUntil !== undefined) {
+                  assert.equal(refusedUntil, resetAt);
+                  yield* Ref.set(outcome, "limited");
+                } else if (yield* valid) yield* Ref.set(outcome, "started");
+              }),
+            ),
+            Effect.scoped,
+            Effect.forkIn(scope),
+          );
+        yield* settleQueue;
+        return Ref.get(outcome);
+      });
+      yield* body({
+        answer: (accounts) => Ref.set(next, accounts),
+        refresh,
+        reads: Ref.get(reads),
+        delegate,
+      });
+    }).pipe(
+      Effect.provide(
+        DelegateLaunches.layer.pipe(Layer.provide(Layer.merge(layerInstances, layerSources))),
+      ),
+    );
+  }).pipe(Effect.scoped);
+
+it.effect("a quota source showing room lets the next delegate start before a long reset", () =>
+  withLimitedGateway("48 hours", ({ answer, delegate, refresh }) =>
+    Effect.gen(function* () {
+      const spent = quotaAccount("spent", { "gemini-weekly": 100, "3p-weekly": 0 });
+      yield* answer([spent]);
+      yield* refresh;
+      assert.equal(yield* yield* delegate, "limited");
+      yield* TestClock.adjust("1 hour");
+      assert.equal(yield* yield* delegate, "limited", "Claude and GPT room does not serve Gemini");
+      yield* answer([spent, quotaAccount("other", { "gemini-weekly": 0 })]);
+      yield* TestClock.adjust("5 minutes");
+      assert.equal(yield* yield* delegate, "started");
+    }),
+  ),
+);
+
+it.effect("a quota source showing room releases a delegate waiting for a short reset", () =>
+  withLimitedGateway("4 minutes", ({ answer, delegate, refresh }) =>
+    Effect.gen(function* () {
+      const outcome = yield* delegate;
+      assert.equal(yield* outcome, "waiting");
+      yield* answer([quotaAccount("account", { "gemini-weekly": 0 })]);
+      yield* refresh;
+      yield* settleQueue;
+      assert.equal(yield* outcome, "started");
+    }),
+  ),
+);
+
+it.effect("a reading without the held model's windows keeps the limit", () =>
+  withLimitedGateway("48 hours", ({ answer, delegate, refresh }) =>
+    Effect.gen(function* () {
+      yield* answer([quotaAccount("partial", { "3p-weekly": 100 })]);
+      yield* refresh;
+      yield* TestClock.adjust("5 minutes");
+      assert.equal(yield* yield* delegate, "limited");
+    }),
+  ),
+);
+
+it.effect("a failed read of a bound quota source does not end the reads", () =>
+  withLimitedGateway("48 hours", ({ answer, delegate, refresh }) =>
+    Effect.gen(function* () {
+      yield* answer([quotaAccount("account", { "gemini-weekly": 100 })]);
+      yield* refresh;
+      yield* answer(null);
+      yield* TestClock.adjust("5 minutes");
+      yield* answer([quotaAccount("account", { "gemini-weekly": 0 })]);
+      yield* TestClock.adjust("5 minutes");
+      assert.equal(yield* yield* delegate, "started");
+    }),
+  ),
+);
+
+it.effect("a quota source is read only while it serves a limited instance", () =>
+  withLimitedGateway("48 hours", ({ answer, delegate, reads, refresh }) =>
+    Effect.gen(function* () {
+      yield* answer([quotaAccount("other", { "gemini-weekly": 0 }, "antigravity_2")]);
+      yield* refresh;
+      yield* answer(null);
+      yield* refresh;
+      yield* TestClock.adjust("1 hour");
+      assert.equal(yield* reads, 2);
+      assert.equal(yield* yield* delegate, "limited");
+      yield* answer([quotaAccount("account", { "gemini-weekly": 100 })]);
+      yield* refresh;
+      yield* TestClock.adjust("49 hours");
+      const afterReset = yield* reads;
+      yield* TestClock.adjust("1 hour");
+      assert.isAbove(afterReset, 3);
+      assert.equal(yield* reads, afterReset);
+    }),
+  ),
 );
 
 const lockedIndexMessage =
