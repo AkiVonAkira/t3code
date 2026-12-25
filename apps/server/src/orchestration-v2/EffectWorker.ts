@@ -1183,7 +1183,7 @@ export const runDaemonWithOptions = (options: OrchestrationEffectDaemonOptions =
           if (free <= 1) return "foreground" as const;
           if (lane === "recovery") {
             const blocked = launches ? yield* launches.quotaBlocks : [];
-            return blocked.length ? blocked : undefined;
+            return blocked.length || free === 2 ? blocked : undefined;
           }
           if (free === 2 && config.hardCap > 2) return launches ? yield* launches.quotaBlocks : [];
         });
@@ -1196,7 +1196,10 @@ export const runDaemonWithOptions = (options: OrchestrationEffectDaemonOptions =
           Deferred.await(left).pipe(
             Effect.timeoutOption(config.slotWait),
             Effect.map(Option.getOrElse(() => "worked" as const)),
-            Effect.ensuring(places.release(1)),
+            // A start that outlives its place must see that it is gone before another takes it.
+            Effect.ensuring(
+              Deferred.succeed(left, "worked").pipe(Effect.andThen(places.release(1))),
+            ),
           );
         const runWorker = Effect.gen(function* () {
           while (true) {
@@ -1213,7 +1216,8 @@ export const runDaemonWithOptions = (options: OrchestrationEffectDaemonOptions =
                 // Untraced: the span of DelegateLaunches.acquire already covers this wait.
                 const whileParked = Effect.fnUntraced(function* <A>(wait: Effect.Effect<A>) {
                   const granted = yield* wait.pipe(Effect.timeoutOption(PARKED_AFTER));
-                  if (Option.isSome(granted)) return granted.value;
+                  if (Option.isSome(granted) && !(yield* Deferred.isDone(place)))
+                    return granted.value;
                   yield* Deferred.succeed(place, "worked");
                   const result = yield* wait;
                   yield* Effect.uninterruptibleMask((restoreTake) =>

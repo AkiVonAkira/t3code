@@ -4,6 +4,7 @@ import {
   CheckpointScopeId,
   CommandId,
   EventId,
+  MessageId,
   NodeId,
   ProviderSessionId,
   ProviderThreadId,
@@ -36,10 +37,12 @@ import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
 import {
+  makeMessage,
   makeProviderSession,
   makeProviderThread,
   makeRun,
   makeThread,
+  messageUpdatedEvent,
   providerThreadUpdatedEvent,
   runEvent,
   TEST_PROVIDER_DRIVER,
@@ -732,30 +735,37 @@ it.layer(layerTest)("EffectOutboxV2 and EffectWorkerV2", (it) => {
     }),
   );
 
+  const pressure = Effect.fnUntraced(function* (
+    launches: DelegateLaunches.DelegateLaunches["Service"],
+    instanceId: ProviderInstanceId,
+  ) {
+    const now = yield* DateTime.now;
+    yield* launches.observe(
+      instanceId,
+      {
+        id: TurnItemId.make("pressure"),
+        providerThreadId: ProviderThreadId.make("pressure"),
+        startedAt: now,
+        updatedAt: now,
+        status: "running",
+        failure: {
+          class: "transport_error",
+          code: "429",
+          message: "Too Many Requests",
+          retryable: true,
+        },
+        retry: { attempt: 1, maxAttempts: null, retryDelayMs: 2 * 60 * 60_000 },
+      },
+      { timedRetries: new Map() },
+    );
+  });
+
   it.effect("a parked delegate gives up its recovery place and takes one again to start", () =>
     Effect.gen(function* () {
       const outbox = yield* EffectOutbox.EffectOutboxV2;
       const launches = yield* DelegateLaunches.DelegateLaunches;
       const instanceId = ProviderInstanceId.make("pressured");
-      const now = yield* DateTime.now;
-      yield* launches.observe(
-        instanceId,
-        {
-          id: TurnItemId.make("pressure"),
-          providerThreadId: ProviderThreadId.make("pressure"),
-          startedAt: now,
-          updatedAt: now,
-          status: "running",
-          failure: {
-            class: "transport_error",
-            code: "429",
-            message: "Too Many Requests",
-            retryable: true,
-          },
-          retry: { attempt: 1, maxAttempts: null, retryDelayMs: 2 * 60 * 60_000 },
-        },
-        { timedRetries: new Map() },
-      );
+      yield* pressure(launches, instanceId);
       const started = yield* Queue.unbounded<string>();
       const slowBoot = yield* Deferred.make<void>();
       const layerWorker = makeWorkerLayer("parked-recovery-worker", outbox, (effect, options) =>
@@ -803,6 +813,144 @@ it.layer(layerTest)("EffectOutboxV2 and EffectWorkerV2", (it) => {
         DelegateLaunches.layer.pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
       ),
     ),
+  );
+
+  it.effect("a delegate admitted again after its recovery place ran out waits for another", () =>
+    Effect.gen(function* () {
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const launches = yield* DelegateLaunches.DelegateLaunches;
+      const started = yield* Queue.unbounded<string>();
+      const slowBoot = yield* Deferred.make<void>();
+      const layerWorker = makeWorkerLayer("readmitted-worker", outbox, (effect, options) =>
+        Effect.gen(function* () {
+          const name = effect.id.slice("recovery:".length);
+          if (name === "checkout") {
+            const { retry } = yield* launches.acquire(
+              ProviderInstanceId.make("healthy"),
+              effect.threadId,
+              RunAttemptId.make(name),
+              options!.launchSlot!,
+            );
+            yield* Effect.sleep("35 seconds");
+            yield* retry;
+          }
+          yield* Queue.offer(started, name);
+          if (name !== "checkout") yield* Deferred.await(slowBoot);
+        }).pipe(Effect.scoped, Effect.orDie),
+      );
+
+      yield* Effect.gen(function* () {
+        yield* EffectWorker.runDaemonWithOptions().pipe(Effect.forkScoped);
+        yield* outbox.enqueue([makeRecoveryStart("checkout")]);
+        yield* outbox.notifyAvailable(["recovery"]);
+        assert.deepEqual(yield* startsWithin(started, 25), []);
+        yield* outbox.enqueue(["boot-1", "boot-2"].map(makeRecoveryStart));
+        yield* outbox.notifyAvailable(["recovery"], 2);
+        assert.deepEqual(yield* startsWithin(started, 20), ["boot-1", "boot-2"]);
+        yield* Deferred.succeed(slowBoot, undefined);
+        assert.deepEqual(yield* startsWithin(started, 5), ["checkout"]);
+      }).pipe(
+        Effect.provide(
+          Layer.merge(layerWorker, Layer.succeed(DelegateLaunches.DelegateLaunches, launches)),
+        ),
+        Effect.scoped,
+      );
+    }).pipe(
+      Effect.provide(
+        DelegateLaunches.layer.pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
+      ),
+    ),
+  );
+
+  it.effect(
+    "a hung start and its parked siblings leave a permit for another provider's delegate",
+    () =>
+      Effect.gen(function* () {
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const launches = yield* DelegateLaunches.DelegateLaunches;
+        const pressured = ProviderInstanceId.make("pressured");
+        const healthy = ProviderInstanceId.make("healthy");
+        const now = yield* DateTime.now;
+        yield* pressure(launches, pressured);
+        const names = ["a-hung", "b-parked", "c-parked", "d-healthy"];
+        const effects = names.map(makeRecoveryStart);
+        yield* eventSink.write({
+          events: effects.flatMap(({ id, threadId, request: { runId } }) => {
+            const providerInstanceId = id.endsWith("healthy") ? healthy : pressured;
+            const messageId = MessageId.make(`message:${id}`);
+            return [
+              threadCreatedEvent(
+                `event:${id}:thread`,
+                makeThread(threadId, now, {
+                  lineage: {
+                    parentThreadId: ThreadId.make("thread:recovery:parent"),
+                    relationshipToParent: "subagent",
+                    rootThreadId: ThreadId.make("thread:recovery:parent"),
+                  },
+                }),
+              ),
+              messageUpdatedEvent(
+                `event:${id}:message`,
+                makeMessage(threadId, messageId, now, {
+                  runId,
+                  role: "user",
+                  createdBy: "agent",
+                  creationSource: "mcp",
+                }),
+              ),
+              runEvent(
+                `event:${id}:run`,
+                "run.created",
+                makeRun(threadId, runId, now, {
+                  providerInstanceId,
+                  modelSelection: { instanceId: providerInstanceId, model: "test-model" },
+                  userMessageId: messageId,
+                  status: "starting",
+                }),
+              ),
+            ];
+          }),
+        });
+        const started = yield* Queue.unbounded<string>();
+        const layerWorker = makeWorkerLayer("last-permit-worker", outbox, (effect, options) =>
+          Effect.gen(function* () {
+            const name = effect.id.slice("recovery:".length);
+            if (name.endsWith("parked"))
+              yield* launches.acquire(
+                pressured,
+                effect.threadId,
+                RunAttemptId.make(name),
+                options!.launchSlot!,
+              );
+            yield* Queue.offer(started, name);
+            if (name === "a-hung") return yield* Effect.never;
+          }).pipe(Effect.scoped, Effect.orDie),
+        );
+
+        yield* Effect.gen(function* () {
+          yield* outbox.enqueue(effects);
+          yield* EffectWorker.runDaemonWithOptions({ lanes: { recovery: { hardCap: 4 } } }).pipe(
+            Effect.forkScoped,
+          );
+          assert.deepEqual(yield* startsWithin(started, 60), ["a-hung", "d-healthy"]);
+          yield* outbox.cancelUnsettled({
+            threadId: effects[0]!.threadId,
+            threadIds: effects.map((effect) => effect.threadId),
+            effectTypes: ["provider-turn.start"],
+            reason: "fixture complete",
+          });
+        }).pipe(
+          Effect.provide(
+            Layer.merge(layerWorker, Layer.succeed(DelegateLaunches.DelegateLaunches, launches)),
+          ),
+          Effect.scoped,
+        );
+      }).pipe(
+        Effect.provide(
+          DelegateLaunches.layer.pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
+        ),
+      ),
   );
 
   it.effect("starts turns while slow title generations hold every title slot", () =>
