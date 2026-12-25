@@ -220,16 +220,15 @@ const EFFECT_TYPES_BY_LANE: Record<
 })();
 
 export const lanesForEffects = (
-  effects: ReadonlyArray<{
-    readonly request: {
-      readonly type: OrchestrationEffectRequestV2["type"];
-      readonly limitRecovery?: true;
-    };
-  }>,
+  effects: ReadonlyArray<PendingOrchestrationEffectV2>,
 ): ReadonlyArray<EffectLane> => {
   const seen = new Set<EffectLane>();
-  for (const effect of effects) {
-    seen.add(effect.request.limitRecovery ? "recovery" : EFFECT_LANE_BY_TYPE[effect.request.type]);
+  for (const { request } of effects) {
+    seen.add(
+      request.type === "provider-turn.start" && request.limitRecovery
+        ? "recovery"
+        : EFFECT_LANE_BY_TYPE[request.type],
+    );
   }
   return Array.from(seen);
 };
