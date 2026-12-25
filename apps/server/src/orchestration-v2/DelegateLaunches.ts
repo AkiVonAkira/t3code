@@ -10,7 +10,11 @@ import {
   usageReports,
   workspaceUsage,
 } from "@t3tools/provider-core/server/usageLimits";
-import { exhaustedUsageWindow, windowLimitsModel } from "@t3tools/shared/usageLimits";
+import {
+  exhaustedUsageWindow,
+  usageShowsRoom,
+  windowLimitsModel,
+} from "@t3tools/shared/usageLimits";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -651,9 +655,18 @@ const make = Effect.gen(function* () {
   // An instance on a gateway cannot probe its own allowance. An HTTP quota source bound to it can
   // show that a pooled account refilled before the reset the failed turn reported.
   if (quotaSources) {
+    // A failed read lists no accounts, so remember which instances each source has reported.
+    const reported = new Map<string, Set<ProviderInstanceId>>();
     yield* quotaSources.streamChanges.pipe(
       Stream.runForEach((sources) =>
         Effect.gen(function* () {
+          for (const { id, quotaAccounts } of sources) {
+            if (!quotaAccounts?.length) continue;
+            const ids = reported.get(id) ?? new Set();
+            for (const { providerInstanceId } of quotaAccounts)
+              if (providerInstanceId) ids.add(providerInstanceId);
+            reported.set(id, ids);
+          }
           if (!accounts.size) return;
           const now = yield* Clock.currentTimeMillis;
           for (const { instanceId, snapshot } of yield* instances.listInstances) {
@@ -671,9 +684,8 @@ const make = Effect.gen(function* () {
             const { at } = account.quota;
             const refilled = pool.some(
               (usageLimits) =>
-                usageLimits.windows.length > 0 &&
                 Date.parse(usageLimits.checkedAt) > at &&
-                !exhaustedUsageWindow({ ...provider, usageLimits }, now, failedModel),
+                usageShowsRoom({ ...provider, usageLimits }, now, failedModel),
             );
             if (!refilled) continue;
             delete account.quota;
@@ -687,12 +699,19 @@ const make = Effect.gen(function* () {
     // Automatic reads stop while no client is connected, but a delegate can still be waiting.
     yield* Effect.sleep(HELD_QUOTA_READ_INTERVAL).pipe(
       Effect.andThen(quotaSources.current),
-      Effect.flatMap((sources) =>
-        sources.some(({ quotaAccounts }) => quotaAccounts?.length) &&
-        accounts.values().some(({ pending, quota }) => pending.size > 0 && quota?.failedModel)
+      Effect.flatMap((sources) => {
+        const held = [...accounts.values()].flatMap(({ pending, quota }) =>
+          quota?.failedModel ? [...pending].map((job) => job.instanceId) : [],
+        );
+        // A source that has never been read could be bound to any instance.
+        return held.length > 0 &&
+          sources.some(({ id, kind }) => {
+            const ids = reported.get(id);
+            return kind === "http" && (!ids || held.some((instanceId) => ids.has(instanceId)));
+          })
           ? quotaSources.refresh
-          : Effect.void,
-      ),
+          : Effect.void;
+      }),
       Effect.forever,
       Effect.forkScoped,
     );

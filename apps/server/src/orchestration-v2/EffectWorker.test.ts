@@ -204,11 +204,37 @@ it.effect(
     ),
 );
 
-it.effect("a quota source showing room for the model releases a gateway's waiting delegate", () =>
+type QuotaAccounts = NonNullable<UsageLimitSourceSnapshot["quotaAccounts"]>;
+
+const quotaAccount = (
+  id: string,
+  windows: Record<string, number>,
+  instance = "antigravity",
+): QuotaAccounts[number] => ({
+  id,
+  label: id,
+  providerInstanceId: ProviderInstanceId.make(instance),
+  windows: Object.entries(windows).map(([window, usedPercent]) => ({
+    id: window,
+    kind: "weekly",
+    label: window,
+    usedPercent,
+  })),
+});
+
+/** Parks a Gemini delegate behind a 48-hour limit. Only the server's own reads reach the source. */
+const withHeldGatewayDelegate = <E>(
+  body: (input: {
+    /** What the source answers next. Null fails the read. */
+    readonly answer: (accounts: QuotaAccounts | null) => Effect.Effect<void>;
+    readonly refresh: Effect.Effect<void>;
+    readonly reads: Effect.Effect<number>;
+    readonly started: Effect.Effect<boolean>;
+  }) => Effect.Effect<void, E>,
+) =>
   Effect.gen(function* () {
     const instanceId = ProviderInstanceId.make("antigravity");
     const driver = ProviderDriverKind.make("antigravity");
-    const reads = yield* Queue.unbounded<ReadonlyArray<UsageLimitSourceSnapshot>>();
     const provider = {
       instanceId,
       driver,
@@ -229,43 +255,29 @@ it.effect("a quota source showing room for the model releases a gateway's waitin
         listInstances: Effect.succeed([instance]),
       })),
     ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty));
-    const gemini = yield* Ref.make(100);
-    const readSources = Effect.fnUntraced(function* (bound = instanceId) {
-      const checkedAt = DateTime.formatIso(yield* DateTime.now);
-      const window = (id: string, usedPercent: number) => ({
-        id,
-        kind: "weekly" as const,
-        label: id,
-        usedPercent,
-      });
+    const next = yield* Ref.make<QuotaAccounts | null>(null);
+    const current = yield* Ref.make<ReadonlyArray<UsageLimitSourceSnapshot>>([]);
+    const reads = yield* Ref.make(0);
+    const changes = yield* Queue.unbounded<ReadonlyArray<UsageLimitSourceSnapshot>>();
+    const refresh = Effect.gen(function* () {
+      const quotaAccounts = yield* Ref.get(next);
       const snapshot: UsageLimitSourceSnapshot = {
         id: UsageLimitSourceId.make("gateway"),
         kind: "http",
         label: "Gateway",
-        checkedAt,
+        checkedAt: DateTime.formatIso(yield* DateTime.now),
         accounts: [],
-        quotaAccounts: [
-          {
-            id: "spent",
-            label: "Spent",
-            providerInstanceId: bound,
-            windows: [window("gemini-weekly", 100), window("3p-weekly", 0)],
-          },
-          {
-            id: "other",
-            label: "Other",
-            providerInstanceId: bound,
-            windows: [window("gemini-weekly", yield* Ref.get(gemini)), window("3p-weekly", 0)],
-          },
-        ],
+        ...(quotaAccounts ? { quotaAccounts } : { error: "Could not read the HTTP quota source." }),
       };
-      return [snapshot];
+      yield* Ref.update(reads, (count) => count + 1);
+      yield* Ref.set(current, [snapshot]);
+      yield* Queue.offer(changes, [snapshot]);
     });
     const layerSources = Layer.succeed(UsageLimitSources.UsageLimitSources, {
-      current: readSources(),
-      refresh: Effect.flatMap(readSources(), (read) => Queue.offer(reads, read)),
+      current: Ref.get(current),
+      refresh,
       consumeResetCredit: () => Effect.die("unused"),
-      streamChanges: Stream.fromQueue(reads),
+      streamChanges: Stream.fromQueue(changes),
     });
 
     yield* Effect.gen(function* () {
@@ -290,7 +302,7 @@ it.effect("a quota source showing room for the model releases a gateway's waitin
         { timedRetries: new Map(), model: "gemini-4-neon" },
       );
       const started = yield* Ref.make(false);
-      const waiting = yield* launches
+      yield* launches
         .acquire(
           instanceId,
           threadId,
@@ -304,22 +316,72 @@ it.effect("a quota source showing room for the model releases a gateway's waitin
           Effect.scoped,
           Effect.forkScoped,
         );
-
-      yield* TestClock.adjust("1 hour");
-      assert.isFalse(yield* Ref.get(started), "Claude and GPT room does not serve Gemini");
-      yield* Ref.set(gemini, 0);
-      yield* Queue.offer(reads, yield* readSources(ProviderInstanceId.make("antigravity_2")));
       yield* TestClock.adjust("1 second");
-      assert.isFalse(yield* Ref.get(started), "another instance's room does not count");
-      yield* TestClock.adjust("5 minutes");
-      assert.isTrue(yield* Ref.get(started));
-      yield* Fiber.join(waiting);
+      yield* body({
+        answer: (accounts) => Ref.set(next, accounts),
+        refresh,
+        reads: Ref.get(reads),
+        started: Ref.get(started),
+      });
     }).pipe(
       Effect.provide(
         DelegateLaunches.layer.pipe(Layer.provide(Layer.merge(layerInstances, layerSources))),
       ),
     );
-  }).pipe(Effect.scoped),
+  }).pipe(Effect.scoped);
+
+it.effect("a quota source showing room for the model releases a gateway's waiting delegate", () =>
+  withHeldGatewayDelegate(({ answer, refresh, started }) =>
+    Effect.gen(function* () {
+      const spent = quotaAccount("spent", { "gemini-weekly": 100, "3p-weekly": 0 });
+      yield* answer([spent]);
+      yield* refresh;
+      yield* TestClock.adjust("1 hour");
+      assert.isFalse(yield* started, "Claude and GPT room does not serve Gemini");
+      yield* answer([spent, quotaAccount("other", { "gemini-weekly": 0 })]);
+      yield* TestClock.adjust("5 minutes");
+      assert.isTrue(yield* started);
+    }),
+  ),
+);
+
+it.effect("a reading without the held model's windows keeps the delegate waiting", () =>
+  withHeldGatewayDelegate(({ answer, refresh, started }) =>
+    Effect.gen(function* () {
+      yield* answer([quotaAccount("partial", { "3p-weekly": 100 })]);
+      yield* refresh;
+      yield* TestClock.adjust("5 minutes");
+      assert.isFalse(yield* started);
+    }),
+  ),
+);
+
+it.effect("a failed read of a bound quota source does not end the reads", () =>
+  withHeldGatewayDelegate(({ answer, refresh, started }) =>
+    Effect.gen(function* () {
+      yield* answer([quotaAccount("account", { "gemini-weekly": 100 })]);
+      yield* refresh;
+      yield* answer(null);
+      yield* TestClock.adjust("5 minutes");
+      yield* answer([quotaAccount("account", { "gemini-weekly": 0 })]);
+      yield* TestClock.adjust("5 minutes");
+      assert.isTrue(yield* started);
+    }),
+  ),
+);
+
+it.effect("a quota source for other instances is not read for a waiting delegate", () =>
+  withHeldGatewayDelegate(({ answer, reads, refresh, started }) =>
+    Effect.gen(function* () {
+      yield* answer([quotaAccount("other", { "gemini-weekly": 0 }, "antigravity_2")]);
+      yield* refresh;
+      yield* answer(null);
+      yield* refresh;
+      yield* TestClock.adjust("1 hour");
+      assert.equal(yield* reads, 2);
+      assert.isFalse(yield* started);
+    }),
+  ),
 );
 
 const lockedIndexMessage =
