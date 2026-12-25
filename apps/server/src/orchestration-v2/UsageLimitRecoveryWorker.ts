@@ -76,8 +76,10 @@ const makeSweep = Effect.gen(function* () {
     }
     // A sweep that acted, or failed to, re-checks on the next tick.
     if (acted) return;
+    // After recovery, so a thread that resumes by itself does so before its queue.
+    const queueWakeAt = yield* orchestrator.releaseLimitedQueues();
     const wakeAt = yield* projections.getLimitRecoveryWakeAt(now);
-    yield* due.record(readVersion, wakeAt ?? Infinity, nowMs);
+    yield* due.record(readVersion, Math.min(wakeAt ?? Infinity, queueWakeAt ?? Infinity), nowMs);
   });
 });
 
