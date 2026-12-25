@@ -2,6 +2,7 @@ import type { MessageId } from "@t3tools/contracts/baseSchemas";
 import {
   latestProviderTurnForAttempt,
   withMessageSenderNote,
+  type OrchestrationV2AppThread,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
@@ -31,13 +32,33 @@ function threadMessageReference(message: PromptMessage): string {
   return `Read the message with t3_thread_read ${JSON.stringify(read)}`;
 }
 
-/**
- * Another thread's message, unless it opens this thread: that one is the thread's task. Commands
- * and skill mentions get no sender note and must reach the provider as sent.
- */
-function isThreadMessage(message: PromptMessage, opensThread: boolean) {
+/** Whether the thread that delegated this one sent the message, from here or a linked environment. */
+export function isFromDelegator(
+  message: Pick<PromptMessage, "createdBy" | "senderThreadId" | "linkedSender">,
+  { lineage, delegatedFrom }: Pick<OrchestrationV2AppThread, "lineage" | "delegatedFrom">,
+): boolean {
+  if (message.createdBy !== "agent") return false;
+  if (message.linkedSender !== undefined) {
+    return (
+      delegatedFrom?.threadId === message.linkedSender.threadId &&
+      delegatedFrom.environmentId === message.linkedSender.environmentId
+    );
+  }
   return (
-    !opensThread &&
+    message.senderThreadId !== undefined &&
+    lineage.relationshipToParent === "subagent" &&
+    lineage.parentThreadId === message.senderThreadId
+  );
+}
+
+/**
+ * Another thread's message, unless it is this run's task: Codex reads a reference to its task as
+ * a request to report on it. Commands and skill mentions get no sender note and must reach the
+ * provider as sent.
+ */
+function isThreadMessage(message: PromptMessage, isTask: boolean) {
+  return (
+    !isTask &&
     // t3_thread_read returns the stored text without attached composer records.
     !message.context?.records.length &&
     message.createdBy === "agent" &&
@@ -49,13 +70,13 @@ function isThreadMessage(message: PromptMessage, opensThread: boolean) {
 export function withMessageReferences<Message extends PromptMessage>(
   message: Message,
   session: ProviderAdapterSessionRuntime,
-  opensThread: boolean,
+  isTask: boolean,
 ): Message {
   if (session.prefersMessageReferences !== true) return message;
   if ("delegatedCompletion" in message && message.delegatedCompletion !== undefined) {
     return { ...message, text: delegatedCompletionText(message.delegatedCompletion.taskIds) };
   }
-  if (!isThreadMessage(message, opensThread)) return message;
+  if (!isThreadMessage(message, isTask)) return message;
   const text = threadMessageReference(message);
   return text.length < message.text.length ? { ...message, text } : message;
 }
