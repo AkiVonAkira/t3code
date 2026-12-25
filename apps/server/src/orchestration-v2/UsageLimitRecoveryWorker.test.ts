@@ -45,6 +45,7 @@ import { makeFakeCodexClient } from "./Adapters/CodexFakeClient.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
+import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
@@ -674,6 +675,51 @@ describe("a message queued behind a turn that ends on a usage limit", () => {
       starts: [[], ["Continue where you left off.", "Follow-up"]],
     },
     {
+      name: "releases the queue after startup recovery at reset",
+      autoResume: false,
+      createdBy: "user",
+      endsAt: 5,
+      resetAt: RESET_MINUTES,
+      restart: "before",
+      starts: [[], ["Follow-up"]],
+    },
+    {
+      name: "keeps continuation first across startup recovery at reset",
+      autoResume: true,
+      createdBy: "user",
+      endsAt: 5,
+      resetAt: RESET_MINUTES,
+      restart: "before",
+      starts: [[], ["Continue where you left off.", "Follow-up"]],
+    },
+    {
+      name: "sends once when startup recovery finds an unclaimed reset start",
+      autoResume: false,
+      createdBy: "user",
+      endsAt: 5,
+      resetAt: RESET_MINUTES,
+      restart: "unclaimed",
+      starts: [[], ["Follow-up"]],
+    },
+    ...(["before", "after"] as const).map((stop) => ({
+      name: `honors Stop ${stop} the reset start commits`,
+      autoResume: false,
+      createdBy: "user" as const,
+      endsAt: 5,
+      resetAt: RESET_MINUTES,
+      stop,
+      starts: [[], []] as const,
+    })),
+    {
+      name: "releases another project when a disabled provider cannot resume",
+      autoResume: false,
+      createdBy: "user",
+      endsAt: 5,
+      resetAt: RESET_MINUTES,
+      disabled: true,
+      starts: [[], ["Follow-up"]],
+    },
+    {
       name: "keeps waiting when the provider gives no reset",
       autoResume: false,
       createdBy: "user",
@@ -720,7 +766,14 @@ describe("a message queued behind a turn that ends on a usage limit", () => {
             turns,
           }),
         ),
-        settings: { autoResumeLimitedThreads: autoResume },
+        settings: {
+          autoResumeLimitedThreads: autoResume,
+          projectSettingsOverrides: {
+            [ProjectId.make("project:offline")]: {
+              providerInstances: { [instanceId]: { enabled: false } },
+            },
+          },
+        },
         environmentDescriptor: descriptorOf(
           EnvironmentId.make("environment:limited-queue"),
           "Limited Queue",
@@ -909,6 +962,48 @@ describe("a message queued behind a turn that ends on a usage limit", () => {
         );
         yield* TestClock.setTime(startMs + endsAt * 60_000);
         yield* hitLimit(1);
+        const offline = ThreadId.make("offline");
+        if ("disabled" in rest) {
+          const now = yield* DateTime.now;
+          const runId = RunId.make("offline-run");
+          const error = (yield* orchestrator.getThreadProjection(threadId)).turnItems.findLast(
+            (item) => item.type === "error",
+          )!;
+          const thread = makeThread(offline, now, {
+            providerInstanceId: instanceId,
+            modelSelection,
+            limitRecovery: { runId, resetAt: error.failure.resetAt!, autoResume: true },
+          });
+          yield* eventSink.write({
+            events: [
+              threadCreatedEvent("event:offline", thread, now),
+              runEvent(
+                "event:offline-run",
+                "run.created",
+                makeRun(offline, runId, now, {
+                  providerInstanceId: instanceId,
+                  modelSelection,
+                  status: "failed",
+                  completedAt: now,
+                }),
+                now,
+              ),
+              turnItemUpdatedEvent(
+                "event:offline-error",
+                {
+                  ...error,
+                  id: TurnItemId.make("item:offline"),
+                  threadId: offline,
+                  runId,
+                  nodeId: null,
+                  providerThreadId: null,
+                  providerTurnId: null,
+                },
+                now,
+              ),
+            ],
+          });
+        }
         yield* sweep;
         assert.deepEqual(yield* settledTexts(starts[0]), [...starts[0]]);
 
@@ -922,6 +1017,31 @@ describe("a message queued behind a turn that ends on a usage limit", () => {
           "only a reset after the thread's last run needs the sweep",
         );
 
+        if ("restart" in rest || "stop" in rest) {
+          if (
+            ("restart" in rest && rest.restart === "unclaimed") ||
+            ("stop" in rest && rest.stop === "after")
+          ) {
+            yield* orchestrator.releaseLimitedQueues();
+            assert.deepEqual(yield* texts, ["Follow-up"]);
+          }
+          if ("stop" in rest) {
+            yield* orchestrator.dispatch({
+              type: "thread.stop",
+              commandId: CommandId.make("stop"),
+              threadId,
+            });
+          }
+          const recovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+          yield* recovery.recover;
+          yield* recovery.recover;
+          if ("stop" in rest) {
+            yield* sweep;
+            yield* sweep;
+            assert.lengthOf(turns, 2);
+            return;
+          }
+        }
         if (refused) {
           yield* send("Later", { createdBy, creationSource: "web" }, "queue_after_active");
           const { runs, messages, turnItems } = yield* orchestrator.getThreadProjection(threadId);
@@ -963,6 +1083,14 @@ describe("a message queued behind a turn that ends on a usage limit", () => {
           yield* settledTexts(starts[1]);
         }
         assert.deepEqual(yield* texts, [...starts[1]]);
+        if ("disabled" in rest) {
+          const failed = yield* orchestrator.getThreadProjection(offline);
+          assert.isFalse(failed.thread.limitRecovery?.autoResume);
+          const notices = failed.turnItems.filter((item) => item.type === "system_notice");
+          assert.lengthOf(notices, 1);
+          assert.match(notices[0]!.message, /disabled/i);
+        }
+        if ("restart" in rest) assert.equal(turns.length, 2 + starts[1].length);
       }).pipe(Effect.provide(layerTest));
     }),
   );

@@ -628,6 +628,48 @@ it.layer(layerTest)("EffectOutboxV2 and EffectWorkerV2", (it) => {
     }),
   );
 
+  it.effect("paces forty quota resets in pairs without delaying a foreground send", () =>
+    Effect.gen(function* () {
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const started = yield* Queue.unbounded<string>();
+      const first = yield* Deferred.make<void>();
+      const second = yield* Deferred.make<void>();
+      const makeStart = (id: string, recovery: boolean) => ({
+        id,
+        threadId: ThreadId.make(`thread:${id}`),
+        commandId: CommandId.make(`command:${id}`),
+        request: {
+          type: "provider-turn.start" as const,
+          runId: RunId.make(`run:${id}`),
+          ...(recovery && { limitRecovery: true as const }),
+        },
+      });
+      const effects = Array.from({ length: 40 }, (_, i) => makeStart(`reset-${i}`, true));
+      let count = 0;
+      const layerWorker = makeWorkerLayer("reset-worker", outbox, (effect) =>
+        Effect.gen(function* () {
+          yield* Queue.offer(started, effect.id);
+          if (effect.id !== "foreground") yield* Deferred.await(++count === 1 ? first : second);
+        }),
+      );
+      yield* Effect.gen(function* () {
+        yield* outbox.enqueue(effects);
+        yield* EffectWorker.runDaemonWithOptions().pipe(Effect.forkScoped);
+        const pair = yield* Queue.takeN(started, 2);
+        yield* Deferred.succeed(first, undefined);
+        yield* outbox.awaitSettled(pair[0]!);
+        yield* TestClock.adjust("11 seconds");
+        yield* outbox.enqueue([makeStart("foreground", false)]);
+        yield* outbox.notifyAvailable();
+        assert.equal(yield* Queue.take(started), "foreground");
+        assert.equal(count, 2);
+        yield* Deferred.succeed(second, undefined);
+        yield* Effect.forEach(effects, (effect) => outbox.awaitSettled(effect.id));
+        assert.equal(count, effects.length);
+      }).pipe(Effect.provide(layerWorker), Effect.scoped);
+    }),
+  );
+
   it.effect("starts turns while slow title generations hold every title slot", () =>
     Effect.gen(function* () {
       const outbox = yield* EffectOutbox.EffectOutboxV2;

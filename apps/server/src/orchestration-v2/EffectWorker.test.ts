@@ -230,6 +230,8 @@ const withLimitedGateway = <E>(
   resetIn: Duration.Input,
   body: (input: {
     /** What the source answers next. Null fails the read. */
+    readonly hitLimit: (model: string, duration: Duration.Input) => Effect.Effect<void>;
+    readonly send: (model: string) => Effect.Effect<number | "waiting" | "started">;
     readonly answer: (accounts: QuotaAccounts | null) => Effect.Effect<void>;
     readonly refresh: Effect.Effect<void>;
     readonly reads: Effect.Effect<number>;
@@ -289,53 +291,68 @@ const withLimitedGateway = <E>(
     yield* Effect.gen(function* () {
       const launches = yield* DelegateLaunches.DelegateLaunches;
       const failedAt = yield* DateTime.now;
-      yield* launches.observe(
-        instanceId,
-        {
-          id: TurnItemId.make("limited"),
-          providerThreadId,
-          startedAt: failedAt,
-          updatedAt: failedAt,
-          status: "failed",
-          failure: {
-            class: "usage_limit",
-            code: null,
-            message: "Usage limit reached for every credential.",
-            retryable: false,
-            resetAt: DateTime.formatIso(DateTime.addDuration(failedAt, resetIn)),
+      const hitLimit = (model: string, resetIn: Duration.Input) =>
+        launches.observe(
+          instanceId,
+          {
+            id: TurnItemId.make("limited"),
+            providerThreadId,
+            startedAt: failedAt,
+            updatedAt: failedAt,
+            status: "failed",
+            failure: {
+              class: "usage_limit",
+              code: null,
+              message: "Usage limit reached for every credential.",
+              retryable: false,
+              resetAt: DateTime.formatIso(DateTime.addDuration(failedAt, resetIn)),
+            },
           },
-        },
-        { timedRetries: new Map(), model },
-      );
+          { timedRetries: new Map(), model },
+        );
+      yield* hitLimit(model, resetIn);
       const resetAt = DateTime.toEpochMillis(DateTime.addDuration(failedAt, resetIn));
       const scope = yield* Effect.scope;
       let sent = 0;
-      const delegate = Effect.gen(function* () {
-        const outcome = yield* Ref.make<"waiting" | "started" | "limited">("waiting");
-        yield* launches
-          .acquire(
-            instanceId,
-            threadId,
-            RunAttemptId.make(`gateway-${++sent}`),
-            { capacity: 1, release: Effect.void },
-            model,
-          )
-          .pipe(
-            Effect.tap(({ refusedUntil, valid }) =>
-              Effect.gen(function* () {
-                if (refusedUntil !== undefined) {
-                  assert.equal(refusedUntil, resetAt);
-                  yield* Ref.set(outcome, "limited");
-                } else if (yield* valid) yield* Ref.set(outcome, "started");
-              }),
-            ),
-            Effect.scoped,
-            Effect.forkIn(scope),
-          );
-        yield* settleQueue;
-        return Ref.get(outcome);
-      });
+      const start = (model: string) =>
+        Effect.gen(function* () {
+          const outcome = yield* Ref.make<"waiting" | "started" | number>("waiting");
+          yield* launches
+            .acquire(
+              instanceId,
+              threadId,
+              RunAttemptId.make(`gateway-${++sent}`),
+              { capacity: 1, release: Effect.void },
+              model,
+            )
+            .pipe(
+              Effect.tap(({ refusedUntil, valid }) =>
+                Effect.gen(function* () {
+                  if (refusedUntil !== undefined) {
+                    yield* Ref.set(outcome, refusedUntil);
+                  } else if (yield* valid) yield* Ref.set(outcome, "started");
+                }),
+              ),
+              Effect.scoped,
+              Effect.forkIn(scope),
+            );
+          yield* settleQueue;
+          return Ref.get(outcome);
+        });
+      const delegate = start(model).pipe(
+        Effect.map((result) =>
+          result.pipe(
+            Effect.map((outcome) => {
+              if (typeof outcome !== "number") return outcome;
+              assert.equal(outcome, resetAt);
+              return "limited" as const;
+            }),
+          ),
+        ),
+      );
       yield* body({
+        hitLimit,
+        send: (name) => start(name).pipe(Effect.flatten),
         answer: (accounts) => Ref.set(next, accounts),
         refresh,
         reads: Ref.get(reads),
@@ -347,6 +364,24 @@ const withLimitedGateway = <E>(
       ),
     );
   }).pipe(Effect.scoped);
+
+it.effect("Gemini and third-party quota holds retain separate deadlines and refills", () =>
+  withLimitedGateway("48 hours", ({ hitLimit, send, answer, refresh }) =>
+    Effect.gen(function* () {
+      const claude = "claude-sonnet-4";
+      yield* hitLimit(claude, "12 hours");
+      const reset = yield* send(claude);
+      yield* answer([quotaAccount("mixed", { "gemini-weekly": 0, "3p-weekly": 100 })]);
+      yield* refresh;
+      yield* settleQueue;
+      assert.equal(yield* send("gemini-4-neon"), "started");
+      assert.equal(yield* send(claude), 12 * 60 * 60_000);
+      assert.equal(reset, 12 * 60 * 60_000);
+      yield* TestClock.adjust("12 hours");
+      assert.equal(yield* send(claude), "started");
+    }),
+  ),
+);
 
 it.effect("a quota source showing room lets the next delegate start before a long reset", () =>
   withLimitedGateway("48 hours", ({ answer, delegate, refresh }) =>
