@@ -36,6 +36,8 @@ export interface StoryProviderConfig {
   readonly scriptEnsureThread?: boolean;
   readonly scriptResumeThread?: boolean;
   readonly supportsResumeTurn?: boolean;
+  /** The provider can report the turn before it answers `startTurn`, or without ever doing so. */
+  readonly reportsTurnBeforeAnswer?: boolean;
   readonly reportsSteerAcceptance?: boolean;
   readonly prefersMessageReferences?: boolean;
   readonly backgroundTasksEndWithProcess?: true;
@@ -241,6 +243,8 @@ export const make = (input: {
           : {}),
         startTurn: Effect.fn("Story.StubAdapter.startTurn")(function* (turn) {
           const startedAt = yield* DateTime.now;
+          const early = input.config.reportsTurnBeforeAnswer === true;
+          if (early) rememberTurn(turn, startedAt);
           yield* calls.suspend("startTurn", {
             ...base,
             threadId: turn.threadId,
@@ -257,7 +261,7 @@ export const make = (input: {
             raw: turn,
           });
           yield* turn.onPromptOffer ?? Effect.void;
-          rememberTurn(turn, startedAt);
+          if (!early) rememberTurn(turn, startedAt);
         }),
         compactThread: Effect.fn("Story.StubAdapter.compactThread")(function* (turn) {
           const startedAt = yield* DateTime.now;
