@@ -899,6 +899,24 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
           expect(yield* pending(), before.type).toBe(owed);
         }
 
+        // With no step to read before it, a checkpoint proves nothing; a wake still does.
+        const oversized = JSON.stringify({
+          step_index: 4,
+          type: "GENERIC",
+          status: "DONE",
+          content: "x".repeat(300_000),
+        });
+        for (const [last, owed] of [
+          [{ type: "SYSTEM_MESSAGE", content: "priority=MESSAGE_PRIORITY_HIGH" }, true],
+          [{ type: "CHECKPOINT" }, false],
+        ] as const) {
+          const line = JSON.stringify({ step_index: 5, status: "DONE", ...last });
+          for (const body of [line, `${oversized}\n${line}`]) {
+            yield* write(["logs", "transcript.jsonl"], `${body}\n`);
+            expect(yield* pending(), last.type).toBe(owed);
+          }
+        }
+
         // Corrupt read.json fails closed rather than treating messages as unread.
         yield* write(["messages", "read.json"], "{not json");
         expect(yield* pending()).toBe(false);
