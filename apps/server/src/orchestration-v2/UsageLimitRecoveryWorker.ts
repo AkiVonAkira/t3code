@@ -1,6 +1,8 @@
+import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
 import * as DueHint from "../scheduling/DueHint.ts";
@@ -12,6 +14,10 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { routineSpan } from "@t3tools/shared/observability";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
+
+const isProviderDisabled = Schema.is(
+  ThreadManagement.ThreadManagementProviderInstanceDisabledError,
+);
 
 // Events that can make a thread a candidate or change its command; streaming items cannot.
 const affectsLimitRecovery = (event: OrchestrationV2DomainEvent) =>
@@ -66,18 +72,31 @@ const makeSweep = Effect.gen(function* () {
           yield* threads.dispatch(command);
         }
       }).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("orchestration-v2.limit-recovery.dispatch-failed", {
-            threadId: thread.id,
-            cause,
-          }),
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterruptsOnly(cause),
+          (cause) => {
+            const error = Cause.squash(cause);
+            const message = isProviderDisabled(error)
+              ? "The provider is disabled for this project. Enable it or choose another provider and continue manually."
+              : "Could not resume this thread after its usage limit. Continue manually.";
+            return Effect.logWarning("orchestration-v2.limit-recovery.dispatch-failed", {
+              threadId: thread.id,
+              cause,
+            }).pipe(
+              Effect.andThen(orchestrator.failLimitRecovery(thread, message)),
+              Effect.catchCause((recordCause) =>
+                Effect.logWarning("Could not record automatic recovery failure", {
+                  threadId: thread.id,
+                  cause: recordCause,
+                }),
+              ),
+            );
+          },
         ),
       );
     }
-    // A sweep that acted, or failed to, re-checks on the next tick.
-    if (acted) return;
-    // After recovery, so a thread that resumes by itself does so before its queue.
     const queueWakeAt = yield* orchestrator.releaseLimitedQueues();
+    if (acted) return;
     const wakeAt = yield* projections.getLimitRecoveryWakeAt(now);
     yield* due.record(readVersion, Math.min(wakeAt ?? Infinity, queueWakeAt ?? Infinity), nowMs);
   });
