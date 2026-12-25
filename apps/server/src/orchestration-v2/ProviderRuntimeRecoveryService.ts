@@ -1,3 +1,7 @@
+import {
+  latestRootProviderFailure,
+  usageLimitBlockedRun,
+} from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CommandId,
@@ -262,6 +266,94 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  const pendingQuotaMessages = Effect.fn("ProviderRuntimeRecoveryService.pendingQuotaMessages")(
+    function* (
+      projection: ProjectionStore.ProjectionRuntimeRecoveryState,
+      pending: ReadonlyArray<ProjectionStore.ProjectionRuntimeRecoveryState["runs"][number]>,
+      userMessages: ReadonlySet<string>,
+    ) {
+      const { thread } = projection;
+      const candidates = pending.filter(
+        (run) => !run.queueHeld && userMessages.has(run.userMessageId),
+      );
+      if (
+        !candidates.length ||
+        thread.archivedAt !== null ||
+        thread.deletedAt !== null ||
+        thread.settledOverride === "settled" ||
+        (thread.handoff && thread.handoff.state !== "failed")
+      )
+        return;
+
+      // A start may have reached the provider before its first event. Only an unclaimed
+      // quota start can return to automatic delivery after a crash.
+      const active = nonterminalRuns(projection);
+      for (const run of active) {
+        if (
+          run.status !== "starting" ||
+          !pending.includes(run) ||
+          (yield* restartStopRequested(projections.getThreadRecords, thread, run))
+        )
+          return;
+        if (run.usageLimitContinuationOfRunId !== undefined) continue;
+        if (!candidates.includes(run)) return;
+        const starts = yield* outbox.listByCommandId(
+          CommandId.make(`command:system:start-queued:${run.id}`),
+        );
+        if (
+          !starts.some(
+            (effect) =>
+              effect.threadId === thread.id &&
+              effect.status === "pending" &&
+              effect.attemptCount === 0 &&
+              effect.request.type === "provider-turn.start" &&
+              effect.request.runId === run.id &&
+              effect.request.limitRecovery,
+          )
+        )
+          return;
+      }
+      const { runs, turnItems } = yield* projections.getThreadRecords(
+        thread.id,
+        ["runs", "turnItems"],
+        {
+          ...(active.length === 0 && { runStatuses: [], includeLatestExecutedRun: true as const }),
+          turnItemTypes: ["error"],
+          turnItemStatuses: ["failed"],
+        },
+      );
+      const limited = usageLimitBlockedRun(
+        runs.filter((run) => run.completedAt !== null),
+        turnItems,
+        null,
+      );
+      if (
+        !limited ||
+        !limited.completedAt ||
+        (yield* restartStopRequested(projections.getThreadRecords, thread, limited))
+      )
+        return;
+      const reset = latestRootProviderFailure(limited, turnItems)?.resetAt;
+      if (!reset || !(Date.parse(reset) > DateTime.toEpochMillis(limited.completedAt))) return;
+      return new Set(
+        candidates
+          .filter((run) => run.providerInstanceId === limited.providerInstanceId)
+          .map((run) => run.id),
+      );
+    },
+    (effect, projection) =>
+      effect.pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProviderRuntimeRecoveryError({
+              operation: "reconcile",
+              threadId: projection.thread.id,
+              cause,
+            }),
+        ),
+      ),
+  );
+
   const reconcileProjection = Effect.fn("ProviderRuntimeRecoveryService.reconcileProjection")(
     function* (
       stored: ProjectionStore.ProjectionRuntimeRecoveryState,
@@ -450,6 +542,7 @@ export const make = Effect.gen(function* () {
           )
           .map((message) => message.id),
       );
+      const automatic = yield* pendingQuotaMessages(projection, pendingRuns, retryableMessageIds);
       const systemMessageIds = new Set(
         queuedMessages
           .filter(
@@ -653,7 +746,8 @@ export const make = Effect.gen(function* () {
           runs.push(run);
           continue;
         }
-        if (run.queueHeld === true && retryableRuns.length === 0) continue;
+        const preserve = automatic?.has(run.id) === true;
+        if ((preserve || run.queueHeld === true) && retryableRuns.length === 0) continue;
         events.push({
           id: yield* allocateEventId(),
           type: "run.updated",
@@ -664,7 +758,7 @@ export const make = Effect.gen(function* () {
           payload: {
             ...run,
             status: "queued",
-            queueHeld: true,
+            queueHeld: !preserve,
             ...(retryableRuns.length === 0 ? {} : { queuePosition: index + 1 }),
           },
         });

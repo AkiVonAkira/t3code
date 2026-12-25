@@ -42,6 +42,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapter.ts";
 import * as CodexAdapter from "./Adapters/CodexAdapter.ts";
 import { makeFakeCodexClient } from "./Adapters/CodexFakeClient.ts";
+import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -701,6 +702,15 @@ describe("a message queued behind a turn that ends on a usage limit", () => {
       restart: "unclaimed",
       starts: [[], ["Follow-up"]],
     },
+    {
+      name: "requires review after a reset start was claimed before the crash",
+      autoResume: false,
+      createdBy: "user",
+      endsAt: 5,
+      resetAt: RESET_MINUTES,
+      restart: "claimed",
+      starts: [[], []],
+    },
     ...(["before", "after"] as const).map((stop) => ({
       name: `honors Stop ${stop} the reset start commits`,
       autoResume: false,
@@ -1007,6 +1017,9 @@ describe("a message queued behind a turn that ends on a usage limit", () => {
         yield* sweep;
         assert.deepEqual(yield* settledTexts(starts[0]), [...starts[0]]);
 
+        if ("restart" in rest && rest.restart === "before") {
+          yield* (yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService).prepareForShutdown;
+        }
         // The sweeps before the reset record when to look again; nothing else wakes the worker.
         yield* sweep;
         yield* TestClock.setTime(startMs + (RESET_MINUTES + 2) * 60_000);
@@ -1019,11 +1032,16 @@ describe("a message queued behind a turn that ends on a usage limit", () => {
 
         if ("restart" in rest || "stop" in rest) {
           if (
-            ("restart" in rest && rest.restart === "unclaimed") ||
+            ("restart" in rest && rest.restart !== "before") ||
             ("stop" in rest && rest.stop === "after")
           ) {
             yield* orchestrator.releaseLimitedQueues();
             assert.deepEqual(yield* texts, ["Follow-up"]);
+          }
+          if ("restart" in rest && rest.restart === "claimed") {
+            const outbox = yield* EffectOutbox.EffectOutboxV2;
+            const claim = yield* outbox.claimNext({ workerId: "lost", lane: "recovery" });
+            assert.equal(Option.getOrThrow(claim).threadId, threadId);
           }
           if ("stop" in rest) {
             yield* orchestrator.dispatch({
@@ -1035,7 +1053,7 @@ describe("a message queued behind a turn that ends on a usage limit", () => {
           const recovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
           yield* recovery.recover;
           yield* recovery.recover;
-          if ("stop" in rest) {
+          if ("stop" in rest || ("restart" in rest && rest.restart === "claimed")) {
             yield* sweep;
             yield* sweep;
             assert.lengthOf(turns, 2);
