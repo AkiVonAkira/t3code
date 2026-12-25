@@ -879,6 +879,26 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
         );
         expect(yield* pending()).toBe(false);
 
+        // agy goes on with the reply after a compaction, unless it had already answered.
+        for (const [before, owed] of [
+          [{ type: "GENERIC" }, true],
+          [{ type: "SYSTEM_MESSAGE", content: "priority=MESSAGE_PRIORITY_HIGH" }, true],
+          [{ type: "PLANNER_RESPONSE", tool_calls: [{ name: "run_command" }] }, true],
+          [{ type: "PLANNER_RESPONSE", content: "Done." }, false],
+          [{ type: "USER_INPUT", content: "/compact" }, false],
+        ] as const) {
+          yield* write(
+            ["logs", "transcript.jsonl"],
+            `${[
+              { step_index: 4, status: "DONE", ...before },
+              { step_index: 5, source: "SYSTEM", type: "CHECKPOINT", status: "DONE" },
+            ]
+              .map((step) => JSON.stringify(step))
+              .join("\n")}\n`,
+          );
+          expect(yield* pending(), before.type).toBe(owed);
+        }
+
         // Corrupt read.json fails closed rather than treating messages as unread.
         yield* write(["messages", "read.json"], "{not json");
         expect(yield* pending()).toBe(false);

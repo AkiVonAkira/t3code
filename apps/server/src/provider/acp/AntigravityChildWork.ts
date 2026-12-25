@@ -1773,6 +1773,15 @@ async function readLastTranscriptLine(
   profileRoot: string,
   sessionId: string,
 ): Promise<typeof TranscriptLine.Type | undefined> {
+  return (await readLastTranscriptLines(profileRoot, sessionId, 1))?.[0];
+}
+
+/** The newest `count` steps, oldest first, or undefined when the capped tail does not hold them. */
+async function readLastTranscriptLines(
+  profileRoot: string,
+  sessionId: string,
+  count: number,
+): Promise<ReadonlyArray<typeof TranscriptLine.Type | undefined> | undefined> {
   const transcript = await antigravityManagedPath(
     profileRoot,
     ["antigravity-acp", "brain", sessionId, ".system_generated", "logs", "transcript.jsonl"],
@@ -1798,11 +1807,10 @@ async function readLastTranscriptLine(
         if (start === 0) return undefined;
         continue;
       }
-      const trimmed = buffer.subarray(0, end);
-      const lastNewline = trimmed.lastIndexOf(0x0a);
-      if (lastNewline === -1 && start > 0) continue;
-      const line = trimmed.toString("utf8", lastNewline + 1);
-      return Option.getOrUndefined(decodeTranscriptLine(line));
+      const lines = buffer.toString("utf8", 0, end).split("\n");
+      // The first line of a tail that starts mid-file can be cut.
+      if (lines.length <= count && start > 0) continue;
+      return lines.slice(-count).map((line) => Option.getOrUndefined(decodeTranscriptLine(line)));
     }
     return undefined;
   } finally {
@@ -1920,7 +1928,8 @@ export const readAntigravityExecutedModel = Effect.fn("readAntigravityExecutedMo
 
 /**
  * True when `agy` has a high-priority wake queued in the session's inbox or already dequeued as
- * the trailing `SYSTEM_MESSAGE` step in `transcript.jsonl` with no `PLANNER_RESPONSE` yet.
+ * the trailing `SYSTEM_MESSAGE` step in `transcript.jsonl` with no `PLANNER_RESPONSE` yet, or when
+ * it compacted its context in the middle of a reply.
  * Fails closed when records are missing, linked, or unreadable.
  */
 export const readAntigravityPendingReply = Effect.fn("readAntigravityPendingReply")(
@@ -1931,6 +1940,18 @@ export const readAntigravityPendingReply = Effect.fn("readAntigravityPendingRepl
       if (profileRoot === undefined) return false;
       if (await hasUnreadWakingInboxMessage(profileRoot, input.sessionId)) return true;
       const lastStep = await readLastTranscriptLine(profileRoot, input.sessionId);
+      if (lastStep?.type === "CHECKPOINT") {
+        const steps = await readLastTranscriptLines(profileRoot, input.sessionId, 2);
+        if (steps?.[1]?.type !== "CHECKPOINT") return steps !== undefined;
+        const before = steps[0];
+        // agy sends a usage update for the compaction itself, then goes on with the reply. Only a
+        // final answer owes no more, and a reply to a user's prompt is covered by the open prompt.
+        return (
+          before !== undefined &&
+          before.type !== "USER_INPUT" &&
+          (before.type !== "PLANNER_RESPONSE" || (before.tool_calls?.length ?? 0) > 0)
+        );
+      }
       if (lastStep === undefined || lastStep.type !== "SYSTEM_MESSAGE") return false;
       return (
         lastStep.content === undefined ||
