@@ -11,7 +11,9 @@ import {
   RunAttemptId,
   RunId,
   ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -25,7 +27,9 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as DelegateLaunches from "./DelegateLaunches.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EventSink from "./EventSink.ts";
@@ -628,7 +632,7 @@ it.layer(layerTest)("EffectOutboxV2 and EffectWorkerV2", (it) => {
     }),
   );
 
-  it.effect("paces forty quota resets in pairs without delaying a foreground send", () =>
+  it.effect("paces forty quota resets two at a time without delaying a foreground send", () =>
     Effect.gen(function* () {
       const outbox = yield* EffectOutbox.EffectOutboxV2;
       const started = yield* Queue.unbounded<string>();
@@ -646,10 +650,15 @@ it.layer(layerTest)("EffectOutboxV2 and EffectWorkerV2", (it) => {
       });
       const effects = Array.from({ length: 40 }, (_, i) => makeStart(`reset-${i}`, true));
       let count = 0;
+      let booting = 0;
+      let mostBooting = 0;
       const layerWorker = makeWorkerLayer("reset-worker", outbox, (effect) =>
         Effect.gen(function* () {
           yield* Queue.offer(started, effect.id);
-          if (effect.id !== "foreground") yield* Deferred.await(++count === 1 ? first : second);
+          if (effect.id === "foreground") return;
+          mostBooting = Math.max(mostBooting, ++booting);
+          yield* Deferred.await(++count === 1 ? first : second);
+          booting--;
         }),
       );
       yield* Effect.gen(function* () {
@@ -658,16 +667,142 @@ it.layer(layerTest)("EffectOutboxV2 and EffectWorkerV2", (it) => {
         const pair = yield* Queue.takeN(started, 2);
         yield* Deferred.succeed(first, undefined);
         yield* outbox.awaitSettled(pair[0]!);
+        assert.match(yield* Queue.take(started), /^reset-/);
         yield* TestClock.adjust("11 seconds");
         yield* outbox.enqueue([makeStart("foreground", false)]);
         yield* outbox.notifyAvailable();
         assert.equal(yield* Queue.take(started), "foreground");
-        assert.equal(count, 2);
+        assert.equal(count, 3);
         yield* Deferred.succeed(second, undefined);
         yield* Effect.forEach(effects, (effect) => outbox.awaitSettled(effect.id));
         assert.equal(count, effects.length);
+        assert.equal(mostBooting, 2);
       }).pipe(Effect.provide(layerWorker), Effect.scoped);
     }),
+  );
+
+  const makeRecoveryStart = (name: string) => ({
+    id: `recovery:${name}`,
+    threadId: ThreadId.make(`thread:recovery:${name}`),
+    commandId: CommandId.make(`command:recovery:${name}`),
+    request: {
+      type: "provider-turn.start" as const,
+      runId: RunId.make(`run:recovery:${name}`),
+      limitRecovery: true as const,
+    },
+  });
+
+  const startsWithin = (started: Queue.Queue<string>, seconds: number) =>
+    TestClock.adjust("1 second").pipe(
+      Effect.repeat({ times: seconds - 1 }),
+      Effect.andThen(Queue.clear(started)),
+    );
+
+  it.effect("a recovery start that never returns gives its place to the next thread", () =>
+    Effect.gen(function* () {
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const started = yield* Queue.unbounded<string>();
+      const names = ["1-hung", "2-quick", "3-quick", "4-hung", "5-quick"];
+      const effects = names.map(makeRecoveryStart);
+      const layerWorker = makeWorkerLayer("hung-recovery-worker", outbox, (effect) =>
+        Queue.offer(started, effect.id.slice("recovery:".length)).pipe(
+          Effect.andThen(effect.id.includes("hung") ? Effect.never : Effect.void),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        yield* outbox.enqueue(effects);
+        yield* EffectWorker.runDaemonWithOptions().pipe(Effect.forkScoped);
+        assert.deepEqual(yield* startsWithin(started, 9), names.slice(0, 4));
+        assert.deepEqual(yield* startsWithin(started, 20), []);
+        assert.deepEqual(yield* startsWithin(started, 10), ["5-quick"]);
+        yield* outbox.awaitSettled("recovery:5-quick");
+
+        assert.deepEqual(yield* startsWithin(started, 90), []);
+        const cancelled = yield* outbox.cancelUnsettled({
+          threadId: effects[0]!.threadId,
+          threadIds: effects.map((effect) => effect.threadId),
+          effectTypes: ["provider-turn.start"],
+          reason: "stopped",
+        });
+        assert.deepEqual(cancelled.toSorted(), ["recovery:1-hung", "recovery:4-hung"]);
+        yield* outbox.signalCancellations(cancelled);
+        assert.deepEqual(yield* startsWithin(started, 60), []);
+      }).pipe(Effect.provide(layerWorker), Effect.scoped);
+    }),
+  );
+
+  it.effect("a parked delegate gives up its recovery place and takes one again to start", () =>
+    Effect.gen(function* () {
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const launches = yield* DelegateLaunches.DelegateLaunches;
+      const instanceId = ProviderInstanceId.make("pressured");
+      const now = yield* DateTime.now;
+      yield* launches.observe(
+        instanceId,
+        {
+          id: TurnItemId.make("pressure"),
+          providerThreadId: ProviderThreadId.make("pressure"),
+          startedAt: now,
+          updatedAt: now,
+          status: "running",
+          failure: {
+            class: "transport_error",
+            code: "429",
+            message: "Too Many Requests",
+            retryable: true,
+          },
+          retry: { attempt: 1, maxAttempts: null, retryDelayMs: 2 * 60 * 60_000 },
+        },
+        { timedRetries: new Map() },
+      );
+      const started = yield* Queue.unbounded<string>();
+      const slowBoot = yield* Deferred.make<void>();
+      const layerWorker = makeWorkerLayer("parked-recovery-worker", outbox, (effect, options) =>
+        Effect.gen(function* () {
+          const name = effect.id.slice("recovery:".length);
+          if (name.startsWith("parked")) {
+            const attemptId = RunAttemptId.make(name);
+            const { valid, retry } = yield* launches.acquire(
+              instanceId,
+              effect.threadId,
+              attemptId,
+              options!.launchSlot!,
+            );
+            while (!(yield* valid)) yield* retry;
+            yield* launches.accepted(attemptId);
+          }
+          yield* Queue.offer(started, name);
+          if (name.startsWith("slow")) yield* Deferred.await(slowBoot);
+        }).pipe(Effect.scoped, Effect.orDie),
+      );
+      const add = (...names: ReadonlyArray<string>) =>
+        outbox
+          .enqueue(names.map(makeRecoveryStart))
+          .pipe(Effect.andThen(outbox.notifyAvailable(["recovery"], names.length)));
+
+      yield* Effect.gen(function* () {
+        yield* EffectWorker.runDaemonWithOptions().pipe(Effect.forkScoped);
+        yield* add("parked-1", "parked-2", "quick");
+        assert.deepEqual(yield* startsWithin(started, 9), ["quick"]);
+
+        yield* TestClock.adjust(Duration.minutes(119.8));
+        yield* add("slow-1", "slow-2");
+        assert.deepEqual(yield* startsWithin(started, 15), ["slow-1", "slow-2"]);
+        yield* Deferred.succeed(slowBoot, undefined);
+        assert.lengthOf(yield* startsWithin(started, 5), 1);
+        assert.lengthOf(yield* startsWithin(started, 60), 1);
+      }).pipe(
+        Effect.provide(
+          Layer.merge(layerWorker, Layer.succeed(DelegateLaunches.DelegateLaunches, launches)),
+        ),
+        Effect.scoped,
+      );
+    }).pipe(
+      Effect.provide(
+        DelegateLaunches.layer.pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
+      ),
+    ),
   );
 
   it.effect("starts turns while slow title generations hold every title slot", () =>
