@@ -490,6 +490,16 @@ const make = Effect.gen(function* () {
     return account;
   };
 
+  /** The accounts under this binding whose failed turn set a hold, found by the key that stored it. */
+  const heldAccounts = (binding: string) =>
+    [...accounts].flatMap(([key, account]) => {
+      const { quota } = account;
+      const failedModel = quota?.failedModel;
+      return quota && failedModel && launchKey(binding, failedModel) === key
+        ? [{ account, quota, failedModel }]
+        : [];
+    });
+
   // The driver can see a new login before the registry publishes it. Move older
   // waiters before granting a new arrival the checkout under the new login.
   const movePending = (bindingFor: (id: ProviderInstanceId) => string | undefined) => {
@@ -695,19 +705,17 @@ const make = Effect.gen(function* () {
             if (!pool.length) continue;
             const provider = yield* snapshot.getSnapshot;
             const { key } = yield* accountKey(instanceId, provider);
-            const account = accounts.get(key);
-            const failedModel = account?.quota?.failedModel;
-            if (!account?.quota || !failedModel) continue;
-            const { at } = account.quota;
-            const refilled = pool.some(
-              (usageLimits) =>
-                Date.parse(usageLimits.checkedAt) > at &&
-                usageShowsRoom({ ...provider, usageLimits }, now, failedModel),
-            );
-            if (!refilled) continue;
-            delete account.quota;
-            account.pressure = transition(account.pressure, now, { type: "quota-opened" });
-            yield* signal;
+            for (const { account, quota, failedModel } of heldAccounts(key)) {
+              const refilled = pool.some(
+                (usageLimits) =>
+                  Date.parse(usageLimits.checkedAt) > quota.at &&
+                  usageShowsRoom({ ...provider, usageLimits }, now, failedModel),
+              );
+              if (!refilled) continue;
+              delete account.quota;
+              account.pressure = transition(account.pressure, now, { type: "quota-opened" });
+              yield* signal;
+            }
           }
         }),
       ),
@@ -721,8 +729,9 @@ const make = Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis;
           const held: ProviderInstanceId[] = [];
           for (const { instanceId } of yield* instances.listInstances) {
-            const quota = accounts.get((yield* accountKey(instanceId)).key)?.quota;
-            if (quota?.failedModel && quotaDeadline(quota) > now) held.push(instanceId);
+            const { key } = yield* accountKey(instanceId);
+            if (heldAccounts(key).some(({ quota }) => quotaDeadline(quota) > now))
+              held.push(instanceId);
           }
           if (!held.length) return;
           // A source that has never been read could be bound to any instance.

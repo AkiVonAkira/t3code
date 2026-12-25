@@ -225,7 +225,7 @@ const quotaAccount = (
 // The launch queue needs several fiber turns to answer, and each step gives it some.
 const settleQueue = TestClock.adjust("1 second").pipe(Effect.repeat({ times: 9 }));
 
-/** Holds a gateway's Gemini model behind a usage limit. Only the server's own reads reach the source. */
+/** Holds a gateway's model behind a usage limit. Only the server's own reads reach the source. */
 const withLimitedGateway = <E>(
   resetIn: Duration.Input,
   body: (input: {
@@ -236,10 +236,11 @@ const withLimitedGateway = <E>(
     /** Sends a delegate and returns a reader of its outcome. */
     readonly delegate: Effect.Effect<Effect.Effect<"waiting" | "started" | "limited">>;
   }) => Effect.Effect<void, E>,
+  { driverKind, model } = { driverKind: "antigravity", model: "gemini-4-neon" },
 ) =>
   Effect.gen(function* () {
-    const instanceId = ProviderInstanceId.make("antigravity");
-    const driver = ProviderDriverKind.make("antigravity");
+    const instanceId = ProviderInstanceId.make(driverKind);
+    const driver = ProviderDriverKind.make(driverKind);
     const provider = {
       instanceId,
       driver,
@@ -304,7 +305,7 @@ const withLimitedGateway = <E>(
             resetAt: DateTime.formatIso(DateTime.addDuration(failedAt, resetIn)),
           },
         },
-        { timedRetries: new Map(), model: "gemini-4-neon" },
+        { timedRetries: new Map(), model },
       );
       const resetAt = DateTime.toEpochMillis(DateTime.addDuration(failedAt, resetIn));
       const scope = yield* Effect.scope;
@@ -317,7 +318,7 @@ const withLimitedGateway = <E>(
             threadId,
             RunAttemptId.make(`gateway-${++sent}`),
             { capacity: 1, release: Effect.void },
-            "gemini-4-neon",
+            model,
           )
           .pipe(
             Effect.tap(({ refusedUntil, valid }) =>
@@ -360,6 +361,23 @@ it.effect("a quota source showing room lets the next delegate start before a lon
       yield* TestClock.adjust("5 minutes");
       assert.equal(yield* yield* delegate, "started");
     }),
+  ),
+);
+
+it.effect("a quota source showing room lifts the limit of an OpenCode upstream", () =>
+  withLimitedGateway(
+    "48 hours",
+    ({ answer, delegate, reads, refresh }) =>
+      Effect.gen(function* () {
+        yield* answer([quotaAccount("account", { weekly: 100 }, "opencode")]);
+        yield* refresh;
+        assert.equal(yield* yield* delegate, "limited");
+        yield* answer([quotaAccount("account", { weekly: 0 }, "opencode")]);
+        yield* TestClock.adjust("5 minutes");
+        assert.equal(yield* reads, 2);
+        assert.equal(yield* yield* delegate, "started");
+      }),
+    { driverKind: "opencode", model: "anthropic/claude-test" },
   ),
 );
 
