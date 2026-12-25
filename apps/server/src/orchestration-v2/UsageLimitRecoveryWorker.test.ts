@@ -10,7 +10,9 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { CodexSettings } from "@t3tools/contracts/settings";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as AdapterHarness from "@t3tools/provider-testing/adapterHarness";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -18,7 +20,10 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -26,10 +31,14 @@ import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
+import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as PortScanner from "../preview/PortScanner.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapter.ts";
+import * as CodexAdapter from "./Adapters/CodexAdapter.ts";
+import { makeFakeCodexClient } from "./Adapters/CodexFakeClient.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -45,6 +54,8 @@ import {
 } from "../../testkit/PersistenceFixtures.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
+
+const DEFAULT_CODEX_SETTINGS = Schema.decodeSync(CodexSettings)({});
 
 it.effect("idle sweeps skip SQL until the next wake time or a relevant event", () =>
   Effect.gen(function* () {
@@ -168,6 +179,158 @@ it.effect("idle sweeps skip SQL until the next wake time or a relevant event", (
       assert.equal(yield* Queue.take(queries), 95_000);
     }).pipe(Effect.provide(workerDeps));
   }),
+);
+
+it.effect(
+  "a Codex usage limit ends its waiting delegates with the reset time, then resumes them",
+  () =>
+    Effect.gen(function* () {
+      const settings = { autoResumeLimitedThreads: true, snoozeLimitedThreads: false };
+      const resetAt = "1970-01-01T03:00:00.000Z";
+      const prompts = yield* Queue.unbounded<string>();
+      const wakes = yield* Queue.unbounded<string>();
+      const histories = yield* Queue.unbounded<string>();
+      let limited = true;
+      const fake = yield* makeFakeCodexClient({
+        onTurnStart: ({ threadId, turnId, prompt, controller }) =>
+          Effect.gen(function* () {
+            yield* Queue.offer(prompts, prompt);
+            if (prompt.includes("Delegate two reviews")) return;
+            yield* controller.completeTurn(
+              limited && prompt.includes("Review part")
+                ? {
+                    threadId,
+                    turnId,
+                    status: "failed",
+                    error: { message: "Usage limit reached", codexErrorInfo: "usageLimitExceeded" },
+                  }
+                : { threadId, turnId },
+            );
+          }),
+        onRequest: (method, params, _controller, fallback) => {
+          if (method === "turn/steer") {
+            return Queue.offer(wakes, JSON.stringify(params)).pipe(Effect.andThen(fallback()));
+          }
+          if (method === "thread/inject_items") {
+            return Queue.offer(histories, JSON.stringify(params)).pipe(Effect.andThen(fallback()));
+          }
+          if (method !== "account/rateLimits/read") return fallback();
+          return Effect.succeed({
+            rateLimits: {
+              limitId: "codex",
+              primary: { usedPercent: 100, resetsAt: 3 * 60 * 60, windowDurationMins: 300 },
+            },
+          });
+        },
+      });
+      const adapter = yield* CodexAdapter.createCodexAdapter({
+        instanceId: ProviderInstanceId.make("codex"),
+        displayName: undefined,
+        environment: [],
+        enabled: true,
+        config: DEFAULT_CODEX_SETTINGS,
+      }).pipe(Effect.provide(Layer.merge(fake.factoryLayer, ServerSettings.layerTest())));
+      const runtime = ProviderReplayHarness.layerWithRegistry(
+        { name: "codex-limit-waiting-delegate" },
+        ProviderAdapterRegistry.layerSingle(adapter),
+        { databaseLayer: SqlitePersistence.layerMemory, settings },
+      );
+
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const parentThreadId = ThreadId.make("thread:codex-limit-parent");
+        const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-test" };
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("create-parent"),
+          threadId: parentThreadId,
+          projectId: ProjectId.make("project:codex-limit"),
+          title: "Parent",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("start-parent"),
+          threadId: parentThreadId,
+          messageId: MessageId.make("message:start-parent"),
+          text: "Delegate two reviews",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        assert.include(yield* Queue.take(prompts), "Delegate two reviews");
+        const parentRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs[0]!;
+        const failedTask = Effect.fnUntraced(function* (task: string) {
+          const failed = yield* orchestrator
+            .streamDomainEventsFrom(yield* eventSink.latestSequence())
+            .pipe(
+              Stream.filterMap((event) =>
+                event.type === "subagent.updated" &&
+                event.payload.prompt === task &&
+                event.payload.status === "failed"
+                  ? Result.succeed(event.payload)
+                  : Result.failVoid,
+              ),
+              Stream.runHead,
+              Effect.forkScoped({ startImmediately: true }),
+            );
+          yield* orchestrator.dispatch({
+            type: "delegated_task.request",
+            commandId: CommandId.make(task),
+            parentThreadId,
+            parentRunId: parentRun.id,
+            parentNodeId: parentRun.rootNodeId!,
+            task,
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            completionWake: "always",
+            createdBy: "agent",
+            creationSource: "mcp",
+          });
+          return Option.getOrThrow(yield* Fiber.join(failed));
+        });
+
+        const stopped = yield* failedTask("Review part one");
+        assert.include(yield* Queue.take(prompts), "Review part one");
+        const refused = yield* failedTask("Review part two");
+        assert.equal(yield* Queue.size(prompts), 0);
+        for (const task of [stopped, refused]) {
+          assert.match(task.result ?? "", /usage limit/i);
+          assert.include(task.result ?? "", resetAt);
+          assert.include(yield* Queue.take(wakes), task.id);
+        }
+
+        yield* Layer.build(UsageLimitRecoveryWorker.layer);
+        limited = false;
+        yield* TestClock.adjust("181 minutes");
+        assert.deepEqual(
+          [yield* Queue.take(prompts), yield* Queue.take(prompts)],
+          ["Continue where you left off.", "Continue where you left off."],
+        );
+        // Codex never saw the refused task, so its history carries it into the resumed turn.
+        assert.include(yield* Queue.take(histories), "Review part two");
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(runtime, Scheduler.layer, ServerSettings.layerTest(settings)),
+        ),
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          PortScanner.layerTest,
+          ServerConfig.layerTest(process.cwd(), { prefix: "t3-codex-limit-" }),
+        ).pipe(Layer.provideMerge(AdapterHarness.testLayer())),
+      ),
+    ),
 );
 
 const HOUR_MS = 60 * 60 * 1000;

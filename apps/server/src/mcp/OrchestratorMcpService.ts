@@ -133,6 +133,7 @@ import {
   delegatedTaskReportRuns,
   monitorUpdateRunIds,
 } from "@t3tools/provider-core/server/subagentProjection";
+import { providerFailureText } from "@t3tools/provider-core/server/failure";
 import {
   DispatchModeLimit,
   type DispatchModeRefusal,
@@ -1469,7 +1470,7 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
     case "system_notice":
       return item.message;
     case "error":
-      return item.failure.message;
+      return providerFailureText(item.failure);
     case "compaction":
       return item.summary ?? null;
     case "handoff":

@@ -3804,6 +3804,67 @@ export const layer: Layer.Layer<
       },
     );
 
+    const failStartingRun = Effect.fn("ProviderTurnStartService.settleStartingRun")(function* (
+      target: Pick<
+        Parameters<ProviderTurnStartServiceV2Shape["failStartingRun"]>[0],
+        "threadId" | "runId" | "attemptId" | "rootNodeId"
+      >,
+      signal: string,
+      title: string,
+      failure: ReturnType<typeof makeProviderFailure>,
+    ) {
+      const { threadId, runId, attemptId, rootNodeId } = target;
+      const projection = yield* projectionStore.getTurnStartContext(threadId, runId);
+      const run = projection.runs.find((candidate) => candidate.id === runId);
+      if (
+        run === undefined ||
+        run.status !== "starting" ||
+        run.activeAttemptId !== attemptId ||
+        run.rootNodeId !== rootNodeId
+      )
+        return;
+      const rootNode = projection.nodes.find((candidate) => candidate.id === run.rootNodeId);
+      const attempt = projection.attempts.find((candidate) => candidate.id === run.activeAttemptId);
+      if (rootNode === undefined || attempt === undefined) {
+        return yield* new ProviderTurnStartRunStateMissingError({ runId });
+      }
+      yield* writeBeforeStart({
+        run,
+        rootNode,
+        attempt,
+        turnItems: projection.turnItems,
+        signal,
+        status: "failed",
+        now: yield* DateTime.now,
+        providerInstanceId: run.providerInstanceId,
+        itemProviderThreadId: run.providerThreadId,
+        item: { type: "error", title, failure },
+      });
+    });
+
+    /** Ends the start as the provider would, so the parent wakes and limit recovery applies. */
+    const failLimitedStart = Effect.fn("ProviderTurnStartService.failLimitedStart")(function* (
+      run: OrchestrationV2Run,
+      until: number,
+    ) {
+      if (run.activeAttemptId === null || run.rootNodeId === null) return;
+      yield* failStartingRun(
+        {
+          threadId: run.threadId,
+          runId: run.id,
+          attemptId: run.activeAttemptId,
+          rootNodeId: run.rootNodeId,
+        },
+        "usage-limit-refusal",
+        "Usage limit reached",
+        makeProviderFailure({
+          class: "usage_limit",
+          message: `${run.providerInstanceId} has reached its usage limit for ${run.modelSelection.model}, so this turn did not start.`,
+          resetAt: DateTime.formatIso(DateTime.makeUnsafe(until)),
+        }),
+      );
+    });
+
     const startWithWorkspaceLease: ProviderTurnStartServiceV2Shape["start"] = Effect.fn(
       "ProviderTurnStartService.start",
     )(
@@ -3839,7 +3900,7 @@ export const layer: Layer.Layer<
                   message.creationSource !== "provider",
               )
             ) {
-              admission = yield* launches.acquire(
+              const launch = yield* launches.acquire(
                 run.providerInstanceId,
                 thread.delegatedFrom?.threadId ?? thread.lineage.parentThreadId ?? thread.id,
                 run.activeAttemptId,
@@ -3847,6 +3908,11 @@ export const layer: Layer.Layer<
                 run.modelSelection.model,
                 thread.worktreePath === null ? undefined : path.resolve(thread.worktreePath),
               );
+              if (launch.refusedUntil !== undefined) {
+                captureStartingRun(run);
+                return yield* failLimitedStart(run, launch.refusedUntil);
+              }
+              admission = { ...launch, run };
             }
           }
           const admissionValid = admission?.valid;
@@ -3891,7 +3957,8 @@ export const layer: Layer.Layer<
           ) {
             if (providerTurn === RETRY_ADMISSION) {
               if (!admission) return;
-              yield* admission.retry;
+              const until = yield* admission.retry;
+              if (until !== undefined) return yield* failLimitedStart(admission.run, until);
             } else if (providerTurn.retryCheckout !== undefined) {
               thread = providerTurn.retryCheckout.thread;
               // A policy override can name a cwd outside the project. Lease it on retry, but
@@ -3947,39 +4014,13 @@ export const layer: Layer.Layer<
     return ProviderTurnStartServiceV2.of({
       start: startWithWorkspaceLease,
       failStartingRun: Effect.fn("ProviderTurnStartService.failStartingRun")(
-        function* ({ threadId, runId, attemptId, rootNodeId, message }) {
-          const projection = yield* projectionStore.getTurnStartContext(threadId, runId);
-          const run = projection.runs.find((candidate) => candidate.id === runId);
-          if (
-            run === undefined ||
-            run.status !== "starting" ||
-            run.activeAttemptId !== attemptId ||
-            run.rootNodeId !== rootNodeId
-          )
-            return;
-          const rootNode = projection.nodes.find((candidate) => candidate.id === run.rootNodeId);
-          const attempt = projection.attempts.find(
-            (candidate) => candidate.id === run.activeAttemptId,
+        function* ({ message, ...target }) {
+          yield* failStartingRun(
+            target,
+            "provider-turn-start-failure",
+            "Turn failed to start",
+            makeProviderFailure({ message: message ?? START_GAVE_UP_MESSAGE }),
           );
-          if (rootNode === undefined || attempt === undefined) {
-            return yield* new ProviderTurnStartRunStateMissingError({ runId });
-          }
-          yield* writeBeforeStart({
-            run,
-            rootNode,
-            attempt,
-            turnItems: projection.turnItems,
-            signal: "provider-turn-start-failure",
-            status: "failed",
-            now: yield* DateTime.now,
-            providerInstanceId: run.providerInstanceId,
-            itemProviderThreadId: run.providerThreadId,
-            item: {
-              type: "error",
-              title: "Turn failed to start",
-              failure: makeProviderFailure({ message: message ?? START_GAVE_UP_MESSAGE }),
-            },
-          });
         },
         (effect, { runId }) =>
           effect.pipe(
