@@ -6230,6 +6230,8 @@ const CLAUDE_USAGE_LIMIT_WINDOWS = {
 } satisfies Record<NonNullable<SDKRateLimitInfo["rateLimitType"]>, string>;
 
 const CLAUDE_USAGE_LIMIT_MAX_WAIT_MS = 30 * 24 * 60 * 60 * 1000;
+/** Leaves time for the run to be recorded as finished before its reported reset. */
+const REPLAYED_LIMIT_RETRY_DELAY = Duration.seconds(30);
 
 function describeClaudeUsageLimit(
   info: SDKRateLimitInfo,
@@ -15260,6 +15262,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               usageLimited && message.subtype === "success" && message.local_command === "compact"
                 ? context.compactionFailure
                 : null;
+            const bufferedAt = bufferedResultArrivals.get(message);
             const resultFailure = interrupted
               ? null
               : limitedCompaction !== null
@@ -15270,7 +15273,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   })
                 : providerFailureFromResult(
                     message,
-                    bufferedResultArrivals.get(message) ?? completedAt,
+                    bufferedAt ?? completedAt,
                     failureHint,
                     usageLimited,
                   );
@@ -15314,9 +15317,23 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : modelResetAt && (!accountResetAt || modelResetAt > accountResetAt)
                 ? modelResetAt
                 : (accountResetAt ?? null);
+            // Recovery only arms for a reset after the run ends. A buffered wake can be replayed
+            // after its limit reset, so report a reset that is still ahead.
+            const resetWhileBuffered =
+              resetAt !== null &&
+              bufferedAt !== undefined &&
+              resetAt > DateTime.formatIso(bufferedAt) &&
+              resetAt <= DateTime.formatIso(completedAt);
             const terminalFailure =
               resultFailure?.class === "usage_limit"
-                ? { ...resultFailure, resetAt }
+                ? {
+                    ...resultFailure,
+                    resetAt: resetWhileBuffered
+                      ? DateTime.formatIso(
+                          DateTime.addDuration(completedAt, REPLAYED_LIMIT_RETRY_DELAY),
+                        )
+                      : resetAt,
+                  }
                 : resultFailure;
             const status = interrupted
               ? "interrupted"
