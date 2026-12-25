@@ -703,6 +703,15 @@ describe("a message queued behind a turn that ends on a usage limit", () => {
       starts: [[], ["Follow-up"]],
     },
     {
+      name: "sends once when a continuation finished just before restart",
+      autoResume: true,
+      createdBy: "user",
+      endsAt: 5,
+      resetAt: RESET_MINUTES,
+      restart: "continued",
+      starts: [[], ["Continue where you left off.", "Follow-up"]],
+    },
+    {
       name: "requires review after a reset start was claimed before the crash",
       autoResume: false,
       createdBy: "user",
@@ -886,7 +895,14 @@ describe("a message queued behind a turn that ends on a usage limit", () => {
             { discard: true },
           );
           yield* Fiber.join(ended);
-          yield* worker.drain();
+          if (
+            "restart" in rest &&
+            rest.restart === "continued" &&
+            outcome.status === "completed" &&
+            turns.length === 3
+          ) {
+            yield* worker.runOnce({ lane: "housekeeping" });
+          } else yield* worker.drain();
         });
         const hitLimit = (index: number) =>
           endTurn(turns[index]!, {
@@ -1018,7 +1034,9 @@ describe("a message queued behind a turn that ends on a usage limit", () => {
         assert.deepEqual(yield* settledTexts(starts[0]), [...starts[0]]);
 
         if ("restart" in rest && rest.restart === "before") {
-          yield* (yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService).prepareForShutdown;
+          const recovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+          yield* recovery.prepareForShutdown;
+          yield* recovery.reconcile("shutdown");
         }
         // The sweeps before the reset record when to look again; nothing else wakes the worker.
         yield* sweep;
@@ -1031,7 +1049,16 @@ describe("a message queued behind a turn that ends on a usage limit", () => {
         );
 
         if ("restart" in rest || "stop" in rest) {
-          if (
+          if ("restart" in rest && rest.restart === "continued") {
+            yield* sweep;
+            const stored = yield* watch(
+              (event) => event.type === "run.updated" && event.payload.status === "starting",
+            );
+            yield* completeNext;
+            yield* Fiber.join(stored);
+            assert.lengthOf(turns, 3);
+            assert.deepEqual(yield* texts, [...starts[1]]);
+          } else if (
             ("restart" in rest && rest.restart !== "before") ||
             ("stop" in rest && rest.stop === "after")
           ) {

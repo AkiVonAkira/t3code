@@ -7782,13 +7782,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               json_extract(failure.payload_json, '$.failure.class') = 'usage_limit'
               ELSE 0 END
             AND julianday(${resetAt}) > (
-              SELECT julianday(MAX(ended.completed_at))
+              -- A completed automatic continuation leaves its original queue due.
+              SELECT CASE WHEN ended.status = 'completed'
+                AND json_extract(ended.payload_json, '$.usageLimitContinuationOfRunId') = failure.run_id
+                THEN 0 ELSE julianday(ended.completed_at) END
               FROM orchestration_v2_projection_runs ended
               WHERE ended.thread_id = failure.thread_id AND ended.status <> 'queued'
                 AND NOT (
                   ended.status = 'cancelled'
                   AND json_extract(ended.payload_json, '$.startedAt') IS NULL
                 )
+              ORDER BY ended.completed_at DESC, ended.ordinal DESC, ended.run_id DESC LIMIT 1
             )
         `;
         const nowMs = DateTime.toEpochMillis(now);

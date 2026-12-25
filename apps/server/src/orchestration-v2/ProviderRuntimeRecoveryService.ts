@@ -1,6 +1,6 @@
 import {
+  latestExecutedRun,
   latestRootProviderFailure,
-  usageLimitBlockedRun,
 } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
@@ -322,22 +322,36 @@ export const make = Effect.gen(function* () {
           turnItemStatuses: ["failed"],
         },
       );
-      const limited = usageLimitBlockedRun(
-        runs.filter((run) => run.completedAt !== null),
-        turnItems,
-        null,
-      );
+      const completed = runs.filter((run) => run.completedAt !== null);
+      const latest = latestExecutedRun(completed);
+      // The follow-up can still be waiting for its first claim after the continuation finished.
+      if (latest?.status === "completed" && latest.usageLimitContinuationOfRunId !== undefined) {
+        if (yield* restartStopRequested(projections.getThreadRecords, thread, latest)) return;
+        return new Set(
+          candidates
+            .filter(
+              (run) =>
+                run.providerInstanceId === latest.providerInstanceId &&
+                DateTime.isLessThan(run.requestedAt, latest.requestedAt),
+            )
+            .map((run) => run.id),
+        );
+      }
+      const failure = latestRootProviderFailure(latest, turnItems);
+      if (!latest?.completedAt || failure?.class !== "usage_limit" || !failure.resetAt) return;
+      const reset = Date.parse(failure.resetAt);
       if (
-        !limited ||
-        !limited.completedAt ||
-        (yield* restartStopRequested(projections.getThreadRecords, thread, limited))
+        !(reset > DateTime.toEpochMillis(latest.completedAt)) ||
+        (yield* restartStopRequested(projections.getThreadRecords, thread, latest))
       )
         return;
-      const reset = latestRootProviderFailure(limited, turnItems)?.resetAt;
-      if (!reset || !(Date.parse(reset) > DateTime.toEpochMillis(limited.completedAt))) return;
       return new Set(
         candidates
-          .filter((run) => run.providerInstanceId === limited.providerInstanceId)
+          .filter(
+            (run) =>
+              run.providerInstanceId === latest.providerInstanceId &&
+              DateTime.toEpochMillis(run.requestedAt) <= reset,
+          )
           .map((run) => run.id),
       );
     },
