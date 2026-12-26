@@ -36,6 +36,10 @@ export interface StoryProviderConfig {
   readonly scriptEnsureThread?: boolean;
   readonly scriptResumeThread?: boolean;
   readonly supportsResumeTurn?: boolean;
+  /** The provider can report the turn before it answers `startTurn`, or without ever doing so. */
+  readonly reportsTurnBeforeAnswer?: boolean;
+  /** `startTurn` keeps waiting for the provider after T3 interrupts it. */
+  readonly startIgnoresInterruption?: boolean;
   readonly reportsSteerAcceptance?: boolean;
   readonly prefersMessageReferences?: boolean;
   readonly backgroundTasksEndWithProcess?: true;
@@ -47,6 +51,8 @@ export interface StoryProviderConfig {
   readonly needsOwnTurn?: ProviderAdapter.ProviderAdapter["Service"]["needsOwnTurn"];
   /** Sessions offer background compaction; the stub never expects it to be called. */
   readonly prepareCompaction?: true;
+  /** Sessions apply and discard a compaction that `Story.compactionReady` put in place. */
+  readonly scriptPreparedCompaction?: boolean;
 }
 
 /** The latest turn a thread started; `Story.emit` sends provider events into its session. */
@@ -200,6 +206,22 @@ export const make = (input: {
         ...(input.config.prepareCompaction === true
           ? { prepareCompaction: () => Effect.die("unexpected prepareCompaction") }
           : {}),
+        ...(input.config.scriptPreparedCompaction === true
+          ? {
+              applyPreparedCompaction: ({ providerThread, prepared }) =>
+                calls
+                  .suspend("applyPreparedCompaction", { ...threadOf(providerThread), prepared })
+                  .pipe(Effect.map((applied) => applied ?? null)),
+              discardPreparedCompaction: (prepared) =>
+                calls
+                  .suspend("discardPreparedCompaction", {
+                    ...base,
+                    threadId: session.threadId,
+                    prepared,
+                  })
+                  .pipe(Effect.orDie),
+            }
+          : {}),
         events: Stream.fromQueue(events),
         ensureThread: Effect.fn("Story.StubAdapter.ensureThread")(function* ({
           threadId,
@@ -241,7 +263,9 @@ export const make = (input: {
           : {}),
         startTurn: Effect.fn("Story.StubAdapter.startTurn")(function* (turn) {
           const startedAt = yield* DateTime.now;
-          yield* calls.suspend("startTurn", {
+          const early = input.config.reportsTurnBeforeAnswer === true;
+          if (early) rememberTurn(turn, startedAt);
+          const start = calls.suspend("startTurn", {
             ...base,
             threadId: turn.threadId,
             runId: turn.runId,
@@ -256,8 +280,11 @@ export const make = (input: {
             ),
             raw: turn,
           });
+          yield* input.config.startIgnoresInterruption === true
+            ? Effect.uninterruptible(start)
+            : start;
           yield* turn.onPromptOffer ?? Effect.void;
-          rememberTurn(turn, startedAt);
+          if (!early) rememberTurn(turn, startedAt);
         }),
         compactThread: Effect.fn("Story.StubAdapter.compactThread")(function* (turn) {
           const startedAt = yield* DateTime.now;

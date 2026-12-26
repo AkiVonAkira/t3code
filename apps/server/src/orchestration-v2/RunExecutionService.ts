@@ -53,6 +53,11 @@ import { ThreadViewers } from "./ThreadViewers.ts";
 import { makeTurnUsageCheckpoints } from "./turnUsageCheckpoints.ts";
 import { shouldPrepareBackgroundCompaction } from "./BackgroundCompaction.ts";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
+import {
+  awaitStart,
+  interruptWithin,
+  ProviderStartUnansweredError,
+} from "./ProviderStartDeadline.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -787,6 +792,8 @@ export interface RunExecutionServiceV2StartRootRunInput {
     OrchestrationV2ProviderThread | undefined,
     ProviderAdapter.ProviderAdapterError
   >;
+  /** Closes a session that never answered this start, unless other threads share it. */
+  readonly closeSilentSession?: Effect.Effect<void>;
   readonly message: ProviderAdapter.ProviderAdapterTurnMessage;
   readonly modelSelection: ModelSelection;
   readonly runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy;
@@ -1516,6 +1523,9 @@ export const layer: Layer.Layer<
         // continuation. Unlike the root's, these must hold the stream past owner loss.
         const childSnapshotPendingWork = new Set<ProviderThreadId>();
         let rootTurnOwnershipChecked = false;
+        // The provider has worked on the root turn. An adapter can announce a turn, and add its own
+        // notices, before the provider takes the prompt.
+        let providerWorked = false;
         const usage = makeTurnUsageCheckpoints();
         // The turn and threshold whose background compaction trigger was last stored at once.
         let compactionTrigger: string | undefined;
@@ -2309,6 +2319,15 @@ export const layer: Layer.Layer<
         }) {
           if (!accepted) return;
           const now = DateTime.toEpochMillis(yield* DateTime.now);
+          if (
+            event.type === "runtime_request.updated" ||
+            (event.type === "turn_item.updated" &&
+              event.turnItem.runId === input.run.id &&
+              event.turnItem.type !== "user_message" &&
+              event.turnItem.type !== "system_notice")
+          ) {
+            providerWorked = true;
+          }
           if (event.type === "turn.terminal") {
             yield* Ref.set(terminalEvent, event);
             const pending = usage.finish();
@@ -2866,16 +2885,45 @@ export const layer: Layer.Layer<
                             ),
                     ),
                   );
-        yield* Effect.andThen(shouldStart, startTurn).pipe(
-          Effect.tap(() => launches.accepted(input.attempt.id)),
-          // Wait for acceptance so abandoned startup cannot leave a refresher
-          // on the already-detached ingestion fiber.
-          Effect.tap(() =>
-            Fiber.await(providerEventFiber).pipe(
-              Effect.raceFirst(touchMcpCredential.pipe(Effect.delay("1 hour"), Effect.forever)),
-              Effect.forkDetach,
+        let accepted = false;
+        const acceptStart = Effect.suspend(() => {
+          if (accepted) return Effect.void;
+          accepted = true;
+          return launches.accepted(input.attempt.id).pipe(
+            // Wait for acceptance so abandoned startup cannot leave a refresher
+            // on the already-detached ingestion fiber.
+            Effect.andThen(
+              Fiber.await(providerEventFiber).pipe(
+                Effect.raceFirst(touchMcpCredential.pipe(Effect.delay("1 hour"), Effect.forever)),
+                Effect.forkDetach,
+              ),
             ),
-          ),
+          );
+        });
+        const writeFailedStart = Effect.fn("RunExecutionService.writeFailedStart")(function* (
+          failure: ReturnType<typeof makeProviderFailure>,
+          completedAt?: DateTime.Utc,
+        ) {
+          return yield* writeFinalRunEvents({
+            run: input.run,
+            rootNode: input.rootNode,
+            checkpointScope: input.checkpointScope,
+            providerThread: yield* Ref.get(latestProviderThread),
+            attempt: input.attempt,
+            writeIfRunCurrent: {
+              activeAttemptId: input.attempt.id,
+              expectedStatus: "running",
+            },
+            openRunOwnedSubagents: yield* Ref.get(openRunOwnedSubagents),
+            ...(completedAt === undefined ? {} : { completedAt }),
+            terminal: makeFailedTerminalEvent(failure, (yield* Ref.get(latestTurnItemOrdinal)) + 1),
+            failureItemPersisted: false,
+            // Pull requests are read over the network; the callers do that outside the thread lock.
+            refreshAfterTurn: Effect.void,
+          });
+        });
+        const starting = Effect.andThen(shouldStart, startTurn).pipe(
+          Effect.andThen(acceptStart),
           Effect.catchCause((cause) =>
             Effect.logError("orchestration V2 provider turn start failed", {
               runId: input.run.id,
@@ -2883,38 +2931,15 @@ export const layer: Layer.Layer<
             }).pipe(
               Effect.andThen(launches.finish(input.attempt.id, false)),
               Effect.andThen(Fiber.interrupt(providerEventFiber)),
-              Effect.andThen(Ref.get(latestProviderThread)),
-              Effect.flatMap((providerThread) =>
-                Ref.get(latestTurnItemOrdinal).pipe(
-                  Effect.flatMap((latestItemOrdinal) =>
-                    Ref.get(openRunOwnedSubagents).pipe(
-                      Effect.flatMap((openSubagents) =>
-                        writeFinalRunEvents({
-                          run: input.run,
-                          rootNode: input.rootNode,
-                          checkpointScope: input.checkpointScope,
-                          providerThread,
-                          attempt: input.attempt,
-                          writeIfRunCurrent: {
-                            activeAttemptId: input.attempt.id,
-                            expectedStatus: "running",
-                          },
-                          openRunOwnedSubagents: openSubagents,
-                          terminal: makeFailedTerminalEvent(
-                            makeProviderFailure({
-                              cause: Cause.squash(cause),
-                              class: Exit.isFailure(shouldStart) ? "unknown" : "provider_error",
-                            }),
-                            latestItemOrdinal + 1,
-                          ),
-                          failureItemPersisted: false,
-                          refreshAfterTurn,
-                        }),
-                      ),
-                    ),
-                  ),
+              Effect.andThen(
+                writeFailedStart(
+                  makeProviderFailure({
+                    cause: Cause.squash(cause),
+                    class: Exit.isFailure(shouldStart) ? "unknown" : "provider_error",
+                  }),
                 ),
               ),
+              Effect.andThen(refreshAfterTurn),
               Effect.mapError(
                 (writeCause) =>
                   new RunExecutionStartError({
@@ -2926,6 +2951,59 @@ export const layer: Layer.Layer<
             ),
           ),
         );
+        const { fiber: startFiber, exit: started } = yield* awaitStart(starting, scope);
+        if (Option.isSome(started)) return yield* started.value;
+        // The provider works on this turn without having answered the request. Its events settle
+        // the run, and the request still fails it if it ends in an error.
+        if (providerWorked || (yield* Ref.get(terminalEvent)) !== null) return yield* acceptStart;
+        const unanswered = new ProviderStartUnansweredError();
+        yield* Effect.logWarning("orchestration V2 provider did not answer a turn start", {
+          runId: input.run.id,
+          driver: input.session.driver,
+        });
+        yield* launches.finish(input.attempt.id, false);
+        const completedAt = yield* DateTime.now;
+        const openRootTurn = Ref.get(latestRootProviderTurn).pipe(
+          Effect.map((turn) =>
+            turn === null || isTerminalProviderTurnStatus(turn.status) ? null : turn,
+          ),
+        );
+        // Stop plans under this lock from stored turns, so it either ended this run already or
+        // finds it failed.
+        const failed = yield* threadCommands
+          .withLock(
+            input.run.threadId,
+            Effect.gen(function* () {
+              const owned = yield* (input.shouldStartProviderTurn?.() ?? Effect.succeed(true)).pipe(
+                Effect.orElseSucceed(() => true),
+              );
+              // Stop interrupts a turn it saw, and the consumer stores how that turn ends.
+              if (!owned && (yield* openRootTurn) !== null) return false;
+              // The provider may never end this turn, so nothing else would close the consumer.
+              // From here on the session itself interrupts the turn, started already or late.
+              yield* input.session.abandonStart?.(input.attempt.id) ?? Effect.void;
+              yield* interruptWithin(providerEventFiber);
+              if (!owned) return false;
+              return yield* writeFailedStart(
+                makeProviderFailure({ cause: unanswered, class: "provider_error" }),
+                completedAt,
+              );
+            }),
+          )
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new RunExecutionStartError({
+                  commandId: input.commandId,
+                  runId: input.run.id,
+                  cause: { start: unanswered, write: cause },
+                }),
+            ),
+            Effect.ensuring(Fiber.interrupt(startFiber)),
+          );
+        if (!failed) return;
+        yield* refreshAfterTurn;
+        if ((yield* openRootTurn) === null) yield* input.closeSilentSession ?? Effect.void;
       }),
     } satisfies RunExecutionServiceV2Shape);
   }),

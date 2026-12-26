@@ -39,6 +39,7 @@ import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCi
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -109,6 +110,11 @@ import * as ProjectStore from "./ProjectStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
+import {
+  isProviderStartUnansweredError,
+  ProviderStartUnansweredError,
+  withStartDeadline,
+} from "./ProviderStartDeadline.ts";
 import {
   ContextHandoffBackgroundWorkError,
   knownProviderFailureMessage,
@@ -332,8 +338,14 @@ const refusedBeforePrompt = (error: unknown): boolean =>
     error.detail === CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL) ||
   (Predicate.hasProperty(error, "cause") && refusedBeforePrompt(error.cause));
 
+// Removing an unused copy is best effort, but the next step reads the session it is taken back from.
+const COMPACTION_DISCARD_DEADLINE = Duration.minutes(1);
+
 // The provider may have acted on a request it never answered, so a retry could duplicate it.
-const OUTCOME_UNKNOWN_TAGS = ["CodexAppServerUnresponsiveError"] as const;
+const OUTCOME_UNKNOWN_TAGS = [
+  "CodexAppServerUnresponsiveError",
+  "ProviderStartUnansweredError",
+] as const;
 
 const outcomeUnknown = (error: unknown): boolean =>
   OUTCOME_UNKNOWN_TAGS.some((tag) => Predicate.isTagged(error, tag)) ||
@@ -488,6 +500,9 @@ export const layer: Layer.Layer<
 > = Layer.effect(
   ProviderTurnStartServiceV2,
   Effect.gen(function* () {
+    const serviceScope = yield* Effect.scope;
+    const withDeadline = withStartDeadline(serviceScope);
+    const withCleanupDeadline = withStartDeadline(serviceScope, COMPACTION_DISCARD_DEADLINE);
     const launches = yield* DelegateLaunches.DelegateLaunches;
     const eventSink = yield* EventSink.EventSinkV2;
     const turnAnalytics = yield* ProviderUsageAnalytics.ProviderTurnAnalytics;
@@ -920,6 +935,10 @@ export const layer: Layer.Layer<
             modelSelection: compaction.modelSelection,
           })
           .pipe(
+            withDeadline,
+            Effect.catchTags({
+              ProviderStartUnansweredError: () => Effect.succeed("unanswered" as const),
+            }),
             Effect.catchCauseIf(
               (cause) => !Cause.hasInterruptsOnly(cause),
               (cause) =>
@@ -929,6 +948,7 @@ export const layer: Layer.Layer<
                 }).pipe(Effect.as(null)),
             ),
           );
+        if (applied === "unanswered") return applied;
         if (applied?.nativeThreadRef?.nativeId == null) return "unused" as const;
         const now = yield* DateTime.now;
         // Usage measured before the switch counts what the compaction removed.
@@ -1010,9 +1030,15 @@ export const layer: Layer.Layer<
         (taken) =>
           !taken || committed
             ? Effect.void
-            : backgroundCompactions
-                .release(compaction)
-                .pipe(Effect.andThen(input.discard?.(compaction.prepared) ?? Effect.void)),
+            : backgroundCompactions.release(compaction).pipe(
+                Effect.andThen(
+                  withCleanupDeadline(input.discard?.(compaction.prepared) ?? Effect.void),
+                ),
+                Effect.catchTags({
+                  ProviderStartUnansweredError: () =>
+                    Effect.logWarning("background compaction copy was not removed", logContext),
+                }),
+              ),
       );
     });
 
@@ -1700,30 +1726,32 @@ export const layer: Layer.Layer<
         providerThread.nativeThreadRef !== null &&
         !(yield* providerSessions.isLive(providerSessionId));
       const sessionResult = yield* Effect.result(
-        providerSessions.open({
-          threadId: projection.thread.id,
-          initialTurnAllowsPromptSuggestions: canSuggestPrompt({
-            appThread: projection.thread,
-            message,
-            resume: manualResume,
-            restartContinuationOfRunId: run.restartContinuationOfRunId,
-          }),
-          providerSessionId,
-          modelSelection: run.modelSelection,
-          runtimePolicy: resolvedRuntimePolicy,
-          expectedDriver: providerThread.nativeThreadRef?.driver ?? providerThread.driver,
-          ...(existingSessionProjection === undefined
-            ? {}
-            : { resumeFromSession: existingSessionProjection }),
-          ...(initialNativeThreadId == null ? {} : { initialNativeThreadId }),
-          ...(requireExistingSession ? { requireExistingSession } : {}),
-          ...(providerThread.nativeMetadata?.itemIdentityVersion === undefined
-            ? {}
-            : {
-                initialProviderItemIdentityVersion:
-                  providerThread.nativeMetadata.itemIdentityVersion,
-              }),
-        }),
+        providerSessions
+          .open({
+            threadId: projection.thread.id,
+            initialTurnAllowsPromptSuggestions: canSuggestPrompt({
+              appThread: projection.thread,
+              message,
+              resume: manualResume,
+              restartContinuationOfRunId: run.restartContinuationOfRunId,
+            }),
+            providerSessionId,
+            modelSelection: run.modelSelection,
+            runtimePolicy: resolvedRuntimePolicy,
+            expectedDriver: providerThread.nativeThreadRef?.driver ?? providerThread.driver,
+            ...(existingSessionProjection === undefined
+              ? {}
+              : { resumeFromSession: existingSessionProjection }),
+            ...(initialNativeThreadId == null ? {} : { initialNativeThreadId }),
+            ...(requireExistingSession ? { requireExistingSession } : {}),
+            ...(providerThread.nativeMetadata?.itemIdentityVersion === undefined
+              ? {}
+              : {
+                  initialProviderItemIdentityVersion:
+                    providerThread.nativeMetadata.itemIdentityVersion,
+                }),
+          })
+          .pipe(withDeadline),
       );
       if (sessionResult._tag === "Failure") {
         const failure = sessionResult.failure;
@@ -1732,7 +1760,14 @@ export const layer: Layer.Layer<
           isProviderAdapterOpenSessionError(failure.cause) &&
           failure.cause.requiresSignIn === true;
         const workspaceMissing = failure._tag === "ProviderWorkspaceMissingError";
-        if (input.willRetry === true && !requiresSignIn && !workspaceMissing) return yield* failure;
+        if (
+          input.willRetry === true &&
+          !requiresSignIn &&
+          !workspaceMissing &&
+          !isProviderStartUnansweredError(failure)
+        ) {
+          return yield* failure;
+        }
         yield* settleStartFailure({
           signal: "provider-session-open-failure",
           title: "Provider session failed to open",
@@ -1744,6 +1779,24 @@ export const layer: Layer.Layer<
         return;
       }
       const session = sessionResult.success;
+      // The next turn needs a process that answers. A shared session also serves other threads.
+      const closeSilentSession = session.providerSession.capabilities.sessions
+        .supportsMultipleProviderThreadsPerSession
+        ? Effect.void
+        : providerSessions
+            .detach({
+              providerSessionId,
+              threadId: projection.thread.id,
+              detail: "The provider did not answer a turn start.",
+            })
+            .pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning("Failed to close a provider session that stopped answering", {
+                  runId: run.id,
+                  cause,
+                }),
+              ),
+            );
       if (!(yield* isCurrentAttemptInStatus("starting"))) return;
       // A compaction carries no inline history, so with a full summary still pending the native
       // session holds none of the conversation: compacting it would summarize nothing.
@@ -1921,15 +1974,26 @@ export const layer: Layer.Layer<
           driver: session.driver,
         });
         if (applied === "settled" || applied === "stopped") return;
+        if (applied === "unanswered") {
+          yield* settleStartFailure({
+            signal: "provider-turn-start-failure",
+            title: "Provider turn failed to start",
+            error: new ProviderStartUnansweredError(),
+          });
+          return yield* closeSilentSession;
+        }
         if (applied === "switched") {
           yield* baseline;
           return CUT_TURN_SETTLED;
         }
       }
       const loadFromProvider = Effect.fn("ProviderTurnStartService.loadFromProvider")(function* (
-        load: Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapter.ProviderAdapterError>,
+        load: Effect.Effect<
+          OrchestrationV2ProviderThread,
+          ProviderAdapter.ProviderAdapterError | ProviderStartUnansweredError
+        >,
       ) {
-        const loaded = yield* Effect.result(load);
+        const loaded = yield* Effect.result(withDeadline(load));
         if (loaded._tag === "Success") return loaded.success;
         if (input.willRetry === true && !outcomeUnknown(loaded.failure)) {
           return yield* loaded.failure;
@@ -1939,6 +2003,7 @@ export const layer: Layer.Layer<
           title: "Provider turn failed to start",
           error: loaded.failure,
         });
+        if (isProviderStartUnansweredError(loaded.failure)) yield* closeSilentSession;
         return undefined;
       });
       let effectiveHandoffs = handoffs;
@@ -2602,29 +2667,34 @@ export const layer: Layer.Layer<
               { messageIds: [sourceRun.userMessageId] },
             )).messages.find((message) => message.id === sourceRun.userMessageId);
             const forked = yield* Effect.result(
-              session.forkThread({
-                sourceProviderThread,
-                sourceRunHasAssistantMessage: projectionStore
-                  .getThreadRecords(nativeForkTransfer.sourceThreadId, ["messages"], {
-                    messageRunIds: [sourceRun.id],
-                    messageRoles: ["assistant"],
-                    recentMessageLimit: 1,
-                  })
-                  .pipe(
-                    Effect.map(({ messages }) => messages.length > 0),
-                    Effect.orElseSucceed(() => true),
-                  ),
-                sourceProviderTurns: sourceProjection.providerTurns,
-                targetThreadId: projection.thread.id,
-                modelSelection: run.modelSelection,
-                runtimePolicy: resolvedRuntimePolicy,
-                ...(sourceProviderTurn === undefined
-                  ? {}
-                  : { providerTurnId: sourceProviderTurn.id }),
-                ...(sourceMessage === undefined ? {} : { message: sourceMessage }),
-              }),
+              session
+                .forkThread({
+                  sourceProviderThread,
+                  sourceRunHasAssistantMessage: projectionStore
+                    .getThreadRecords(nativeForkTransfer.sourceThreadId, ["messages"], {
+                      messageRunIds: [sourceRun.id],
+                      messageRoles: ["assistant"],
+                      recentMessageLimit: 1,
+                    })
+                    .pipe(
+                      Effect.map(({ messages }) => messages.length > 0),
+                      Effect.orElseSucceed(() => true),
+                    ),
+                  sourceProviderTurns: sourceProjection.providerTurns,
+                  targetThreadId: projection.thread.id,
+                  modelSelection: run.modelSelection,
+                  runtimePolicy: resolvedRuntimePolicy,
+                  ...(sourceProviderTurn === undefined
+                    ? {}
+                    : { providerTurnId: sourceProviderTurn.id }),
+                  ...(sourceMessage === undefined ? {} : { message: sourceMessage }),
+                })
+                .pipe(withDeadline),
             );
             if (forked._tag === "Success") return forked.success;
+            if (isProviderStartUnansweredError(forked.failure)) {
+              return yield* loadFromProvider(Effect.fail(forked.failure));
+            }
             if (input.willRetry === true) return yield* forked.failure;
             if (!(yield* isCurrentAttemptInStatus("starting"))) return undefined;
             // Retries are spent (e.g. the source's native session is gone): start fresh with portable history.
@@ -2885,16 +2955,18 @@ export const layer: Layer.Layer<
                       : "Rejected native history",
                 }),
               )
-            : session.resumeThread({
-                providerThread,
-                threadId: projection.thread.id,
-                modelSelection: run.modelSelection,
-                runtimePolicy: resolvedRuntimePolicy,
-                importedNativeSession,
-                ...(run.restartContinuationOfRunId === undefined
-                  ? {}
-                  : { restartContinuationRunId: run.id }),
-              }),
+            : session
+                .resumeThread({
+                  providerThread,
+                  threadId: projection.thread.id,
+                  modelSelection: run.modelSelection,
+                  runtimePolicy: resolvedRuntimePolicy,
+                  importedNativeSession,
+                  ...(run.restartContinuationOfRunId === undefined
+                    ? {}
+                    : { restartContinuationRunId: run.id }),
+                })
+                .pipe(withDeadline),
         );
         if (resumed._tag === "Success" && nativeSessionLacksKeptTurns) {
           const {
@@ -3751,6 +3823,7 @@ export const layer: Layer.Layer<
           baseline,
         ),
         recoverLostNativeSession,
+        closeSilentSession,
         loadInheritedBackgroundTurnItems: runControls.loadInheritedBackgroundTurnItems,
         ...(!pendingBackgroundTasks?.length
           ? {}

@@ -188,6 +188,12 @@ export const ProviderEvents = {
       }),
     ),
 
+  /** A snapshot that already says the turn is over, without the `turn.terminal` that follows it. */
+  turnEndedSnapshot: (threadId: ThreadId) =>
+    builder(threadId, "turn ended snapshot", (turn) =>
+      Effect.map(DateTime.now, (now) => ({ events: [providerTurn(turn, "interrupted", now)] })),
+    ),
+
   /** Running snapshots of one turn whose usage climbs from `from`, against a known compaction point. */
   usageTicks: (threadId: ThreadId, from: number, count: number, autoCompactThreshold: number) =>
     builder(threadId, `${count} usage ticks from ${from}`, (turn) =>
@@ -1003,6 +1009,31 @@ export const ProviderEvents = {
             (event.payload.pendingBackgroundTasks ?? []).length === tasks.length,
         };
       }),
+    ),
+
+  /**
+   * The provider's whole roster, sent for the session instead of for a run. `namesTurn` adds the
+   * latest turn itself as one of the provider's tasks.
+   */
+  sessionRoster: (
+    threadId: ThreadId,
+    tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>,
+    { namesTurn = false } = {},
+  ): ProviderEventBuilder =>
+    builder(
+      threadId,
+      `session roster of ${tasks.length}${namesTurn ? " and the turn" : ""}`,
+      (turn, ctx) =>
+        ProviderEvents.backgroundTasks(threadId, [
+          ...tasks,
+          ...(namesTurn ? [{ taskId: turn.providerTurnId, kind: "background_task" as const }] : []),
+        ])
+          .build(turn, ctx)
+          .pipe(
+            Effect.map(({ events }) => ({
+              events: events.map((event) => ({ ...event, sessionScoped: true as const })),
+            })),
+          ),
     ),
 
   /** Any turn item on the latest turn, such as a tool call, file change or answer. */

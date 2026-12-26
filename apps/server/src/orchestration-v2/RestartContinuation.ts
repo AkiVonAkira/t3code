@@ -17,6 +17,7 @@ import type {
 import * as ServerSettings from "../serverSettings.ts";
 import { isNativeMaintenanceCommand } from "./CommandPolicy.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
+import * as TurnStarts from "./TurnStarts.ts";
 import {
   type BackgroundWorkLossCause,
   awaitingProviderThreadId,
@@ -117,7 +118,7 @@ function hasOpenAwaitedWork(
   return (
     openItem ||
     (providerThread.ownerNodeId === null &&
-      (providerThread.pendingBackgroundTasks ?? []).some((task) =>
+      (TurnStarts.joinRoster(providerThread.pendingBackgroundTasks, []) ?? []).some((task) =>
         isAwaitedWork(cancelledRosterTaskWork(task)),
       ))
   );

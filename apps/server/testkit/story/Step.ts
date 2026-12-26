@@ -72,7 +72,12 @@ export type Step =
     }
   | { readonly _tag: "ResumeQueuedRuns" }
   | { readonly _tag: "FailWrites"; readonly failing: boolean }
-  | { readonly _tag: "Advance"; readonly by: Duration.Input }
+  | { readonly _tag: "CompactionReady"; readonly threadId: ThreadId }
+  | {
+      readonly _tag: "Advance";
+      readonly by: Duration.Input;
+      readonly race?: { readonly command: CommandBuilder; readonly first: "clock" | "command" };
+    }
   | {
       readonly _tag: "Reconcile";
       readonly trigger: "startup" | "shutdown";
@@ -178,7 +183,17 @@ export const resumeQueuedRuns = (): Step => ({ _tag: "ResumeQueuedRuns" });
 /** While `failing`, every event write fails with SQLITE_FULL. */
 export const failWrites = (failing: boolean): Step => ({ _tag: "FailWrites", failing });
 
-export const advance = (by: Duration.Input): Step => ({ _tag: "Advance", by });
+/** Puts a prepared background compaction of the thread's session in place for its next turn. */
+export const compactionReady = (threadId: ThreadId): Step => ({
+  _tag: "CompactionReady",
+  threadId,
+});
+
+/** `race` dispatches a command while the timers that become due run, without settling between. */
+export const advance = (
+  by: Duration.Input,
+  race?: { readonly command: CommandBuilder; readonly first: "clock" | "command" },
+): Step => ({ _tag: "Advance", by, ...(race === undefined ? {} : { race }) });
 
 /** `abortInFlightCalls` models a process death: in-flight provider calls never return. */
 export const reconcile = (
