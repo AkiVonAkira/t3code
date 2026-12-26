@@ -228,11 +228,11 @@ export const make = <InterruptError, ShowError>(session: {
         return request.pipe(
           Effect.onExit((exit) => {
             start.requested = false;
-            if (Exit.isSuccess(exit)) return Effect.void;
+            if (Exit.isSuccess(exit) || start.untrack !== undefined) return Effect.void;
             // The provider may have read a request T3 stopped waiting for; a refused one is over.
             if (
-              start.turn !== undefined ||
-              (start.abandoned && Cause.hasInterruptsOnly(exit.cause))
+              Cause.hasInterruptsOnly(exit.cause) &&
+              (start.abandoned || start.turn !== undefined)
             )
               return Effect.void;
             return finish(start, "rejected");
@@ -243,10 +243,20 @@ export const make = <InterruptError, ShowError>(session: {
     abandon: (attemptId: StartInput["attemptId"]) =>
       Effect.suspend(() => {
         const start = starts.get(attemptId);
-        if (start === undefined) return Effect.void;
+        if (start === undefined || start.abandoned) return Effect.void;
         start.abandoned = true;
         abandoned.set(start.runId, start);
-        return show(start);
+        if (start.turn !== undefined) return show(start);
+        // An interrupted request may never produce a turn or a terminal event.
+        return Effect.sleep("1 minute").pipe(
+          Effect.andThen(
+            Effect.suspend(() =>
+              start.turn === undefined ? finish(start, "rejected") : Effect.void,
+            ),
+          ),
+          Effect.forkIn(session.scope, { startImmediately: true }),
+          Effect.asVoid,
+        );
       }),
 
     /** Runs for every provider event of the session. */

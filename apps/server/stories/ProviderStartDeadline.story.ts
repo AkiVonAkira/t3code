@@ -1,6 +1,7 @@
 import { assert, describe, it, vi } from "@effect/vitest";
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { Quiescence } from "@t3tools/shared/Quiescence";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -12,6 +13,7 @@ import {
   PROVIDER_START_DEADLINE,
   withStartDeadline,
 } from "../src/orchestration-v2/ProviderStartDeadline.ts";
+import { ThreadCommandExecutor } from "../src/orchestration-v2/ThreadCommandExecutor.ts";
 import * as TurnStarts from "../src/orchestration-v2/TurnStarts.ts";
 import { Provider, Story, type Steps, Thread } from "../testkit/story/Story.ts";
 
@@ -224,6 +226,75 @@ describe("Spec: Provider start deadline", () => {
       assert.isEmpty(providerThreads[0]?.pendingBackgroundTasks);
       assert.isFalse(providerTurns.some((turn) => turn.status === "running"));
     });
+
+  it.effect.each(["stop", "deadline", "rejection"] as const)(
+    "releases the shared session after a silent cancellation or refusal (%s)",
+    (end) => {
+      const thread = Thread.ref(`silent-${end}`);
+      return Story.make({
+        name: `silent-${end}`,
+        providers: { codex: { reportsTurnBeforeAnswer: true, idleTimeoutMs: 1000 } },
+      })(
+        unanswered(thread),
+        end === "stop"
+          ? Story.when(Thread.stop(thread))
+          : end === "deadline"
+            ? Story.advance(PROVIDER_START_DEADLINE)
+            : [
+                Story.emit(Provider.turnRunning(thread)),
+                Story.fail(Provider.startTurn, Provider.startError("refused")),
+              ],
+        Story.runs(thread, [end === "stop" ? "interrupted" : "failed"]),
+        Story.advance("2 minutes"),
+        Story.projection(thread, ({ providerSessions }) =>
+          assert.equal(providerSessions[0]?.status, "stopped"),
+        ),
+      );
+    },
+  );
+
+  it.effect("Stop wins the thread lock before the first turn snapshot is stored", () =>
+    Effect.gen(function* () {
+      const thread = Thread.ref("stop-wins-lock");
+      const resume = yield* Deferred.make<void>();
+      let pause = false;
+      let paused = false;
+      using _lock = vi.spyOn(ThreadCommandExecutor, "of").mockImplementation((executor) => ({
+        ...executor,
+        withLock: (id, effect) => {
+          const locked = executor.withLock(id, effect);
+          if (!pause || paused || id !== thread) return locked;
+          paused = true;
+          return Effect.flatMap(Quiescence, (tracker) =>
+            tracker.waiting(Deferred.await(resume)).pipe(Effect.andThen(locked)),
+          );
+        },
+      }));
+      yield* earlyStory(
+        unanswered(thread),
+        Story.projection(thread, () => {
+          pause = true;
+        }),
+        snapshot(thread),
+        Story.projection(thread, ({ providerTurns }) => {
+          assert.isTrue(paused);
+          assert.isEmpty(providerTurns);
+        }),
+        Story.when(Thread.stop(thread)),
+        Story.projection(thread, () => {
+          Deferred.doneUnsafe(resume, Exit.void);
+        }),
+        Story.advance("0 millis"),
+        interruptFails,
+        roster(thread, ["abandoned"]),
+        Story.advance("15 seconds"),
+        Story.call(Provider.interruptTurn),
+        Story.succeed(Provider.interruptTurn),
+        Story.emit(Provider.noWait(Provider.turnInterrupted(thread))),
+        nothingLeft(thread),
+      );
+    }),
+  );
 
   it.effect("keeps a late turn busy across the session idle timeout", () => {
     const thread = Thread.ref("late-idle");
