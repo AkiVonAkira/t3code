@@ -225,6 +225,32 @@ describe("Spec: Provider start deadline", () => {
       assert.isFalse(providerTurns.some((turn) => turn.status === "running"));
     });
 
+  it.effect.each(["stop", "deadline", "rejection"] as const)(
+    "releases the shared session after a silent cancellation or refusal (%s)",
+    (end) => {
+      const thread = Thread.ref(`silent-${end}`);
+      return Story.make({
+        name: `silent-${end}`,
+        providers: { codex: { reportsTurnBeforeAnswer: true, idleTimeoutMs: 1000 } },
+      })(
+        unanswered(thread),
+        end === "stop"
+          ? Story.when(Thread.stop(thread))
+          : end === "deadline"
+            ? Story.advance(PROVIDER_START_DEADLINE)
+            : [
+                Story.emit(Provider.turnRunning(thread)),
+                Story.fail(Provider.startTurn, Provider.startError("refused")),
+              ],
+        Story.runs(thread, [end === "stop" ? "interrupted" : "failed"]),
+        Story.advance("2 minutes"),
+        Story.projection(thread, ({ providerSessions }) =>
+          assert.equal(providerSessions[0]?.status, "stopped"),
+        ),
+      );
+    },
+  );
+
   it.effect("keeps a late turn busy across the session idle timeout", () => {
     const thread = Thread.ref("late-idle");
     return Story.make({
