@@ -13135,5 +13135,8 @@
   "149825f414e80c4e": "Klara",
   "946196e49bad6204": "Klara",
   "14bd54d463163a1c": [["_gt_1"], ": ", ["_gt_2"], " användning till ", ["_gt_3"]],
-  "b529f6ce03b80821": ["till ", { "i": 1, "v": "v" }]
+  "b529f6ce03b80821": ["till ", { "i": 1, "v": "v" }],
+  "76f5b718ce5c795b": "cpaxi känner inte igen den åtkomstnyckeln. Ange den igen.",
+  "a2c60b547bfb7d2f": "Den här cpaxi-hubben behöver en åtkomstnyckel för att använda en återställning.",
+  "907f650ec66b67a7": "Åtkomstnyckel för cpaxi"
 }

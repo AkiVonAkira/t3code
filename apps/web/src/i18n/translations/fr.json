@@ -13462,5 +13462,8 @@
   "149825f414e80c4e": "Clos",
   "946196e49bad6204": "Clos",
   "14bd54d463163a1c": [["_gt_1"], " : ", ["_gt_2"], " d’utilisation jusqu’à ", ["_gt_3"]],
-  "b529f6ce03b80821": ["jusqu’au ", { "i": 1, "v": "v" }]
+  "b529f6ce03b80821": ["jusqu’au ", { "i": 1, "v": "v" }],
+  "76f5b718ce5c795b": "cpaxi ne connaît pas cette clé d’accès. Saisissez-la à nouveau.",
+  "a2c60b547bfb7d2f": "Ce hub cpaxi demande une clé d’accès pour utiliser une réinitialisation.",
+  "907f650ec66b67a7": "Clé d’accès cpaxi"
 }

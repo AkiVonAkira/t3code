@@ -13363,5 +13363,8 @@
   "149825f414e80c4e": "Concluídas",
   "946196e49bad6204": "Concluídas",
   "14bd54d463163a1c": [["_gt_1"], ": ", ["_gt_2"], " de uso até ", ["_gt_3"]],
-  "b529f6ce03b80821": ["até ", { "i": 1, "v": "v" }]
+  "b529f6ce03b80821": ["até ", { "i": 1, "v": "v" }],
+  "76f5b718ce5c795b": "O cpaxi não reconhece essa chave de acesso. Digite-a novamente.",
+  "a2c60b547bfb7d2f": "Este hub do cpaxi precisa de uma chave de acesso para usar um reset.",
+  "907f650ec66b67a7": "Chave de acesso do cpaxi"
 }

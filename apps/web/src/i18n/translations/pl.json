@@ -14287,5 +14287,8 @@
   "149825f414e80c4e": "Dokończone",
   "946196e49bad6204": "Dokończone",
   "14bd54d463163a1c": [["_gt_1"], ": ", ["_gt_2"], " użycia do ", ["_gt_3"]],
-  "b529f6ce03b80821": ["do ", { "i": 1, "v": "v" }]
+  "b529f6ce03b80821": ["do ", { "i": 1, "v": "v" }],
+  "76f5b718ce5c795b": "cpaxi nie zna tego klucza dostępu. Wpisz go ponownie.",
+  "a2c60b547bfb7d2f": "Ten hub cpaxi wymaga klucza dostępu, aby użyć resetu.",
+  "907f650ec66b67a7": "Klucz dostępu cpaxi"
 }

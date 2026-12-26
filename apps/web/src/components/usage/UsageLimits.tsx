@@ -23,7 +23,7 @@ import {
 } from "@t3tools/shared/usageLimits";
 import { ClockIcon, GaugeIcon, TrendingDownIcon, TrendingUpIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { Fragment, useLayoutEffect, useState } from "react";
+import { Fragment, useId, useLayoutEffect, useState } from "react";
 
 import {
   prepareModelPreferencesPatch,
@@ -54,8 +54,9 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
+import { Input } from "../ui/input";
 import { toastManager } from "../ui/toast";
-import { claimHubReset, isHubResetCredit } from "./hubResets";
+import { claimHubReset, isHubResetCredit, saveHubAccessKey } from "./hubResets";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
 import type { LimitsLayout } from "./usagePagePreferences";
 import { formatResetsIn, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
@@ -344,15 +345,23 @@ export function useResetCredit(environmentId: EnvironmentId) {
   const [confirming, setConfirming] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  const [keyPrompt, setKeyPrompt] = useState<HubKeyPrompt | null>(null);
 
-  const redeem = async () => {
+  const redeem = async (accessKey?: string) => {
     setConfirming(false);
     if (!choice || !readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
     setBusyKey(choice.key);
     setStatus(null);
     if (isHubResetCredit(choice.input.creditId)) {
+      if (accessKey) saveHubAccessKey(choice.input.creditId, accessKey);
       const claim = await claimHubReset(choice.input.creditId);
       setBusyKey(null);
+      if ("needsKey" in claim) {
+        setKeyPrompt(claim.needsKey);
+        setConfirming(true);
+        return;
+      }
+      setKeyPrompt(null);
       setStatus(
         "outcome" in claim
           ? m(OUTCOME_TEXT[claim.outcome])
@@ -375,6 +384,7 @@ export function useResetCredit(environmentId: EnvironmentId) {
   const confirm = (next: ResetCreditChoice) => {
     if (!readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
     setChoice(next);
+    setKeyPrompt(null);
     setConfirming(true);
   };
 
@@ -386,9 +396,12 @@ export function useResetCredit(environmentId: EnvironmentId) {
     confirm,
     busyKey,
     status,
+    keyPrompt,
     redeem,
   };
 }
+
+type HubKeyPrompt = "missing" | "wrong";
 
 /** Require confirmation because redemption spends credits. Mount outside popovers, which stack above
  * dialogs and unmount on close. */
@@ -398,13 +411,18 @@ export function ResetCreditDialog({
   choice,
   onConfirm,
   disabled = false,
+  keyPrompt = null,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly choice: ResetCreditChoice | null;
-  readonly onConfirm: () => void;
+  readonly onConfirm: (accessKey?: string) => void;
   readonly disabled?: boolean;
+  readonly keyPrompt?: HubKeyPrompt | null;
 }) {
+  const gt = useGT();
+  const formId = useId();
+  const statusId = useId();
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogPopup>
@@ -413,12 +431,48 @@ export function ResetCreditDialog({
             <T>Use a reset credit?</T>
           </AlertDialogTitle>
           <AlertDialogDescription>{choice?.confirmDescription}</AlertDialogDescription>
+          {keyPrompt ? (
+            <form
+              id={formId}
+              className="flex flex-col gap-2 pt-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const key = new FormData(event.currentTarget).get("accessKey");
+                event.currentTarget.reset();
+                if (typeof key === "string" && key.trim()) onConfirm(key.trim());
+              }}
+            >
+              <p
+                id={statusId}
+                role={keyPrompt === "wrong" ? "alert" : "status"}
+                className="text-sm"
+              >
+                {keyPrompt === "wrong"
+                  ? gt`cpaxi does not know that access key. Enter it again.`
+                  : gt`This cpaxi hub needs an access key to use a reset.`}
+              </p>
+              <Input
+                type="password"
+                name="accessKey"
+                aria-label={gt`cpaxi access key`}
+                aria-describedby={statusId}
+                autoComplete="off"
+                autoFocus
+                required
+              />
+            </form>
+          ) : null}
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="outline" />}>
             <T>Cancel</T>
           </AlertDialogClose>
-          <Button disabled={disabled} onClick={onConfirm}>
+          <Button
+            disabled={disabled}
+            {...(keyPrompt
+              ? { type: "submit" as const, form: formId }
+              : { onClick: () => onConfirm() })}
+          >
             <T>Use credit</T>
           </Button>
         </AlertDialogFooter>
@@ -446,6 +500,7 @@ export function ResetCredits({
     confirm,
     busyKey,
     status,
+    keyPrompt,
     redeem,
   } = useResetCredit(environmentId);
   const gt = useGT();
@@ -473,8 +528,9 @@ export function ResetCredits({
         open={confirming}
         onOpenChange={setConfirming}
         choice={choice}
-        onConfirm={() => void redeem()}
+        onConfirm={(accessKey) => void redeem(accessKey)}
         disabled={!canManageProviders}
+        keyPrompt={keyPrompt}
       />
     </div>
   );
