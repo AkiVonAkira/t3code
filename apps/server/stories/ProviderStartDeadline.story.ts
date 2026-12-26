@@ -227,16 +227,18 @@ describe("Spec: Provider start deadline", () => {
       assert.isFalse(providerTurns.some((turn) => turn.status === "running"));
     });
 
-  it.effect.each(["stop", "deadline", "rejection"] as const)(
+  it.effect.each(["stop", "accepted then stopped", "deadline", "rejection"] as const)(
     "releases the shared session after a silent cancellation or refusal (%s)",
     (end) => {
       const thread = Thread.ref(`silent-${end}`);
+      const stopped = end === "stop" || end === "accepted then stopped";
       return Story.make({
         name: `silent-${end}`,
         providers: { codex: { reportsTurnBeforeAnswer: true, idleTimeoutMs: 1000 } },
       })(
         unanswered(thread),
-        end === "stop"
+        end === "accepted then stopped" ? Story.succeed(Provider.startTurn) : [],
+        stopped
           ? Story.when(Thread.stop(thread))
           : end === "deadline"
             ? Story.advance(PROVIDER_START_DEADLINE)
@@ -244,7 +246,8 @@ describe("Spec: Provider start deadline", () => {
                 Story.emit(Provider.turnRunning(thread)),
                 Story.fail(Provider.startTurn, Provider.startError("refused")),
               ],
-        Story.runs(thread, [end === "stop" ? "interrupted" : "failed"]),
+        Story.runs(thread, [stopped ? "interrupted" : "failed"]),
+        Story.browserFocus(thread, false),
         Story.advance("2 minutes"),
         Story.projection(thread, ({ providerSessions }) =>
           assert.equal(providerSessions[0]?.status, "stopped"),
@@ -253,47 +256,143 @@ describe("Spec: Provider start deadline", () => {
     },
   );
 
-  it.effect("Stop wins the thread lock before the first turn snapshot is stored", () =>
-    Effect.gen(function* () {
-      const thread = Thread.ref("stop-wins-lock");
-      const resume = yield* Deferred.make<void>();
-      let pause = false;
-      let paused = false;
-      using _lock = vi.spyOn(ThreadCommandExecutor, "of").mockImplementation((executor) => ({
-        ...executor,
-        withLock: (id, effect) => {
-          const locked = executor.withLock(id, effect);
-          if (!pause || paused || id !== thread) return locked;
-          paused = true;
-          return Effect.flatMap(Quiescence, (tracker) =>
-            tracker.waiting(Deferred.await(resume)).pipe(Effect.andThen(locked)),
-          );
-        },
-      }));
-      yield* earlyStory(
-        unanswered(thread),
-        Story.projection(thread, () => {
-          pause = true;
-        }),
-        snapshot(thread),
-        Story.projection(thread, ({ providerTurns }) => {
-          assert.isTrue(paused);
-          assert.isEmpty(providerTurns);
-        }),
+  it.effect.each(["unanswered", "answer first", "snapshot first", "close session"] as const)(
+    "Stop wins the thread lock before the first turn snapshot is stored (%s)",
+    (order) =>
+      Effect.gen(function* () {
+        const thread = Thread.ref("stop-wins-lock");
+        const resume = yield* Deferred.make<void>();
+        let pause = false;
+        let paused = false;
+        using _lock = vi.spyOn(ThreadCommandExecutor, "of").mockImplementation((executor) => ({
+          ...executor,
+          withLock: (id, effect) => {
+            const locked = executor.withLock(id, effect);
+            if (!pause || paused || id !== thread) return locked;
+            paused = true;
+            return Effect.flatMap(Quiescence, (tracker) =>
+              tracker.waiting(Deferred.await(resume)).pipe(Effect.andThen(locked)),
+            );
+          },
+        }));
+        const close = order === "close session";
+        const interrupt = Story.call(Provider.interruptTurn, {
+          threadId: thread,
+          requestRuntimeRestart: close ? true : undefined,
+        });
+        yield* Story.make({
+          name: "stop-wins-lock",
+          providers: {
+            codex: {
+              reportsTurnBeforeAnswer: true,
+              ...(close && { closeSessionOnStop: true as const }),
+            },
+          },
+        })(
+          unanswered(thread),
+          order === "answer first" ? Story.succeed(Provider.startTurn) : [],
+          Story.projection(thread, () => {
+            pause = true;
+          }),
+          snapshot(thread),
+          Story.projection(thread, ({ providerTurns }) => {
+            assert.isTrue(paused);
+            assert.isEmpty(providerTurns);
+          }),
+          order === "snapshot first" || close ? Story.succeed(Provider.startTurn) : [],
+          Story.when(Thread.stop(thread)),
+          Story.projection(thread, () => {
+            Deferred.doneUnsafe(resume, Exit.void);
+          }),
+          Story.advance("0 millis"),
+          interrupt,
+          close
+            ? Story.succeed(Provider.interruptTurn)
+            : Story.fail(Provider.interruptTurn, Provider.interruptError("busy")),
+          roster(thread, ["abandoned"]),
+          Story.advance("15 seconds"),
+          interrupt,
+          Story.succeed(Provider.interruptTurn),
+          Story.emit(Provider.noWait(Provider.turnInterrupted(thread))),
+          nothingLeft(thread),
+        );
+      }),
+  );
+
+  it.effect.each(["ensureThread", "resumeThread"] as const)(
+    "Stop while the provider loads the thread (%s)",
+    (step) => {
+      const thread = Thread.ref(`stop-${step}`);
+      const resume = step === "resumeThread";
+      return Story.make({
+        name: "stop-loading",
+        providers: { codex: { scriptEnsureThread: !resume, scriptResumeThread: resume } },
+      })(
+        resume
+          ? [
+              ...Story.runningTurn(thread, "First"),
+              Story.emit(Provider.turnCompleted(thread)),
+              Story.when(Thread.send(thread, "Second")),
+              Story.call(Provider.startTurn),
+              Story.fail(Provider.startTurn, Provider.startError("transient")),
+            ]
+          : Story.when(Thread.create(thread)),
+        Story.when(Thread.send(thread, "Load")),
+        Story.call(resume ? Provider.resumeThread : Provider.ensureThread, { threadId: thread }),
         Story.when(Thread.stop(thread)),
-        Story.projection(thread, () => {
-          Deferred.doneUnsafe(resume, Exit.void);
-        }),
-        Story.advance("0 millis"),
+        Story.runs(thread, resume ? ["completed", "failed", "interrupted"] : ["interrupted"]),
+        Story.browserFocus(thread, false),
+      );
+    },
+  );
+
+  it.effect("Stop before the start is claimed cancels delivery", () => {
+    const thread = Thread.ref("stop-before-claim");
+    return story(
+      Story.when(Thread.create(thread), Thread.send(thread, "First request"), Thread.stop(thread)),
+      Story.runs(thread, ["interrupted"]),
+      Story.browserFocus(thread, false),
+    );
+  });
+
+  it.effect(
+    "Stop after acceptance and before a snapshot lets a second Stop reach the late turn",
+    () => {
+      const thread = Thread.ref("accepted-late");
+      return story(
+        unanswered(thread),
+        Story.succeed(Provider.startTurn),
+        Story.when(Thread.stop(thread)),
+        Story.runs(thread, ["interrupted"]),
+        snapshot(thread),
         interruptFails,
         roster(thread, ["abandoned"]),
-        Story.advance("15 seconds"),
+        Story.when(Thread.stop(thread)),
         Story.call(Provider.interruptTurn),
         Story.succeed(Provider.interruptTurn),
         Story.emit(Provider.noWait(Provider.turnInterrupted(thread))),
+        Story.advance("2 seconds"),
         nothingLeft(thread),
       );
-    }),
+    },
+  );
+
+  it.effect(
+    "Stop after the first snapshot is stored interrupts the turn before the start returns",
+    () => {
+      const thread = Thread.ref("stop-stored");
+      return earlyStory(
+        unanswered(thread),
+        Story.emit(Provider.turnRunning(thread)),
+        Story.when(Thread.stop(thread)),
+        interruptFails,
+        Story.runs(thread, ["running"]),
+        Story.advance("100 millis"),
+        Story.turnInterrupts(thread),
+        Story.runs(thread, ["interrupted"]),
+        nothingLeft(thread),
+      );
+    },
   );
 
   it.effect("keeps a late turn busy across the session idle timeout", () => {
