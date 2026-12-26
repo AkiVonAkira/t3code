@@ -6,7 +6,6 @@ import {
   CommandId,
   ProviderSessionId,
   ThreadId,
-  type RunAttemptId,
   type RunId,
   type ProviderThreadId,
   type ProviderTurnId,
@@ -17,6 +16,7 @@ import {
   isOrchestrationV2WorkActive,
   OrchestrationV2DomainEvent,
   OrchestrationV2ProviderSession,
+  type OrchestrationV2ProviderTurn,
   OrchestrationV2RuntimeRequest,
   OrchestrationV2Subagent,
   type OrchestrationV2AppThread,
@@ -102,6 +102,7 @@ import {
   endRunlessRootTurns,
 } from "@t3tools/provider-core/server/subagentProjection";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as TurnStarts from "./TurnStarts.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { pullRequestWatchWillWake } from "./pullRequestWatch.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
@@ -410,11 +411,7 @@ interface LiveSessionEntry {
   /** Native ids of prepared copies not yet applied or discarded. */
   readonly readyCompactions: Ref.Ref<ReadonlySet<string>>;
   readonly requestEventPermit: Semaphore.Semaphore;
-  /** Interrupts the turn of an attempt no run waits for, keyed by the attempt that starts it. */
-  readonly disownedTurns: Map<
-    RunAttemptId,
-    (providerTurnId: ProviderTurnId) => Effect.Effect<void>
-  >;
+  readonly turnStarts: TurnStarts.TurnStarts;
   readonly scope: Scope.Closeable;
   /** Increases with every open, so a late release can tell a replacement took its session id. */
   readonly openGeneration: number;
@@ -1513,50 +1510,94 @@ export const layerWithOptions = (
         ReturnType<typeof readReleasedProviderThreads>
       >[number];
 
-      // Dead processes cannot report task endings; stale rosters keep threads Waiting.
-      const writeReleasedRosterEvents = Effect.fn(
-        "ProviderSessionManager.writeReleasedRosterEvents",
-      )(function* ({
-        threadId,
-        providerSessionId,
-        providerThreadId,
-        taskIds,
-      }: ReleasedProviderThread) {
-        if (taskIds.size === 0) return;
+      type RosterTasks = NonNullable<OrchestrationV2ProviderThread["pendingBackgroundTasks"]>;
+      /** Rewrites a provider thread's background tasks; `edit` returns nothing to leave them alone. */
+      const writeRosterEvents = Effect.fn("ProviderSessionManager.writeRosterEvents")(function* (
+        {
+          threadId,
+          providerSessionId,
+          providerThreadId,
+        }: Pick<ReleasedProviderThread, "threadId" | "providerSessionId" | "providerThreadId">,
+        edit: (tasks: RosterTasks) => RosterTasks | undefined,
+        turn?: OrchestrationV2ProviderTurn,
+      ) {
         for (let attempt = 0; attempt < 3; attempt++) {
           const projection = yield* projectionStore.getThreadRecords(threadId, ["providerThreads"]);
           const providerThread = projection.providerThreads.find(
             (candidate) => candidate.id === providerThreadId,
           );
-          const tasks = providerThread?.pendingBackgroundTasks ?? [];
-          const remaining = tasks.filter((task) => !taskIds.has(task.taskId));
-          if (providerThread === undefined || remaining.length === tasks.length) return;
+          if (providerThread === undefined) return;
+          const pendingBackgroundTasks = edit(providerThread.pendingBackgroundTasks ?? []);
+          if (pendingBackgroundTasks === undefined) return;
           const now = yield* DateTime.now;
+          const base = {
+            threadId,
+            driver: providerThread.driver,
+            providerInstanceId: providerThread.providerInstanceId,
+            occurredAt: now,
+          };
           const { committed } = yield* eventSink.writeIfProviderThreadUnchanged({
             expected: providerThread,
             events: [
+              ...(turn === undefined
+                ? []
+                : [
+                    {
+                      ...base,
+                      id: yield* idAllocator.allocate.event({ threadId, providerSessionId }),
+                      type: "provider-turn.updated" as const,
+                      nodeId: turn.nodeId,
+                      payload: turn,
+                    },
+                  ]),
               {
+                ...base,
                 id: yield* idAllocator.allocate.event({ threadId, providerSessionId }),
                 type: "provider-thread.updated",
-                threadId,
-                driver: providerThread.driver,
-                providerInstanceId: providerThread.providerInstanceId,
-                occurredAt: now,
-                payload: {
-                  ...providerThread,
-                  pendingBackgroundTasks: remaining,
-                  updatedAt: now,
-                },
+                payload: { ...providerThread, pendingBackgroundTasks, updatedAt: now },
               },
             ],
           });
           if (committed) return;
         }
-        yield* Effect.logWarning("orchestration-v2.provider-session-release-roster-conflict", {
+        yield* Effect.logWarning("orchestration-v2.provider-session-roster-conflict", {
           providerSessionId,
           providerThreadId,
         });
       });
+
+      // Dead processes cannot report task endings; stale rosters keep threads Waiting.
+      const writeReleasedRosterEvents = (released: ReleasedProviderThread) =>
+        writeRosterEvents(released, (tasks) => {
+          const remaining = tasks.filter((task) => !released.taskIds.has(task.taskId));
+          return remaining.length === tasks.length ? undefined : remaining;
+        });
+
+      const showAbandonedTurn = (
+        providerSessionId: ProviderSessionId,
+        { threadId, providerThread, turn }: TurnStarts.AbandonedTurn,
+        running: boolean,
+      ) => {
+        const taskId = `abandoned-turn:${turn.id}`;
+        return writeRosterEvents(
+          { threadId, providerSessionId, providerThreadId: providerThread.id },
+          (tasks) => {
+            const others = tasks.filter((task) => task.taskId !== taskId);
+            if (!running) return others;
+            return others.length < tasks.length
+              ? undefined
+              : [
+                  ...tasks,
+                  {
+                    taskId,
+                    kind: "background_task",
+                    description: "A message that failed to start is still running",
+                  },
+                ];
+          },
+          turn,
+        );
+      };
 
       // Tool calls the dead process started never report an end either, and run finalization
       // keeps them open for a late result. Items started after the release belong to a
@@ -3019,12 +3060,51 @@ export const layerWithOptions = (
         },
       );
 
+      const turnMetricsOf =
+        (runtime: ProviderAdapter.ProviderAdapterSessionRuntime) =>
+        (operation: string, model?: string) =>
+          withMetrics({
+            counter: providerTurnsTotal,
+            ...(operation === "send" ? { timer: providerTurnDuration } : {}),
+            attributes: {
+              provider: runtime.driver,
+              operation,
+              modelFamily: normalizeModelMetricLabel(model),
+            },
+          });
+      // A provider starved of memory can stop answering, so no caller may wait on it unbounded.
+      const boundedInterrupt =
+        (
+          runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
+        ): ProviderAdapter.ProviderAdapterSessionRuntime["interruptTurn"] =>
+        (input) =>
+          observeActivity(runtime.providerSessionId, touchActivity(runtime.providerSessionId)).pipe(
+            Effect.andThen(
+              runtime.interruptTurn(input).pipe(
+                Effect.timeoutOrElse({
+                  duration: PROVIDER_INTERRUPT_TIMEOUT_MS,
+                  orElse: () =>
+                    Effect.fail(
+                      new ProviderAdapter.ProviderAdapterInterruptTimeoutError({
+                        driver: runtime.driver,
+                        providerThreadId: input.providerThread.id,
+                        providerTurnId: input.providerTurnId,
+                        timeoutMs: PROVIDER_INTERRUPT_TIMEOUT_MS,
+                      }),
+                    ),
+                }),
+                turnMetricsOf(runtime)("interrupt"),
+              ),
+            ),
+          );
+
       const decorateRuntime = (
         runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
         eventSubscribers: LiveSessionEntry["eventSubscribers"],
         preparingCompactions: LiveSessionEntry["preparingCompactions"],
         readyCompactions: LiveSessionEntry["readyCompactions"],
-        disownedTurns: LiveSessionEntry["disownedTurns"],
+        turnStarts: TurnStarts.TurnStarts,
+        interruptTurn: ProviderAdapter.ProviderAdapterSessionRuntime["interruptTurn"],
       ): ProviderAdapter.ProviderAdapterSessionRuntime => {
         const providerSessionId = runtime.providerSessionId;
         const prepareCompaction = runtime.prepareCompaction;
@@ -3040,21 +3120,12 @@ export const layerWithOptions = (
           });
         const subscribeEvents = (accept?: SessionSubscriber["accept"]) =>
           makeEventSubscription(eventSubscribers, accept);
-        const turnMetrics = (operation: string, model?: string) =>
-          withMetrics({
-            counter: providerTurnsTotal,
-            ...(operation === "send" ? { timer: providerTurnDuration } : {}),
-            attributes: {
-              provider: runtime.driver,
-              operation,
-              modelFamily: normalizeModelMetricLabel(model),
-            },
-          });
+        const turnMetrics = turnMetricsOf(runtime);
         // A start, continuation or compaction keeps the session busy until its turn.terminal.
         const busyTurn = <E>(
           input: Pick<
             ProviderAdapter.ProviderAdapterTurnInput,
-            "threadId" | "providerThread" | "runOrdinal" | "runId"
+            "attemptId" | "threadId" | "providerThread" | "runOrdinal" | "runId"
           >,
           run: () => Effect.Effect<void, E>,
         ) =>
@@ -3103,7 +3174,7 @@ export const layerWithOptions = (
                         ),
                   ),
                 ),
-                run,
+                () => turnStarts.during(input, run()),
                 (_, exit) =>
                   Exit.isFailure(exit)
                     ? observeActivity(
@@ -3129,29 +3200,6 @@ export const layerWithOptions = (
               ),
             ),
           );
-        // A provider starved of memory can stop answering, so no caller may wait on it unbounded.
-        const interruptTurn: ProviderAdapter.ProviderAdapterSessionRuntime["interruptTurn"] = (
-          input,
-        ) =>
-          observeActivity(providerSessionId, touchActivity(providerSessionId)).pipe(
-            Effect.andThen(
-              runtime.interruptTurn(input).pipe(
-                Effect.timeoutOrElse({
-                  duration: PROVIDER_INTERRUPT_TIMEOUT_MS,
-                  orElse: () =>
-                    Effect.fail(
-                      new ProviderAdapter.ProviderAdapterInterruptTimeoutError({
-                        driver: runtime.driver,
-                        providerThreadId: input.providerThread.id,
-                        providerTurnId: input.providerTurnId,
-                        timeoutMs: PROVIDER_INTERRUPT_TIMEOUT_MS,
-                      }),
-                    ),
-                }),
-                turnMetrics("interrupt"),
-              ),
-            ),
-          );
         return {
           ...runtime,
           // Pi replaces its session snapshot as metadata changes.
@@ -3159,25 +3207,7 @@ export const layerWithOptions = (
             return runtime.providerSession;
           },
           subscribeEvents,
-          disownTurn: ({ attemptId, providerThread }) =>
-            Effect.sync(() => {
-              const interruptOnce = (providerTurnId: ProviderTurnId) =>
-                Effect.suspend(() =>
-                  disownedTurns.delete(attemptId)
-                    ? interruptTurn({ providerThread, providerTurnId }).pipe(
-                        Effect.catchCause((cause) =>
-                          Effect.logWarning("orchestration-v2.disowned-turn-interrupt-failed", {
-                            providerSessionId,
-                            attemptId,
-                            cause,
-                          }),
-                        ),
-                      )
-                    : Effect.void,
-                );
-              disownedTurns.set(attemptId, interruptOnce);
-              return interruptOnce;
-            }),
+          abandonStart: turnStarts.abandon,
           events: Stream.unwrap(
             subscribeEvents().pipe(Effect.map((subscription) => subscription.events)),
           ),
@@ -3358,7 +3388,10 @@ export const layerWithOptions = (
               Effect.andThen(prepareTextCache(input.message.attachments)),
               Effect.andThen(runtime.steerTurn(input).pipe(turnMetrics("steer"))),
             ),
-          interruptTurn,
+          interruptTurn: (input) =>
+            turnStarts
+              .stopOthers(input.providerThread.id, input.providerTurnId)
+              .pipe(Effect.andThen(interruptTurn(input))),
           respondToRuntimeRequest: (input) =>
             observeActivity(providerSessionId, touchActivity(providerSessionId)).pipe(
               Effect.andThen(
@@ -3745,12 +3778,6 @@ export const layerWithOptions = (
             }
             const tracked = retryStalls.track(nativeEvent);
             const event = tracked.event;
-            const interruptDisowned =
-              event.type === "provider_turn.updated" &&
-              event.providerTurn.runAttemptId !== null &&
-              event.providerTurn.completedAt === null
-                ? entry.disownedTurns.get(event.providerTurn.runAttemptId)
-                : undefined;
             const armRetryStall = retryStalls.update(tracked);
             const releaseLiveOutput =
               event.type === "turn_item.updated" &&
@@ -3770,12 +3797,7 @@ export const layerWithOptions = (
               if (lastSessionStatus === "stopped") stoppedByProvider = true;
             }
             return armRetryStall.pipe(
-              // Forked: the provider's answer to the interrupt arrives through this pump.
-              Effect.andThen(
-                event.type === "provider_turn.updated" && interruptDisowned !== undefined
-                  ? interruptDisowned(event.providerTurn.id).pipe(Effect.forkIn(entry.scope))
-                  : Effect.void,
-              ),
+              Effect.andThen(entry.turnStarts.observe(event)),
               Effect.andThen(
                 event.type === "provider_session.updated"
                   ? sessionUpdates.persist(event)
@@ -4222,13 +4244,19 @@ export const layerWithOptions = (
               );
               const preparingCompactions = yield* Ref.make(0);
               const readyCompactions = yield* Ref.make<ReadonlySet<string>>(new Set());
-              const disownedTurns: LiveSessionEntry["disownedTurns"] = new Map();
+              const interruptTurn = boundedInterrupt(runtime);
+              const turnStarts = TurnStarts.make({
+                scope: sessionScope,
+                interrupt: interruptTurn,
+                show: (turn, running) => showAbandonedTurn(input.providerSessionId, turn, running),
+              });
               const exposedRuntime = decorateRuntime(
                 runtime,
                 eventSubscribers,
                 preparingCompactions,
                 readyCompactions,
-                disownedTurns,
+                turnStarts,
+                interruptTurn,
               );
               const shared =
                 runtime.providerSession.capabilities.sessions
@@ -4249,7 +4277,7 @@ export const layerWithOptions = (
                 preparingCompactions,
                 readyCompactions,
                 requestEventPermit: yield* Semaphore.make(1),
-                disownedTurns,
+                turnStarts,
                 scope: sessionScope,
                 openGeneration: yield* Ref.updateAndGet(openGenerations, (last) => last + 1),
                 requestIdleRelease,
@@ -4620,6 +4648,7 @@ export const layerWithOptions = (
               return;
             }
             const detached = detachResult.value.entry;
+            yield* detached.turnStarts.detach(input.threadId);
             if (
               detached.attachedThreadIds.size === 0 &&
               !detached.supportsMultipleProviderThreads

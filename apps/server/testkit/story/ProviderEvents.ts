@@ -188,6 +188,12 @@ export const ProviderEvents = {
       }),
     ),
 
+  /** A snapshot that already says the turn is over, without the `turn.terminal` that follows it. */
+  turnEndedSnapshot: (threadId: ThreadId) =>
+    builder(threadId, "turn ended snapshot", (turn) =>
+      Effect.map(DateTime.now, (now) => ({ events: [providerTurn(turn, "interrupted", now)] })),
+    ),
+
   /** Running snapshots of one turn whose usage climbs from `from`, against a known compaction point. */
   usageTicks: (threadId: ThreadId, from: number, count: number, autoCompactThreshold: number) =>
     builder(threadId, `${count} usage ticks from ${from}`, (turn) =>

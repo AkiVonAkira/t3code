@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, it, vi } from "@effect/vitest";
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Deferred from "effect/Deferred";
@@ -12,7 +12,8 @@ import {
   PROVIDER_START_DEADLINE,
   withStartDeadline,
 } from "../src/orchestration-v2/ProviderStartDeadline.ts";
-import { Provider, Story, Thread } from "../testkit/story/Story.ts";
+import * as TurnStarts from "../src/orchestration-v2/TurnStarts.ts";
+import { Provider, Story, type Steps, Thread } from "../testkit/story/Story.ts";
 
 const UNANSWERED = /did not answer within 20 minutes/;
 
@@ -161,6 +162,188 @@ describe("Spec: Provider start deadline", () => {
         Story.browserFocus(thread, false),
       );
     },
+  );
+
+  /** The provider's turn is running, seen in a snapshot no run stores. */
+  const snapshot = (thread: ThreadId) => Story.emit(Provider.noWait(Provider.turnRunning(thread)));
+  const interruptFails = [
+    Story.call(Provider.interruptTurn),
+    Story.fail(Provider.interruptTurn, Provider.interruptError("busy")),
+  ];
+
+  it.effect("interrupts a late turn again when the provider refused the first interrupt", () => {
+    const thread = Thread.ref("refused-once");
+    return earlyStory(
+      unanswered(thread),
+      Story.advance(PROVIDER_START_DEADLINE),
+      snapshot(thread),
+      interruptFails,
+      snapshot(thread),
+      Story.call(Provider.interruptTurn, { threadId: thread }),
+      Story.succeed(Provider.interruptTurn),
+      // The provider took this one, so a snapshot sent before the turn ended asks for nothing.
+      snapshot(thread),
+      Story.emit(Provider.noWait(Provider.turnInterrupted(thread))),
+      snapshot(thread),
+      Story.runs(thread, ["failed"]),
+      Story.projection(thread, ({ providerThreads }) =>
+        assert.isEmpty(providerThreads[0]?.pendingBackgroundTasks),
+      ),
+    );
+  });
+
+  /** Leaves a late turn that three interrupts did not end; the second one is never answered. */
+  const unstoppable = (thread: ThreadId) =>
+    [
+      unanswered(thread),
+      Story.advance(PROVIDER_START_DEADLINE),
+      snapshot(thread),
+      interruptFails,
+      snapshot(thread),
+      Story.call(Provider.interruptTurn, { threadId: thread }),
+      Story.advance("15 seconds"),
+      snapshot(thread),
+      interruptFails,
+      Story.projection(thread, ({ providerThreads, providerTurns }) => {
+        assert.lengthOf(providerThreads[0]?.pendingBackgroundTasks ?? [], 1);
+        assert.equal(providerTurns.at(-1)?.status, "running");
+      }),
+      // T3 stops asking by itself.
+      Story.advance("1 minute"),
+      snapshot(thread),
+      Story.runs(thread, ["failed"]),
+    ].flat();
+  const nothingLeft = (thread: ThreadId) =>
+    Story.projection(thread, ({ providerThreads, providerTurns }) => {
+      assert.isEmpty(providerThreads[0]?.pendingBackgroundTasks);
+      assert.isFalse(providerTurns.some((turn) => turn.status === "running"));
+    });
+
+  it.effect("shows a late turn no interrupt could end as background work that Stop reaches", () => {
+    const thread = Thread.ref("unstoppable");
+    return earlyStory(
+      unstoppable(thread),
+      Story.when(Thread.stop(thread)),
+      Story.call(Provider.interruptTurn, { threadId: thread }),
+      Story.succeed(Provider.interruptTurn),
+      Story.emit(Provider.noWait(Provider.turnInterrupted(thread))),
+      Story.advance("2 seconds"),
+      nothingLeft(thread),
+    );
+  });
+
+  it.effect("never interrupts a newer turn for the late one, and Stop ends both", () => {
+    const thread = Thread.ref("unstoppable-newer");
+    const turnIds: Array<string> = [];
+    return earlyStory(
+      unstoppable(thread),
+      Story.projection(thread, ({ providerTurns }) => {
+        turnIds.push(String(providerTurns.at(-1)?.id));
+      }),
+      // The next message ends the turn it can see before it starts its own.
+      Story.when(Thread.send(thread, "Second request")),
+      Story.call(Provider.interruptTurn, { threadId: thread }),
+      Story.succeed(Provider.interruptTurn),
+      Story.turnStarts(thread, /Second request$/),
+      Story.advance("1 minute"),
+      Story.emit(Provider.noWait(Provider.fromPreviousTurn(Provider.turnRunning(thread)))),
+      Story.runs(thread, ["failed", "running"]),
+      Story.when(Thread.stop(thread)),
+      Story.projection(thread, ({ providerTurns }) => {
+        turnIds.push(String(providerTurns.at(-1)?.id));
+        assert.lengthOf(new Set(turnIds), 2);
+      }),
+      Story.call(Provider.interruptTurn, { threadId: thread }),
+      Story.call(Provider.interruptTurn, { threadId: thread }),
+      Story.succeed(Provider.interruptTurn),
+      Story.succeed(Provider.interruptTurn),
+      Story.emit(Provider.noWait(Provider.fromPreviousTurn(Provider.turnInterrupted(thread)))),
+      Story.emit(Provider.turnInterrupted(thread)),
+      Story.advance("2 seconds"),
+      Story.runs(thread, ["failed", "interrupted"]),
+      nothingLeft(thread),
+    );
+  });
+
+  const stubbornStory = Story.make({
+    name: "provider-start-stubborn",
+    providers: { codex: { reportsTurnBeforeAnswer: true, startIgnoresInterruption: true } },
+  });
+
+  it.effect("forgets an abandoned start that the provider refuses in the end", () => {
+    const thread = Thread.ref("refused-late");
+    return stubbornStory(
+      unanswered(thread),
+      Story.advance(PROVIDER_START_DEADLINE),
+      Story.advance("10 seconds"),
+      Story.runs(thread, ["failed"]),
+      Story.fail(Provider.startTurn, Provider.startError("refused")),
+      // Nothing waits for a turn of this start, so a stray snapshot interrupts nothing.
+      snapshot(thread),
+      Story.runs(thread, ["failed"]),
+    );
+  });
+
+  it.effect("forgets an abandoned start whose first snapshot says the turn is over", () => {
+    const thread = Thread.ref("ended-first");
+    return earlyStory(
+      unanswered(thread),
+      Story.advance(PROVIDER_START_DEADLINE),
+      Story.emit(Provider.turnEndedSnapshot(thread)),
+      snapshot(thread),
+      Story.runs(thread, ["failed"]),
+    );
+  });
+
+  it.effect("keeps no record of a hundred abandoned starts on one shared session", () =>
+    Effect.gen(function* () {
+      using make = vi.spyOn(TurnStarts, "make");
+      const threads = Array.from({ length: 100 }, (_, index) => Thread.ref(`many-${index}`));
+      const silent = threads.filter((_, index) => index % 4 === 3);
+      yield* stubbornStory(
+        threads.flatMap((thread) => [
+          Story.when(Thread.create(thread), Thread.send(thread, "First request")),
+          Story.call(Provider.startTurn, { threadId: thread }),
+        ]),
+        Story.advance(PROVIDER_START_DEADLINE),
+        Story.advance("10 seconds"),
+        threads.flatMap((thread, index): Steps => {
+          switch (index % 4) {
+            case 0:
+              return Story.fail(Provider.startTurn, Provider.startError("refused"));
+            case 1:
+              return [
+                Story.succeed(Provider.startTurn),
+                Story.emit(Provider.turnEndedSnapshot(thread)),
+              ];
+            case 2:
+              return [
+                Story.succeed(Provider.startTurn),
+                snapshot(thread),
+                Story.call(Provider.interruptTurn, { threadId: thread }),
+                Story.succeed(Provider.interruptTurn),
+                Story.emit(Provider.noWait(Provider.turnInterrupted(thread))),
+              ];
+            default:
+              // The provider took it and says no more, so only detaching the thread ends it.
+              return Story.succeed(Provider.startTurn);
+          }
+        }),
+        silent.flatMap((thread) => [
+          Story.when(Thread.delete(thread)),
+          Story.call(Provider.unloadThread),
+          Story.succeed(Provider.unloadThread),
+        ]),
+        // Nothing waits for these any more, so no snapshot interrupts anything.
+        threads.slice(0, 4).map(snapshot),
+        Story.projection(threads[0]!, () => {
+          assert.deepEqual(
+            make.mock.results.map(({ value }) => value.size()),
+            [0],
+          );
+        }),
+      );
+    }),
   );
 
   it.effect("fails a run whose prepared compaction the provider never applies", () => {

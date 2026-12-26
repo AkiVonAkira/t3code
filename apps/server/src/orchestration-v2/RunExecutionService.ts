@@ -2915,7 +2915,7 @@ export const layer: Layer.Layer<
         );
         // Stop plans under this lock from stored turns, so it either ended this run already or
         // finds it failed.
-        const interruptAnnounced = yield* threadCommands
+        const failed = yield* threadCommands
           .withLock(
             input.run.threadId,
             Effect.gen(function* () {
@@ -2923,29 +2923,20 @@ export const layer: Layer.Layer<
                 Effect.orElseSucceed(() => true),
               );
               // Stop interrupts a turn it saw, and the consumer stores how that turn ends.
-              if (!owned && (yield* openRootTurn) !== null) return undefined;
+              if (!owned && (yield* openRootTurn) !== null) return false;
               // The provider may never end this turn, so nothing else would close the consumer.
-              // From here on the session itself stops a turn that starts late.
-              const interruptDisowned = yield* (
-                input.session.disownTurn?.({
-                  attemptId: input.attempt.id,
-                  providerThread: yield* Ref.get(latestProviderThread),
-                }) ?? Effect.undefined
-              );
+              // From here on the session itself interrupts the turn, started already or late.
+              yield* input.session.abandonStart?.(input.attempt.id) ?? Effect.void;
               yield* interruptWithin(providerEventFiber);
-              if (!owned) return undefined;
+              if (!owned) return false;
               const announced = yield* openRootTurn;
-              const failed = yield* writeFailedStart(
+              return yield* writeFailedStart(
                 makeProviderFailure({ cause: unanswered, class: "provider_error" }),
                 completedAt,
                 announced === null
                   ? undefined
                   : { ...announced, status: "interrupted", completedAt },
               );
-              if (!failed) return undefined;
-              return announced === null || interruptDisowned === undefined
-                ? Effect.void
-                : interruptDisowned(announced.id);
             }),
           )
           .pipe(
@@ -2959,9 +2950,8 @@ export const layer: Layer.Layer<
             ),
             Effect.ensuring(Fiber.interrupt(startFiber)),
           );
-        if (interruptAnnounced === undefined) return;
+        if (!failed) return;
         yield* refreshAfterTurn;
-        yield* interruptAnnounced;
         yield* input.closeSilentSession ?? Effect.void;
       }),
     } satisfies RunExecutionServiceV2Shape);

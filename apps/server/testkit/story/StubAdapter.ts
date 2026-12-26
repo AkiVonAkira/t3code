@@ -38,6 +38,8 @@ export interface StoryProviderConfig {
   readonly supportsResumeTurn?: boolean;
   /** The provider can report the turn before it answers `startTurn`, or without ever doing so. */
   readonly reportsTurnBeforeAnswer?: boolean;
+  /** `startTurn` keeps waiting for the provider after T3 interrupts it. */
+  readonly startIgnoresInterruption?: boolean;
   readonly reportsSteerAcceptance?: boolean;
   readonly prefersMessageReferences?: boolean;
   readonly backgroundTasksEndWithProcess?: true;
@@ -263,7 +265,7 @@ export const make = (input: {
           const startedAt = yield* DateTime.now;
           const early = input.config.reportsTurnBeforeAnswer === true;
           if (early) rememberTurn(turn, startedAt);
-          yield* calls.suspend("startTurn", {
+          const start = calls.suspend("startTurn", {
             ...base,
             threadId: turn.threadId,
             runId: turn.runId,
@@ -278,6 +280,9 @@ export const make = (input: {
             ),
             raw: turn,
           });
+          yield* input.config.startIgnoresInterruption === true
+            ? Effect.uninterruptible(start)
+            : start;
           yield* turn.onPromptOffer ?? Effect.void;
           if (!early) rememberTurn(turn, startedAt);
         }),

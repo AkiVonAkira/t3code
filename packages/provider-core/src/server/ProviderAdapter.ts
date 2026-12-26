@@ -912,13 +912,10 @@ export interface ProviderAdapterSessionRuntime {
     accept?: (event: ProviderAdapterEvent) => boolean,
   ) => Effect.Effect<ProviderAdapterEventSubscription>;
   /**
-   * Supplied by the session manager for a start T3 gave up on. The session interrupts, once, a turn
-   * the attempt still starts; the result does the same for a turn it had already announced.
+   * Supplied by the session manager for a start no run waits for any more. The session interrupts
+   * the turn the attempt has started or still starts.
    */
-  readonly disownTurn?: (input: {
-    readonly attemptId: RunAttemptId;
-    readonly providerThread: OrchestrationV2ProviderThread;
-  }) => Effect.Effect<(providerTurnId: ProviderTurnId) => Effect.Effect<void>>;
+  readonly abandonStart?: (attemptId: RunAttemptId) => Effect.Effect<void>;
   readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
   /** A command can still report its exit after its wait expires. Do not pin idle sessions for it. */
   readonly hasRunningDetachedCommand?: Effect.Effect<boolean>;
