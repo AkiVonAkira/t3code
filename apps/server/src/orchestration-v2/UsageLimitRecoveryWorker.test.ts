@@ -430,8 +430,38 @@ describe("limitRecoveryCommand arming", () => {
               clientRequestId: "cancel-waiting",
             });
             yield* Fiber.join(start);
+            yield* worker.drain();
+
+            // The provider already did a wake's work, so its run never waits for the reset.
+            const wakeRunning = yield* turnRunning();
+            yield* orchestrator.dispatch({
+              type: "message.dispatch",
+              commandId: CommandId.make("provider-wake"),
+              threadId: siblings.find((item) => item.id !== task.id)!.childThreadId!,
+              messageId: MessageId.make("message:provider-wake"),
+              text: "Background task completed.",
+              attachments: [],
+              dispatchMode: { type: "queue_after_active" },
+              createdBy: "agent",
+              creationSource: "provider",
+            });
+            const wakeParked = yield* Deferred.make<void>();
+            const wake = yield* worker
+              .runOnce({
+                delegateFilter: [[instanceId, null]],
+                launchSlot: { capacity: 1, release: Deferred.succeed(wakeParked, undefined) },
+              })
+              .pipe(Effect.forkScoped);
+            assert.equal(
+              yield* Effect.raceAllFirst([
+                Deferred.await(wakeParked).pipe(Effect.as("held")),
+                Fiber.join(wake).pipe(Effect.map((claimed) => (claimed ? "started" : "skipped"))),
+              ]),
+              "started",
+            );
+            yield* Fiber.join(wakeRunning);
+            assert.lengthOf(turns, 3);
             yield* TestClock.adjust("1 second");
-            assert.lengthOf(turns, 2);
           }
           assert.equal(cancelled, cancelStatus);
           if (cancel !== "never") yield* TestClock.adjust("1 minute");
