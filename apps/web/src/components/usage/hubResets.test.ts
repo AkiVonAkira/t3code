@@ -5,7 +5,7 @@ import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ServerProviderResetCredits } from "@t3tools/contracts/providerUsageLimits";
 import { collectLimitAccounts, type LimitPresentations } from "@t3tools/shared/usageLimits";
 import { resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { forkResetUrls } from "./forkQuotaRefresh";
 import {
@@ -13,6 +13,7 @@ import {
   currentHubResets,
   isHubResetCredit,
   loadHubResets,
+  saveHubAccessKey,
   withHubResetPresentations,
 } from "./hubResets";
 
@@ -97,10 +98,68 @@ const fullReset = () => {
   return choice.input.creditId!;
 };
 
-describe("hub resets", () => {
-  beforeEach(() =>
-    loadHubResets(urls, listing(grant("mia@example.com"), { driver: "claudeAgent" })),
+class SessionStore implements Pick<Storage, "getItem" | "setItem" | "removeItem"> {
+  readonly items = new Map<string, string>();
+  getItem(key: string) {
+    return this.items.get(key) ?? null;
+  }
+  setItem(key: string, value: string) {
+    this.items.set(key, value);
+  }
+  removeItem(key: string) {
+    this.items.delete(key);
+  }
+}
+
+const startSession = () => {
+  const store = new SessionStore();
+  vi.stubGlobal("sessionStorage", store);
+  return store;
+};
+
+interface SentClaim {
+  readonly authorization: string | null;
+  readonly body: Record<string, string>;
+  readonly url: string;
+}
+
+/** A hub that lists Mia's grant and answers each claim with the next reply, keeping what it was sent. */
+const fakeHub = (...replies: Array<(claim: SentClaim) => Response>) => {
+  const claims: SentClaim[] = [];
+  const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method !== "POST") {
+      return Response.json({ version: 1, accounts: [grant("mia@example.com")] });
+    }
+    const claim = {
+      authorization: new Headers(init.headers).get("Authorization"),
+      body: JSON.parse(String(init.body)),
+      url,
+    };
+    claims.push(claim);
+    return replies[claims.length - 1]!(claim);
+  }) as unknown as typeof fetch;
+  return { claims, fetchImpl };
+};
+
+const needsKey = (claim: SentClaim) =>
+  Response.json(
+    {
+      error: claim.authorization
+        ? "cpaxi does not know that access key."
+        : "Using a reset needs a cpaxi access key.",
+      settled: false,
+    },
+    { status: 401 },
   );
+
+describe("hub resets", () => {
+  beforeEach(() => {
+    startSession();
+    return loadHubResets(urls, listing(grant("mia@example.com"), { driver: "claudeAgent" }));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
 
   it("offers each kind of reset the hub lists, only until T3 reports its own", () => {
     expect(urls).toEqual(["https://cpaxi.lan/fork/t3-resets"]);
@@ -169,5 +228,58 @@ describe("hub resets", () => {
     const hub = vi.fn() as unknown as typeof fetch;
     expect(await claimHubReset(id, hub)).toEqual({ outcome: "noCredit" });
     expect(hub).not.toHaveBeenCalled();
+  });
+
+  it("sends no key while the hub does not ask for one", async () => {
+    const hub = fakeHub(
+      () => Response.json({ outcome: "reset" }),
+      () => Response.json({ outcome: "reset" }),
+    );
+    expect(await claimHubReset(fullReset(), hub.fetchImpl)).toEqual({ outcome: "reset" });
+    expect(await claimHubReset(fullReset(), hub.fetchImpl)).toEqual({ outcome: "reset" });
+    expect(hub.claims.map((claim) => claim.authorization)).toEqual([null, null]);
+  });
+
+  it("asks for a key on a 401 and repeats the claim with it under the same request id", async () => {
+    const session = startSession();
+    const hub = fakeHub(needsKey, () => Response.json({ outcome: "reset" }));
+    expect(await claimHubReset(fullReset(), hub.fetchImpl)).toEqual({ needsKey: "missing" });
+
+    saveHubAccessKey(fullReset(), " right-key ");
+    expect(await claimHubReset(fullReset(), hub.fetchImpl)).toEqual({ outcome: "reset" });
+
+    expect(hub.claims.map((claim) => claim.authorization)).toEqual([null, "Bearer right-key"]);
+    expect(hub.claims[0]!.body.requestId).toBe(hub.claims[1]!.body.requestId);
+    for (const claim of hub.claims) {
+      expect(JSON.stringify(claim.body)).not.toContain("right-key");
+      expect(claim.url).not.toContain("right-key");
+    }
+    expect([...session.items.values()]).toEqual(["right-key"]);
+  });
+
+  it("drops a wrong key and asks again, keeping the request id", async () => {
+    const session = startSession();
+    const hub = fakeHub(needsKey, needsKey, () => Response.json({ outcome: "reset" }));
+    expect(await claimHubReset(fullReset(), hub.fetchImpl)).toEqual({ needsKey: "missing" });
+    saveHubAccessKey(fullReset(), "wrong-key");
+    expect(await claimHubReset(fullReset(), hub.fetchImpl)).toEqual({ needsKey: "wrong" });
+    expect(session.items.size).toBe(0);
+
+    saveHubAccessKey(fullReset(), "right-key");
+    expect(await claimHubReset(fullReset(), hub.fetchImpl)).toEqual({ outcome: "reset" });
+    expect(hub.claims.map((claim) => claim.authorization)).toEqual([
+      null,
+      "Bearer wrong-key",
+      "Bearer right-key",
+    ]);
+    expect(new Set(hub.claims.map((claim) => claim.body.requestId)).size).toBe(1);
+  });
+
+  it("forgets the key when the browser session ends", async () => {
+    saveHubAccessKey(fullReset(), "right-key");
+    startSession();
+    const hub = fakeHub(needsKey);
+    expect(await claimHubReset(fullReset(), hub.fetchImpl)).toEqual({ needsKey: "missing" });
+    expect(hub.claims[0]!.authorization).toBeNull();
   });
 });

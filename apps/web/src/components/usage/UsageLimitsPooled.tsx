@@ -475,8 +475,9 @@ function RedeemAccount({
         open={redeem.confirming}
         onOpenChange={redeem.setConfirming}
         choice={redeem.choice}
-        onConfirm={() => void redeem.redeem()}
+        onConfirm={(accessKey) => void redeem.redeem(accessKey)}
         disabled={!redeem.canManageProviders}
+        keyPrompt={redeem.keyPrompt}
       />
       {redeem.busyKey !== null || redeem.status ? (
         <span role="status" className="col-span-full text-xs text-muted-foreground">

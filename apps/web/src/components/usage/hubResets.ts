@@ -22,6 +22,7 @@ const READ_TIMEOUT_MS = 15_000;
 const CLAIM_TIMEOUT_MS = 45_000;
 const REREAD_AFTER_MS = 5 * 60_000;
 const CREDIT_ID_PREFIX = "cpaxi:";
+const ACCESS_KEY_PREFIX = "t3-fork:cpaxi-access-key:";
 
 const HubResets = Schema.Struct({
   version: Schema.Literal(1),
@@ -157,22 +158,49 @@ export function withHubResetPresentations(
 export const isHubResetCredit = (creditId: string | undefined): creditId is string =>
   creditId?.startsWith(CREDIT_ID_PREFIX) ?? false;
 
+function readAccessKey(url: string): string | null {
+  try {
+    return globalThis.sessionStorage?.getItem(`${ACCESS_KEY_PREFIX}${url}`) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function writeAccessKey(url: string, key: string | null) {
+  try {
+    if (key) globalThis.sessionStorage?.setItem(`${ACCESS_KEY_PREFIX}${url}`, key);
+    else globalThis.sessionStorage?.removeItem(`${ACCESS_KEY_PREFIX}${url}`);
+  } catch {}
+}
+
+export function saveHubAccessKey(creditId: string, key: string) {
+  const grant = grants.get(creditId);
+  if (grant && key.trim()) writeAccessKey(grant.url, key.trim());
+}
+
+export type HubClaimResult =
+  | { readonly outcome: ProviderConsumeResetCreditOutcome }
+  | { readonly error: string | null }
+  | { readonly needsKey: "missing" | "wrong" };
+
 /** Spends one reset through the hub that listed it; `error` is null when the hub gave no reason. */
 export async function claimHubReset(
   creditId: string,
   fetchImpl: typeof fetch = fetch,
-): Promise<
-  { readonly outcome: ProviderConsumeResetCreditOutcome } | { readonly error: string | null }
-> {
+): Promise<HubClaimResult> {
   const grant = grants.get(creditId);
   if (!grant) return { outcome: "noCredit" };
   const requestId = requestIds.get(creditId) ?? randomUUID();
   requestIds.set(creditId, requestId);
-  const answer = await fetchImpl(`${grant.url}/claim`, {
+  // Sent only after this hub asked for it: the header needs a CORS preflight older hubs do not answer.
+  const key = readAccessKey(grant.url);
+  const reply = await fetchImpl(`${grant.url}/claim`, {
     method: "POST",
     cache: "no-store",
     // A JSON content type would need a CORS preflight, which the hub does not answer.
-    headers: { "Content-Type": "text/plain" },
+    headers: key
+      ? { "Content-Type": "text/plain", Authorization: `Bearer ${key}` }
+      : { "Content-Type": "text/plain" },
     body: JSON.stringify({
       driver: grant.driver,
       email: grant.email,
@@ -181,9 +209,17 @@ export async function claimHubReset(
     }),
     signal: AbortSignal.timeout(CLAIM_TIMEOUT_MS),
   })
-    .then((response) => response.json())
-    .then((body) => Option.getOrNull(decodeHubClaim(body)))
-    .catch(() => null);
+    .then(async (response) => ({
+      unauthorized: response.status === 401,
+      answer: Option.getOrNull(decodeHubClaim(await response.json().catch(() => null))),
+    }))
+    .catch(() => ({ unauthorized: false, answer: null }));
+  // The request id stays: an earlier try of this claim may have spent the reset.
+  if (reply.unauthorized) {
+    if (key) writeAccessKey(grant.url, null);
+    return { needsKey: key ? "wrong" : "missing" };
+  }
+  const { answer } = reply;
   if (answer && ("outcome" in answer || answer.settled)) requestIds.delete(creditId);
   void loadHubResets(loadedUrls ? loadedUrls.split(" ") : [], fetchImpl);
   if (!answer) return { error: null };
