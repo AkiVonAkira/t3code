@@ -1522,7 +1522,7 @@ export const layer: Layer.Layer<
         // Owned child threads whose last snapshot reported pending work, such as a queued native
         // continuation. Unlike the root's, these must hold the stream past owner loss.
         const childSnapshotPendingWork = new Set<ProviderThreadId>();
-        let rootTurnOwnershipChecked = false;
+        let rootTurnOwned: boolean | undefined;
         // The provider has worked on the root turn. An adapter can announce a turn, and add its own
         // notices, before the provider takes the prompt.
         let providerWorked = false;
@@ -2374,23 +2374,24 @@ export const layer: Layer.Layer<
             event.providerTurn.runAttemptId === input.attempt.id &&
             event.providerTurn.providerThreadId === input.providerThread.id &&
             !isTerminalProviderTurnStatus(event.providerTurn.status) &&
-            !rootTurnOwnershipChecked
+            rootTurnOwned === undefined
               ? event.providerTurn
               : undefined;
           const shouldStartProviderTurn = input.shouldStartProviderTurn;
           if (deliveredEvent && startedRootTurn !== undefined && shouldStartProviderTurn) {
-            rootTurnOwnershipChecked = true;
             // Stop plans under this lock from stored turns. Storing the first turn and rechecking
             // the attempt under it means Stop either saw the turn or already settled the run.
-            const [stored, owned] = yield* threadCommands.withLock(
+            storedEventCount = yield* threadCommands.withLock(
               input.run.threadId,
-              Effect.all([
-                ingestDelivered(event, deliveredEvent),
-                shouldStartProviderTurn().pipe(Effect.orElseSucceed(() => true)),
-              ]),
+              Effect.gen(function* () {
+                const stored = yield* ingestDelivered(event, deliveredEvent);
+                rootTurnOwned = yield* shouldStartProviderTurn().pipe(
+                  Effect.orElseSucceed(() => true),
+                );
+                return stored;
+              }),
             );
-            storedEventCount = stored;
-            if (!owned) {
+            if (!rootTurnOwned) {
               // Steering also supersedes an attempt. Only a recorded Stop should end its children.
               const closeSession =
                 input.session.closeSessionOnStop === true &&
@@ -2957,7 +2958,9 @@ export const layer: Layer.Layer<
         });
         const openRootTurn = Ref.get(latestRootProviderTurn).pipe(
           Effect.map((turn) =>
-            turn === null || isTerminalProviderTurnStatus(turn.status) ? null : turn,
+            !rootTurnOwned || turn === null || isTerminalProviderTurnStatus(turn.status)
+              ? null
+              : turn,
           ),
         );
         // If Stop saw the turn it interrupts it, and the consumer stores how it ends.
