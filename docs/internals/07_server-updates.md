@@ -18,8 +18,8 @@ at `t3 update --yes`. Do not infer this from the protocol, which did not change,
 installed unit: a committed update repoints the unit while the old launcher keeps running. The first
 nightlies that wait do not say so and are treated like older launchers. That refuses only a retry
 after a timeout, since they have already run the migrations that are too slow. A local
-`t3 update` passes the same arguments, but must never be refused this way: it has no deadline and is
-the way out. Only the server's own request runs the preflight with the launcher's context and no
+`t3 update` brings a launcher that waits for migration reports, so this check must allow it.
+Only the server's own request runs the preflight with the launcher's context and no
 agent thread id. A local update clears the context, but older CLIs pass on what their shell
 inherited. T3 terminals and most agents set the thread id, which covers those; an agent shell that
 does not can still be refused, so the message says to use a terminal outside T3 Code.
@@ -29,7 +29,10 @@ restarts never depend on npm cache eviction or a moving tag.
 
 ## Commit boundary and database rollback
 
-1. Record the pending update durably (atomic rename + fsync) before stopping the old child.
+1. A remote update records the pending update durably before stopping the old child. A local
+   upgrade reads the previous selection under the service lock and records the trial before the
+   manager starts the new launcher. A deferred restart runs the trial on the next launch. Initial
+   installs, repairs at the same version and explicit downgrades still select the runtime directly.
 2. Refuse the update if a database snapshot will not fit on disk. The launcher copies the main file
    under a WAL read transaction while the server runs, reflinking it on Linux when the filesystem
    can. A reflink costs time per extent, so cloning a fragmented database can take as long as
@@ -46,7 +49,9 @@ restarts never depend on npm cache eviction or a moving tag.
    Never overwrite a published snapshot on retry. Files outside SQLite (such as attachments) are
    outside rollback.
 3. Start the new runtime as a trial. It must finish migrations, acquire fallible dependencies, bind
-   HTTP, and hold long-running roots at the activation gate before reporting `prepared`.
+   HTTP, publish the welcome event and park long-running roots at the activation gate. Local
+   upgrades require `command-ready` at that boundary. Remote trials use `prepared` for compatibility
+   with installed launchers and children. Neither message opens the command gate.
    Migrations scale with the database, so the trial reports `migrating` while they run and the
    launcher restarts its deadline on each report. Launchers that predate the report ignore it.
 4. Only after the launcher commits the new version durably and replies `committed` may the child

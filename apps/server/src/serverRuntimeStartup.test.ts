@@ -673,6 +673,11 @@ it.effect("parks automatic pull until activation without delaying command readin
       assert.isFalse(yield* Deferred.isDone(activation));
       assert.isFalse(yield* Deferred.isDone(statusCalled));
       assert.isTrue(yield* Deferred.isDone(prepared));
+      const events = yield* ServerLifecycleEvents.ServerLifecycleEvents;
+      assert.deepEqual(
+        (yield* events.snapshot).events.map((event) => event.type),
+        ["welcome"],
+      );
 
       yield* Deferred.succeed(commitTrial, undefined);
       yield* Deferred.await(activation);
@@ -684,7 +689,7 @@ it.effect("parks automatic pull until activation without delaying command readin
       Effect.provide(
         ServerRuntimeStartup.layerWithOptions({
           activate: Deferred.succeed(activation, undefined).pipe(Effect.asVoid),
-        }).pipe(Layer.provide(dependencies)),
+        }).pipe(Layer.provideMerge(dependencies)),
       ),
       Effect.provideService(ServerActivation, Deferred.await(activation)),
     );

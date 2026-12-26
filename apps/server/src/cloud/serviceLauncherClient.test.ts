@@ -178,6 +178,34 @@ it.effect.each([
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.effect("acknowledges local command readiness and waits for durable selection", () =>
+  Effect.gen(function* () {
+    const pending = {
+      id: "local",
+      status: "pending",
+      fromVersion: "1.0.0",
+      targetVersion: "1.1.0",
+      dbPath: "/tmp/state.sqlite",
+      requiresCommandReady: true,
+    };
+    const host = new FakeLauncherProcess({
+      protocol: SERVICE_LAUNCHER_PROTOCOL,
+      childVersion: pending.targetVersion,
+      update: pending,
+    });
+    const client = yield* makeClient(host, pending.targetVersion).pipe(
+      Effect.provideService(HostProcess.Platform, "win32"),
+    );
+    const ready = yield* Effect.forkChild(client.prepareTrial({ baseDir: "/unused" }), {
+      startImmediately: true,
+    });
+    expect(host.sent).toEqual([{ type: "command-ready", updateId: pending.id }]);
+    expect(ready.pollUnsafe()).toBeUndefined();
+    host.emit({ type: "committed", updateId: pending.id });
+    expect(yield* Fiber.join(ready)).toMatchObject({ status: "committed", id: pending.id });
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.effect("returns the launcher-generated ID only after update acceptance", () =>
   Effect.gen(function* () {
     const host = new FakeLauncherProcess({

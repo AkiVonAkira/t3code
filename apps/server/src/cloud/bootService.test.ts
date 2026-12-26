@@ -16,7 +16,12 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProcessRunner from "../processRunner.ts";
-import { restoreMarkerPath, serviceLauncherLockPath } from "../serviceLauncher.ts";
+import {
+  Launcher,
+  readServiceState,
+  restoreMarkerPath,
+  serviceLauncherLockPath,
+} from "../serviceLauncher.ts";
 import * as BootService from "./bootService.ts";
 import { pinnedRuntimePaths } from "./pinnedRuntime.ts";
 import { runServicePreflight } from "./servicePreflight.ts";
@@ -323,7 +328,23 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
       ),
     );
   const service = yield* makeService();
+  const commitTrial = Effect.gen(function* () {
+    const state = yield* Effect.promise(() => readServiceState(statePath));
+    const pending = state.update;
+    if (pending?.status !== "pending") return yield* Effect.die("Expected a trial");
+    const { id, fromVersion, targetVersion } = pending;
+    yield* fs.writeFileString(
+      statePath,
+      JSON.stringify({
+        protocol: SERVICE_LAUNCHER_PROTOCOL,
+        activeVersion: targetVersion,
+        update: { id, fromVersion, targetVersion, status: "committed" },
+      }),
+    );
+    yield* fs.remove(path.join(baseDir, "runtime", SERVICE_RESTART_PENDING_FILE), { force: true });
+  });
   return {
+    commitTrial,
     service,
     makeService,
     fs,
@@ -341,6 +362,108 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
 });
 
 it.layer(NodeServices.layer)("boot service install", (it) => {
+  it.effect.each(["1.2.4", "1.2.5"])(
+    "replaces a deferred local trial with %s until the launcher claims it",
+    (target) =>
+      Effect.gen(function* () {
+        const { service, fs, baseDir, statePath, makeService } = yield* makeHarness();
+        yield* service.install();
+        const first = yield* makeService(undefined, "1.2.4");
+        yield* first.install({ start: false });
+        const next = yield* makeService(undefined, target);
+        yield* next.install();
+        const selected = yield* fs.readFileString(statePath);
+        expect(parseServiceState(selected)).toMatchObject({
+          activeVersion: "1.2.3",
+          update: { status: "pending", targetVersion: target },
+        });
+        yield* fs.remove((yield* Path.Path).join(baseDir, "runtime", SERVICE_RESTART_PENDING_FILE));
+        expect((yield* next.install({ start: false }).pipe(Effect.flip))._tag).toBe(
+          "BootServiceUpdatePendingError",
+        );
+        expect(yield* fs.readFileString(statePath)).toBe(selected);
+      }),
+  );
+
+  it.effect.each(["early exit", "prepared", "command-ready", "mac rollback"] as const)(
+    "trials a local switch through command readiness and recovers on restart (%s)",
+    (stage) =>
+      Effect.gen(function* () {
+        const mac = stage === "mac rollback";
+        const { service, fs, home, baseDir, statePath, makeService } = yield* makeHarness(
+          mac ? "darwin" : "linux",
+        );
+        const path = yield* Path.Path;
+        yield* service.install();
+        const candidate = yield* makeService(undefined, "1.2.4");
+        const dbPath = path.join(baseDir, "userdata", "statev2.sqlite");
+        yield* fs.makeDirectory(path.dirname(dbPath), { recursive: true });
+        for (const version of ["1.2.3", "1.2.4"]) {
+          const { entryPath } = pinnedRuntimePaths(path, baseDir, version, "linux");
+          yield* fs.writeFileString(
+            entryPath,
+            `#!${process.execPath}
+import { appendFileSync, writeFileSync } from "node:fs";
+const { childVersion, update } = JSON.parse(process.env.T3_SERVICE_LAUNCHER_CONTEXT);
+appendFileSync(process.env.T3CODE_HOME + "/starts", "${version}" + "\\n");
+if (childVersion === "1.2.3" || update?.status === "committed") process.exit(0);
+writeFileSync(${JSON.stringify(dbPath)}, "trial");
+if (update?.status !== "pending" || process.env.STAGE === "early exit" || process.env.STAGE === "mac rollback") process.exit(42);
+if (process.env.STAGE === "prepared") {
+  process.send({type:"prepared", updateId:update.id}, () => process.exit(42));
+} else {
+  process.once("message", reply => process.exit(reply.type === "committed" ? 0 : 43));
+  process.send({type:"command-ready", updateId:update.id});
+}
+`,
+          );
+        }
+        const plan = yield* candidate.install();
+        yield* fs.writeFileString(dbPath, "stock");
+        const succeeds = stage === "command-ready";
+        const active = succeeds ? "1.2.4" : "1.2.3";
+        for (let boot = 0; boot < 2; boot++) {
+          const launcher = new Launcher(
+            baseDir,
+            yield* Effect.promise(() => readServiceState(statePath)),
+            {
+              environment: {
+                HOME: home,
+                T3CODE_HOME: baseDir,
+                STAGE: stage,
+                PATH: "/usr/bin:/bin",
+              },
+              stopChildOverIpc: true,
+              serviceUnit: { path: plan.unitPath, reload: async () => {} },
+            },
+          );
+          const error = yield* Effect.promise(() => launcher.run().then(() => "", String));
+          expect(error).toContain("Active child exited unexpectedly (0)");
+          expect(yield* Effect.promise(() => readServiceState(statePath))).toMatchObject({
+            activeVersion: active,
+            update: { status: succeeds ? "committed" : "rolled-back" },
+          });
+          if (mac) {
+            const fixed = path.join(baseDir, "runtime", "launcher");
+            expect(yield* fs.readFileString(path.join(fixed, ".install-complete"))).toBe(
+              active + "\n",
+            );
+            expect(yield* fs.readFileString(path.join(fixed, "t3"))).toBe(
+              yield* fs.readFileString(path.join(baseDir, "runtime", "versions", active, "t3")),
+            );
+          } else
+            expect(yield* fs.readFileString(plan.unitPath)).toContain("versions/" + active + "/t3");
+          expect(yield* fs.readFileString(dbPath)).toBe(succeeds ? "trial" : "stock");
+          expect(
+            yield* fs.exists(path.join(baseDir, "runtime", SERVICE_RESTART_PENDING_FILE)),
+          ).toBe(false);
+        }
+        expect(yield* fs.readFileString(path.join(baseDir, "starts"))).toBe(
+          succeeds ? "1.2.4\n1.2.4\n" : "1.2.4\n1.2.3\n1.2.3\n",
+        );
+      }),
+  );
+
   it.effect("refuses an incompatible runtime before stopping or replacing the service", () =>
     Effect.gen(function* () {
       const { service, fs, baseDir, statePath, markersAtStop } = yield* makeHarness();
@@ -717,7 +840,8 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     "install with start=false rewrites files, preserves service.env, and marks a restart pending on linux",
     () =>
       Effect.gen(function* () {
-        const { service, fs, baseDir, statePath, commands, makeService } = yield* makeHarness();
+        const { service, fs, baseDir, statePath, commands, makeService, commitTrial } =
+          yield* makeHarness();
         const path = yield* Path.Path;
         const envPath = path.join(baseDir, SERVICE_ENV_FILE);
         const envBytes = new TextEncoder().encode(
@@ -734,9 +858,10 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
         const plan = yield* newer.install({ start: false });
         expect(new Uint8Array(yield* fs.readFile(envPath))).toEqual(envBytes);
 
-        expect(parseServiceState(yield* fs.readFileString(statePath))).toEqual({
+        expect(parseServiceState(yield* fs.readFileString(statePath))).toMatchObject({
           protocol: SERVICE_LAUNCHER_PROTOCOL,
-          activeVersion: "1.2.4",
+          activeVersion: "1.2.3",
+          update: { status: "pending", targetVersion: "1.2.4", requiresCommandReady: true },
         });
         expect(yield* fs.readFileString(plan.unitPath)).toContain("versions/1.2.4/t3");
         expect(
@@ -750,15 +875,17 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
 
         commands.length = 0;
         expect(yield* newer.restart).toBe("restarted");
+        yield* commitTrial;
         expect((yield* newer.status).problems).not.toContain("restart-pending");
         expect((yield* newer.status).current).toBe(true);
 
         const latest = yield* makeService(undefined, "1.2.5");
         yield* latest.install({ start: true });
-        expect(parseServiceState(yield* fs.readFileString(statePath))).toEqual({
-          protocol: SERVICE_LAUNCHER_PROTOCOL,
-          activeVersion: "1.2.5",
+        expect(parseServiceState(yield* fs.readFileString(statePath))).toMatchObject({
+          activeVersion: "1.2.4",
+          update: { status: "pending", targetVersion: "1.2.5" },
         });
+        yield* commitTrial;
         expect(yield* fs.readFileString(plan.unitPath)).toContain("versions/1.2.5/t3");
         expect((yield* latest.status).current).toBe(true);
         expect(
@@ -1100,7 +1227,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
   // regression: #17225 macOS privacy grants are keyed to the launch agent's program path
   it.effect("keeps the launch agent program at one path across version updates", () =>
     Effect.gen(function* () {
-      const { service, makeService, fs } = yield* makeHarness("darwin");
+      const { service, makeService, fs, commitTrial } = yield* makeHarness("darwin");
       const path = yield* Path.Path;
       const plan = yield* service.install();
       const program = BootService.bootServiceProgramOf(yield* fs.readFileString(plan.unitPath));
@@ -1110,6 +1237,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       const newerEntry = path.join(plan.baseDir, "runtime", "versions", "1.2.4", "t3");
       yield* fs.writeFileString(newerEntry, "#!/bin/sh\n# 1.2.4\n");
       yield* newer.install();
+      yield* commitTrial;
 
       expect(BootService.bootServiceProgramOf(yield* fs.readFileString(plan.unitPath))).toBe(
         program,
@@ -1180,7 +1308,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
 
   it.effect("stops a Windows launcher by ending its task, and restarts one left disabled", () =>
     Effect.gen(function* () {
-      const { service, commands, control, makeService } = yield* makeHarness("win32");
+      const { service, commands, control, makeService, commitTrial } = yield* makeHarness("win32");
       const plan = yield* service.install();
       const launcher = new NodeSqlite.DatabaseSync(serviceLauncherLockPath(plan.baseDir));
       launcher.exec("BEGIN EXCLUSIVE");
@@ -1195,6 +1323,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       );
       expect(control.task?.enabled).toBe(true);
 
+      yield* commitTrial;
       // An interrupted stop disables the task and leaves its launcher running.
       yield* service.install({ start: false, allowDowngrade: true });
       control.task = { xml: control.task?.xml ?? "", enabled: false };
@@ -1319,7 +1448,10 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
 
       expect(yield* inside.install()).toMatchObject({ handedOff: true, logPath: plan.logPath });
       expect(commands.filter((command) => command.startsWith(`${SCHTASKS} `))).toEqual(handoff);
-      expect(parseServiceState(yield* fs.readFileString(statePath))?.activeVersion).toBe("1.2.4");
+      expect(parseServiceState(yield* fs.readFileString(statePath))).toMatchObject({
+        activeVersion: "1.2.3",
+        update: { status: "pending", targetVersion: "1.2.4", requiresCommandReady: true },
+      });
       expect(
         yield* fs.readFileString(`${plan.baseDir}/runtime/${SERVICE_RESTART_PENDING_FILE}`),
       ).toBe("1.2.4\n");

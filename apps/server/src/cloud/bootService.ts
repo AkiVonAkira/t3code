@@ -24,6 +24,7 @@ import { runStagedServicePreflight } from "./servicePreflight.ts";
 import { acquireServiceSelectionLock } from "./serviceSelectionLock.ts";
 import { RESTORE_OOMD_WATCH_SCRIPT } from "./userManagerOom.ts";
 import {
+  pendingServiceUpdate,
   publishServiceLauncher,
   restoreMarkerPath,
   serviceLauncherDir,
@@ -46,6 +47,7 @@ import {
   SERVICE_RESTART_PENDING_FILE,
   SERVICE_STATE_FILE,
   SERVICE_UNIT_ENV,
+  canReplaceDeferredTrial,
   compareExactServiceVersions,
   decodeServiceUnit,
   disabledServiceTask,
@@ -841,9 +843,9 @@ export class BootServiceUpdatePendingError extends Schema.TaggedError<BootServic
 ) {
   override get message(): string {
     if (this.recoveryCommand !== undefined) {
-      return `A remote server update is still pending, but its service definition is missing. With the service stopped, run this on the server machine: ${this.recoveryCommand}\nWait for the update to finish or roll back, stop the foreground launcher with Ctrl-C, then retry the install.`;
+      return `A server update is still pending, but its service definition is missing. With the service stopped, run this on the server machine: ${this.recoveryCommand}\nWait for the update to finish or roll back, stop the foreground launcher with Ctrl-C, then retry the install.`;
     }
-    return "A remote server update is still pending. Wait for it to finish, then retry.";
+    return "A server update is still pending. Wait for it to finish, then retry.";
   }
 }
 
@@ -1709,6 +1711,10 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
         Effect.gen(function* () {
           const currentlyInstalled = yield* fs.exists(unitPath);
           const previousStateText = yield* fs.readFileString(statePath).pipe(Effect.option);
+          const previous =
+            currentlyInstalled && Option.isSome(previousStateText)
+              ? parseServiceState(previousStateText.value)
+              : undefined;
           if (Option.isSome(previousStateText)) {
             const installedVersion = serviceStateActiveVersion(previousStateText.value);
             // Uninstall keeps the state file, so without a unit nothing can finish the update and
@@ -1719,8 +1725,16 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
               : undefined;
             if (
               pendingUpdate !== undefined &&
-              (currentlyInstalled ||
-                pendingUpdate === null ||
+              (pendingUpdate === null ||
+                (currentlyInstalled &&
+                  !canReplaceDeferredTrial(
+                    pendingUpdate,
+                    yield* fs.readFileString(restartPendingPath).pipe(
+                      Effect.map((marker) => marker.trim()),
+                      Effect.orElseSucceed(() => undefined),
+                    ),
+                    input.cliVersion,
+                  )) ||
                 (yield* fs.exists(restoreMarkerPath(input.baseDir, pendingUpdate.id))))
             ) {
               const windows = platform === "win32";
@@ -1758,13 +1772,24 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
           // Files can match the new version even when activation fails; keep that install retryable.
           yield* fs.writeFileString(restartPendingPath, `${input.cliVersion}\n`, { mode: 0o600 });
           const plan = planForUnit(currentlyInstalled ? yield* readUnit() : "");
+          const trial =
+            previous !== undefined &&
+            compareExactServiceVersions(input.cliVersion, previous.activeVersion) > 0
+              ? pendingServiceUpdate({
+                  fromVersion: previous.activeVersion,
+                  targetVersion: input.cliVersion,
+                  dbPath,
+                  requiresCommandReady: true,
+                })
+              : undefined;
           yield* writeDurably(
             statePath,
             // oxlint-disable-next-line effecttsgo/global-json-in-effect -- fixed launcher-owned document.
             `${JSON.stringify(
               {
                 protocol: SERVICE_LAUNCHER_PROTOCOL,
-                activeVersion: input.cliVersion,
+                activeVersion: trial?.fromVersion ?? input.cliVersion,
+                ...(trial === undefined ? {} : { update: trial }),
               } satisfies ServiceState,
               null,
               2,
@@ -1775,7 +1800,11 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
             (currentlyInstalled || Option.isSome(previousStateText))
           ) {
             const written = yield* fs.readFileString(statePath);
-            if (serviceStateActiveVersion(written) !== input.cliVersion) {
+            if (
+              trial === undefined
+                ? serviceStateActiveVersion(written) !== input.cliVersion
+                : parseServiceState(written)?.update?.id !== trial.id
+            ) {
               return yield* new BootServiceUpdatePendingError();
             }
           }

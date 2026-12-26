@@ -22,6 +22,7 @@ import type {
   ServiceUpdateRecord,
 } from "./cloud/serviceProtocol.ts";
 import {
+  canReplaceDeferredTrial,
   compareExactServiceVersions,
   decodeServiceLauncherChildMessage,
   isExactServiceVersion,
@@ -272,15 +273,18 @@ const SERVICE_UNIT_LAUNCHER_COPY =
 
 /**
  * The unit contents with their program pointed at `version`'s runtime. A unit
- * already at that version or a newer one is returned unchanged: `t3 update`
- * may have repointed it to a later version while this commit was in flight.
+ * on a newer runtime belongs to a later install unless it names this failed trial.
  */
-function repointServiceUnit(contents: string, version: string): string {
+function repointServiceUnit(contents: string, version: string, failedTarget?: string): string {
   for (const program of SERVICE_UNIT_PROGRAMS) {
     const match = program.exec(contents);
     if (match === null) continue;
     const [, prefix = "", current = "", suffix = ""] = match;
-    if (isExactServiceVersion(current) && compareExactServiceVersions(current, version) >= 0) {
+    if (
+      current !== failedTarget &&
+      isExactServiceVersion(current) &&
+      compareExactServiceVersions(current, version) >= 0
+    ) {
       return contents;
     }
     return contents.replace(program, () => `${prefix}${version}${suffix}`);
@@ -1338,6 +1342,12 @@ async function runtimeExists(baseDir: string, version: string): Promise<boolean>
   }
 }
 
+export function pendingServiceUpdate(
+  input: Omit<PendingServiceUpdate, "status" | "id">,
+): PendingServiceUpdate {
+  return { ...input, id: NodeCrypto.randomUUID(), status: "pending" };
+}
+
 function terminalUpdate<S extends TerminalStatus>(input: {
   readonly pending: PendingServiceUpdate;
   readonly status: S;
@@ -1427,13 +1437,21 @@ export async function publishServiceLauncher(
   }
 }
 
-/** Moves the launcher copy to `version` unless it is already there or newer, as for repointing. */
-async function refreshServiceLauncher(baseDir: string, version: string): Promise<void> {
+async function refreshServiceLauncher(
+  baseDir: string,
+  version: string,
+  failedTarget?: string,
+): Promise<void> {
   const launcherDir = serviceLauncherDir(baseDir);
   const current = (
     await NodeFSP.readFile(NodePath.join(launcherDir, ".install-complete"), "utf8").catch(() => "")
   ).trim();
-  if (isExactServiceVersion(current) && compareExactServiceVersions(current, version) >= 0) return;
+  if (
+    current !== failedTarget &&
+    isExactServiceVersion(current) &&
+    compareExactServiceVersions(current, version) >= 0
+  )
+    return;
   await publishServiceLauncher(launcherDir, runtimePaths(baseDir, version).entryPath, version);
 }
 
@@ -1770,14 +1788,17 @@ export class Launcher {
     try {
       const selected = await readServiceState(this.#statePath);
       const restartPending = restartPendingPath(this.#baseDir);
-      // A local install that deferred its restart selects its version and leaves the marker;
-      // an update to exactly that version takes over the restart with the usual trial.
+      const awaited =
+        next.update?.status === "pending"
+          ? (await NodeFSP.readFile(restartPending, "utf8").catch(() => undefined))?.trim()
+          : undefined;
       const takesOverDeferredInstall =
         next.update?.status === "pending" &&
-        selected.update === undefined &&
-        selected.activeVersion === next.update.targetVersion &&
-        (await NodeFSP.readFile(restartPending, "utf8").catch(() => undefined))?.trim() ===
-          next.update.targetVersion;
+        ((selected.update === undefined &&
+          selected.activeVersion === next.update.targetVersion &&
+          awaited === selected.activeVersion) ||
+          (selected.activeVersion === next.activeVersion &&
+            canReplaceDeferredTrial(selected.update, awaited, next.update.targetVersion)));
       // Local installs replace the selection and clear its update record. An old
       // launcher must not restore its own selection when asked to update again.
       if (
@@ -1816,17 +1837,24 @@ export class Launcher {
       const release = await acquireServiceSelectionLock(this.#statePath);
       try {
         const selected = await readServiceState(this.#statePath);
-        const awaitedVersion = await NodeFSP.readFile(restartPending, "utf8").catch(
-          () => undefined,
-        );
-        const awaited = awaitedVersion?.trim();
-        if (
+        const awaited = (await readStateContents(restartPending))?.trim();
+        const current =
           selected.activeVersion === this.#state.activeVersion &&
           selected.update?.id === this.#state.update?.id &&
-          selected.update?.status === this.#state.update?.status &&
+          selected.update?.status === this.#state.update?.status;
+        if (
+          !current &&
+          this.#state.update?.status === "pending" &&
+          this.#state.update.requiresCommandReady
+        ) {
+          throw new Error("Service selection changed before the trial started.");
+        }
+        if (
+          current &&
           awaited !== undefined &&
           isExactServiceVersion(awaited) &&
-          compareExactServiceVersions(awaited, this.#state.activeVersion) <= 0
+          (compareExactServiceVersions(awaited, this.#state.activeVersion) <= 0 ||
+            (selected.update?.status === "pending" && selected.update.targetVersion === awaited))
         ) {
           await NodeFSP.rm(restartPending, { force: true });
         }
@@ -1834,6 +1862,8 @@ export class Launcher {
         release();
       }
     } catch (error) {
+      if (this.#state.update?.status === "pending" && this.#state.update.requiresCommandReady)
+        throw error;
       process.stderr.write(
         `[service-launcher] Could not clear ${restartPending}: ${error instanceof Error ? error.message : String(error)}\n`,
       );
@@ -1981,6 +2011,13 @@ export class Launcher {
       }
       return;
     }
+    // A local trial and its launcher ship together. Legacy remote trials only send prepared.
+    if (
+      message.type === "prepared" &&
+      this.#state.update?.status === "pending" &&
+      this.#state.update.requiresCommandReady
+    )
+      return;
     await this.#handlePrepared(child, message.updateId);
   }
 
@@ -2040,13 +2077,11 @@ export class Launcher {
       return;
     }
 
-    const pending: PendingServiceUpdate = {
-      id: NodeCrypto.randomUUID(),
+    const pending = pendingServiceUpdate({
       fromVersion: child.version,
       targetVersion: message.targetVersion,
       dbPath: message.dbPath,
-      status: "pending",
-    };
+    });
     const next: ServiceState = { ...this.#state, update: pending };
     try {
       await this.#selectState(next, receivedAt);
@@ -2142,8 +2177,13 @@ export class Launcher {
           return;
         }
         const launchAgent = launcherCopyServiceUnit(contents, version);
-        if (launchAgent !== undefined) await refreshServiceLauncher(this.#baseDir, version);
-        const repointed = launchAgent ?? repointServiceUnit(contents, version);
+        const failedTarget =
+          selected.update?.status === "rolled-back" || selected.update?.status === "failed"
+            ? selected.update.targetVersion
+            : undefined;
+        if (launchAgent !== undefined)
+          await refreshServiceLauncher(this.#baseDir, version, failedTarget);
+        const repointed = launchAgent ?? repointServiceUnit(contents, version, failedTarget);
         if (repointed !== contents) {
           await replaceFileDurably(
             unit.path,

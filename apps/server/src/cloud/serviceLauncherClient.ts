@@ -483,16 +483,22 @@ export const make = Effect.fn("cloud.service_launcher_client.make")(function* (o
       ? Effect.andThen(
           keepOomdWatch,
           exchange(
-            { type: "prepared", updateId: pending.id },
+            {
+              type: pending.requiresCommandReady ? "command-ready" : "prepared",
+              updateId: pending.id,
+            },
             (reply) => reply.type === "committed" && reply.updateId === pending.id,
           ).pipe(
             Effect.flatMap((reply) =>
               reply.type !== "committed"
                 ? Effect.die("service launcher returned an impossible prepared response")
-                : repointLaunchers({
-                    baseDir: input.baseDir,
-                    targetVersion: pending.targetVersion,
-                  }).pipe(
+                : (pending.requiresCommandReady
+                    ? Effect.void
+                    : repointLaunchers({
+                        baseDir: input.baseDir,
+                        targetVersion: pending.targetVersion,
+                      })
+                  ).pipe(
                     Effect.provideService(FileSystem.FileSystem, fs),
                     Effect.provideService(Path.Path, path),
                     Effect.provideService(HostProcess.Environment, environment),
