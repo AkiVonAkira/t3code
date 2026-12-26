@@ -1568,7 +1568,7 @@ export class Launcher {
   readonly #writeLog: ((line: string) => void) | undefined;
   readonly #onChildSpawn: ((child: NodeChildProcess.ChildProcess) => void) | undefined;
   readonly #removeBackupStaging: ((stagingDir: string) => Promise<void>) | undefined;
-  readonly #lockPath: string | undefined;
+  readonly #waitForHandoff: boolean;
   #servingLock: { readonly close: () => void } | undefined;
   readonly #stopChildOverIpc: boolean;
 
@@ -1586,8 +1586,8 @@ export class Launcher {
       readonly writeLog?: (line: string) => void;
       readonly onChildSpawn?: (child: NodeChildProcess.ChildProcess) => void;
       readonly removeBackupStaging?: (stagingDir: string) => Promise<void>;
-      /** Makes this the only launcher for its home; a replacement waits for the one stopping. */
-      readonly lockPath?: string;
+      /** A replacement scheduled task can start before its predecessor exits. */
+      readonly waitForHandoff?: boolean;
       /** Windows `kill()` is TerminateProcess, which skips the server's shutdown finalizers. */
       readonly stopChildOverIpc?: boolean;
     } = {},
@@ -1602,7 +1602,7 @@ export class Launcher {
     this.#writeLog = options.writeLog;
     this.#onChildSpawn = options.onChildSpawn;
     this.#removeBackupStaging = options.removeBackupStaging;
-    this.#lockPath = options.lockPath;
+    this.#waitForHandoff = options.waitForHandoff ?? false;
     // oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone launcher has no Effect runtime.
     this.#stopChildOverIpc = options.stopChildOverIpc ?? process.platform === "win32";
     this.#statePath = NodePath.join(baseDir, "runtime", SERVICE_STATE_FILE);
@@ -1615,8 +1615,7 @@ export class Launcher {
     process.once("SIGTERM", onSigterm);
     process.once("SIGINT", onSigint);
     try {
-      const lock =
-        this.#lockPath === undefined ? undefined : await this.#acquireLock(this.#lockPath);
+      const lock = await this.#acquireLock(serviceLauncherLockPath(this.#baseDir));
       try {
         // The launcher that held the lock may have moved the state since main read it.
         if (lock !== undefined) this.#state = await readServiceState(this.#statePath);
@@ -1641,7 +1640,7 @@ export class Launcher {
     for (let attempt = 1; !this.#stopRequested; attempt++) {
       const lock = await tryAcquireSqliteLock(lockPath);
       if (lock !== undefined) return lock;
-      if (attempt >= LOCK_ATTEMPTS) {
+      if (!this.#waitForHandoff || attempt >= LOCK_ATTEMPTS) {
         throw new Error("Another T3 Code service launcher still runs for this T3 home.");
       }
       await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_MS));
@@ -2416,7 +2415,7 @@ export async function main(options: LauncherOptions = {}): Promise<void> {
       environment,
       ...(serviceUnit === undefined ? {} : { serviceUnit }),
       ...(output === undefined ? {} : { output }),
-      ...(windows ? { lockPath: serviceLauncherLockPath(baseDir) } : {}),
+      waitForHandoff: windows,
     });
     // Ending a scheduled task kills its console host without a signal; the console read fails instead.
     const watchConsole = windows && process.stdin.isTTY === true;

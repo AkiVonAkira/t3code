@@ -622,16 +622,17 @@ process.exit(0);
         const unit = yield* fakeServiceUnit(fs, path, root, "1.0.0");
         const expected = renderBootServiceUnit(unitPlan(root, "1.1.0"));
         const createLauncher = Effect.gen(function* () {
-          return new Launcher(root, yield* Effect.promise(() => readServiceState(statePath)), {
-            serviceUnit: unit,
-          });
+          const launcher = new Launcher(
+            root,
+            yield* Effect.promise(() => readServiceState(statePath)),
+            {
+              serviceUnit: unit,
+              onChildSpawn: () => void launcher.stop("SIGTERM"),
+            },
+          );
+          return launcher;
         });
-        const run = (launcher: Launcher) =>
-          Effect.gen(function* () {
-            const running = launcher.run();
-            yield* Effect.promise(() => launcher.stop("SIGTERM"));
-            yield* Effect.promise(() => running);
-          });
+        const run = (launcher: Launcher) => Effect.promise(() => launcher.run());
 
         yield* run(yield* createLauncher);
         assert.equal(yield* fs.readFileString(unit.path), expected);
@@ -677,6 +678,67 @@ process.exit(0);
         assert.equal(yield* fs.readFileString(unit.path), selectedUnit);
         assert.equal(unit.loadedContents, selectedUnit);
       }),
+  );
+
+  it.effect("a second launcher cannot retire the running trial's database backup", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-double-launcher-" });
+      const statePath = path.join(root, "runtime", "service-state.json");
+      const dbPath = path.join(root, "userdata", "statev2.sqlite");
+      yield* fs.makeDirectory(path.dirname(dbPath), { recursive: true });
+      yield* fs.writeFileString(dbPath, "original");
+      const pending = {
+        protocol: SERVICE_LAUNCHER_PROTOCOL,
+        activeVersion: "1.0.0",
+        update: {
+          status: "pending",
+          id: "trial",
+          fromVersion: "1.0.0",
+          targetVersion: "1.1.0",
+          dbPath,
+        },
+      } as const;
+      yield* Effect.promise(() => writeServiceState(statePath, pending));
+      yield* writeFakeRuntime(
+        fs,
+        path,
+        path.join(root, "runtime", "versions", "1.1.0"),
+        `
+const db = new (require("node:sqlite").DatabaseSync)(${JSON.stringify(path.join(root, "userdata", "server-owner.sqlite"))});
+try { db.exec("BEGIN EXCLUSIVE"); } catch { process.exit(${SERVER_EXIT_CODE_STATE_DIR_OWNED}); }
+require("node:fs").writeFileSync(${JSON.stringify(dbPath)}, "migrated");
+process.once("message",()=>process.exit(42));
+process.send("migrated");`,
+      );
+      yield* writeFakeRuntime(
+        fs,
+        path,
+        path.join(root, "runtime", "versions", "1.0.0"),
+        "process.exit(0)",
+      );
+      const migrated = Promise.withResolvers<() => void>();
+      const first = new Launcher(root, pending, {
+        onChildSpawn: (child) =>
+          child.once("message", () => migrated.resolve(() => child.send("fail"))),
+      });
+      const running = first.run();
+      const fail = yield* Effect.promise(() => Promise.race([migrated.promise, running]));
+      if (!fail) throw new Error("Trial ended before migrating");
+      const second = new Launcher(root, pending, {
+        writeLog: (line) => {
+          if (line.includes("owns this T3 home")) void second.stop("SIGTERM");
+        },
+      });
+      const refusal = yield* Effect.promise(() => second.run().catch(String));
+      fail();
+      yield* Effect.promise(() =>
+        expect(running).rejects.toThrow("Active child exited unexpectedly (0)"),
+      );
+      assert.equal(yield* fs.readFileString(dbPath), "original");
+      assert.include(String(refusal), "Another T3 Code service launcher");
+    }),
   );
 
   it.effect("waits without exiting and restarts once the other owner releases the T3 home", () =>
@@ -937,11 +999,9 @@ if (context.update?.status === "pending") {
           const fresh = new Launcher(
             root,
             yield* Effect.promise(() => readServiceState(statePath)),
-            { serviceUnit: unit },
+            { serviceUnit: unit, onChildSpawn: () => void fresh.stop("SIGTERM") },
           );
-          const running = fresh.run();
-          yield* Effect.promise(() => fresh.stop("SIGTERM"));
-          yield* Effect.promise(() => running);
+          yield* Effect.promise(() => fresh.run());
         });
       return { fs, root, unit, recover };
     });
@@ -1844,7 +1904,7 @@ process.send({ type: "request-update", targetVersion: "1.1.0", dbPath: paths.dat
         root,
         yield* Effect.promise(() => readServiceState(statePath)),
         {
-          lockPath,
+          waitForHandoff: true,
           stopChildOverIpc: true,
           // The update request proves the child is up; refusing it leaves the server running.
           backupSpaceProbe: {
