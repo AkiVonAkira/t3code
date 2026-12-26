@@ -1067,7 +1067,7 @@ describe("a message queued behind a turn that ends on a usage limit", () => {
           }
           if ("restart" in rest && rest.restart === "claimed") {
             const outbox = yield* EffectOutbox.EffectOutboxV2;
-            const claim = yield* outbox.claimNext({ workerId: "lost", lane: "turns" });
+            const claim = yield* outbox.claimNext({ workerId: "lost", lane: "recovery" });
             assert.equal(Option.getOrThrow(claim).threadId, threadId);
           }
           if ("stop" in rest) {

@@ -1159,11 +1159,18 @@ const DEFAULT_EFFECT_LANE_OPTIONS: Record<EffectOutbox.EffectLane, Orchestration
     // A provider request can hang indefinitely; release the soft slot sooner while the hard
     // cap bounds this lane's in-flight executions.
     turns: { concurrency: 20, hardCap: 64, slotWait: Duration.seconds(10) },
+    // Cold provider processes share memory with the foreground app, so two boot at a time. The
+    // wait covers a normal cold boot (Codex gives up at 30 seconds); a hung one keeps running.
+    recovery: { concurrency: 2, hardCap: 64, slotWait: Duration.seconds(30) },
     // Equal caps keep at most three generations running even after their slots time out.
     titles: { concurrency: 3, hardCap: 3, slotWait: Duration.seconds(30) },
     housekeeping: { concurrency: 4, hardCap: 8, slotWait: Duration.seconds(30) },
   };
 const DEFAULT_EFFECT_WORKER_LIVENESS_POLL_INTERVAL_MS = 30_000;
+// Healthy accounts admit a delegate at once; giving its place up sooner would claim every thread.
+const PARKED_AFTER = Duration.seconds(1);
+
+type EffectOutcome = "worked" | "idle" | "failed";
 
 export const runDaemonWithOptions = (options: OrchestrationEffectDaemonOptions = {}) =>
   Effect.scoped(
@@ -1186,21 +1193,56 @@ export const runDaemonWithOptions = (options: OrchestrationEffectDaemonOptions =
         const hardSemaphore = yield* Semaphore.make(config.hardCap);
         // Parked starts keep a hard permit. Leave room for other providers and a foreground turn.
         const delegateFilter = Effect.fnUntraced(function* (free: number) {
-          if (lane !== "turns" || config.hardCap <= 1) return;
+          if ((lane !== "turns" && lane !== "recovery") || config.hardCap <= 1) return;
           if (free <= 1) return "foreground" as const;
+          if (lane === "recovery") {
+            const blocked = launches ? yield* launches.quotaBlocks : [];
+            return blocked.length || free === 2 ? blocked : undefined;
+          }
           if (free === 2 && config.hardCap > 2) return launches ? yield* launches.quotaBlocks : [];
         });
         let inFlight = 0;
 
+        // Each worker holds a place while its start boots. A parked start gives its place up and
+        // takes one again to boot, so a waking delegate counts against the same concurrency.
+        const places = yield* Semaphore.make(config.concurrency);
+        const holdPlace = (left: Deferred.Deferred<EffectOutcome>) =>
+          Deferred.await(left).pipe(
+            Effect.timeoutOption(config.slotWait),
+            Effect.map(Option.getOrElse(() => "worked" as const)),
+            // A start that outlives its place must see that it is gone before another takes it.
+            Effect.ensuring(
+              Deferred.succeed(left, "worked").pipe(Effect.andThen(places.release(1))),
+            ),
+          );
         const runWorker = Effect.gen(function* () {
           while (true) {
             // Masked so the permit always passes to the forked attempt, which releases it on exit.
             const outcome = yield* Effect.uninterruptibleMask((restore) =>
               Effect.gen(function* () {
                 yield* restore(hardSemaphore.take(1));
+                // Last, so a worker short of a permit never keeps a woken delegate from a place.
+                yield* restore(places.take(1));
                 const free = config.hardCap - inFlight;
                 inFlight++;
-                const slot = yield* Deferred.make<"worked" | "idle" | "failed">();
+                const slot = yield* Deferred.make<EffectOutcome>();
+                let place = slot;
+                // Untraced: the span of DelegateLaunches.acquire already covers this wait.
+                const whileParked = Effect.fnUntraced(function* <A>(wait: Effect.Effect<A>) {
+                  const granted = yield* wait.pipe(Effect.timeoutOption(PARKED_AFTER));
+                  if (Option.isSome(granted) && !(yield* Deferred.isDone(place)))
+                    return granted.value;
+                  yield* Deferred.succeed(place, "worked");
+                  const result = yield* wait;
+                  yield* Effect.uninterruptibleMask((restoreTake) =>
+                    Effect.gen(function* () {
+                      yield* restoreTake(places.take(1));
+                      place = yield* Deferred.make<EffectOutcome>();
+                      yield* holdPlace(place).pipe(Effect.interruptible, Effect.forkIn(scope));
+                    }),
+                  );
+                  return result;
+                });
                 yield* restore(
                   worker
                     .runOnce({
@@ -1215,7 +1257,9 @@ export const runDaemonWithOptions = (options: OrchestrationEffectDaemonOptions =
                               ),
                               release: Deferred.succeed(slot, "worked"),
                             }
-                          : undefined,
+                          : lane === "recovery"
+                            ? { capacity: config.concurrency, release: Effect.void, whileParked }
+                            : undefined,
                     })
                     .pipe(
                       Effect.map((worked) => (worked ? ("worked" as const) : ("idle" as const))),
@@ -1232,7 +1276,7 @@ export const runDaemonWithOptions = (options: OrchestrationEffectDaemonOptions =
                       .release(1)
                       .pipe(
                         Effect.andThen(
-                          Deferred.succeed(slot, Exit.isSuccess(exit) ? exit.value : "idle"),
+                          Deferred.succeed(place, Exit.isSuccess(exit) ? exit.value : "idle"),
                         ),
                       );
                   }),
@@ -1240,12 +1284,7 @@ export const runDaemonWithOptions = (options: OrchestrationEffectDaemonOptions =
                 );
                 // After this wait the slot claims other work while the execution keeps its running
                 // row (which blocks its own thread) and settles it later.
-                return yield* restore(
-                  Deferred.await(slot).pipe(
-                    Effect.timeoutOption(config.slotWait),
-                    Effect.map(Option.getOrElse(() => "worked" as const)),
-                  ),
-                );
+                return yield* restore(holdPlace(slot));
               }),
             );
 
