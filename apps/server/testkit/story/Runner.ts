@@ -12,6 +12,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as FiberSet from "effect/FiberSet";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -22,6 +23,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as SqlitePersistence from "../../src/persistence/Sqlite.ts";
 import * as PreviewAgentActivity from "../../src/preview/PreviewAgentActivity.ts";
+import * as BackgroundCompactionService from "../../src/orchestration-v2/BackgroundCompactionService.ts";
 import * as EffectWorker from "../../src/orchestration-v2/EffectWorker.ts";
 import * as EventSink from "../../src/orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../../src/orchestration-v2/Orchestrator.ts";
@@ -55,6 +57,8 @@ export interface StoryOptions extends Pick<
   readonly name?: string;
   readonly defaultModel?: ModelSelection;
   readonly settings?: { readonly backgroundCompactionEnabled?: boolean };
+  /** Delegated starts that may boot at once; unset starts each without waiting for a slot. */
+  readonly delegateCapacity?: number;
 }
 
 export interface StoryRunner<Key extends string> {
@@ -78,6 +82,7 @@ const run = Effect.fn("Story.run")(function* (
     defaultModel,
     providers,
     settings,
+    delegateCapacity,
     ...harnessOptions
   }: StoryOptions & {
     readonly providers: ReadonlyArray<readonly [string, StubAdapter.StoryProviderConfig]>;
@@ -134,6 +139,7 @@ const run = Effect.fn("Story.run")(function* (
   );
   const sql = Context.get(runtime, SqlClient.SqlClient);
   const previewActivity = Context.get(runtime, PreviewAgentActivity.PreviewAgentActivity);
+  const compactions = Context.get(runtime, BackgroundCompactionService.BackgroundCompactions);
 
   const recorded: Array<OrchestrationV2StoredEvent> = [];
   let recordedSignal = Deferred.makeUnsafe<void>();
@@ -175,20 +181,26 @@ const run = Effect.fn("Story.run")(function* (
 
   const workers = yield* FiberSet.make<void, never>();
   let workerFailure: string | undefined;
+  const launchOptions =
+    delegateCapacity === undefined
+      ? undefined
+      : { launchSlot: { capacity: delegateCapacity, release: Effect.void } };
   const startWorker = Effect.suspend(() => {
     const handoff = quiescence.tracker.enqueue();
     return FiberSet.run(
       workers,
-      quiescence.tracker.busy(Effect.sync(handoff).pipe(Effect.andThen(worker.runOnce()))).pipe(
-        Effect.provideService(Quiescence.Quiescence, quiescence.tracker),
-        Effect.asVoid,
-        Effect.catchCause((cause) =>
-          Effect.sync(() => {
-            if (!Cause.hasInterruptsOnly(cause)) workerFailure ??= String(Cause.squash(cause));
-          }),
+      quiescence.tracker
+        .busy(Effect.sync(handoff).pipe(Effect.andThen(worker.runOnce(launchOptions))))
+        .pipe(
+          Effect.provideService(Quiescence.Quiescence, quiescence.tracker),
+          Effect.asVoid,
+          Effect.catchCause((cause) =>
+            Effect.sync(() => {
+              if (!Cause.hasInterruptsOnly(cause)) workerFailure ??= String(Cause.squash(cause));
+            }),
+          ),
+          Effect.ensuring(Effect.sync(handoff)),
         ),
-        Effect.ensuring(Effect.sync(handoff)),
-      ),
     );
   });
 
@@ -429,8 +441,63 @@ const run = Effect.fn("Story.run")(function* (
         );
         return yield* settle;
       }
+      case "CompactionReady": {
+        const threadId = resolve(step.threadId);
+        const projection = yield* projectionOf(orchestrator, threadId);
+        const run = projection.runs.at(-1);
+        const providerThread = projection.providerThreads.find(
+          (candidate) => candidate.id === run?.providerThreadId,
+        );
+        const sourceNativeThreadId = providerThread?.nativeThreadRef?.nativeId;
+        if (
+          run === undefined ||
+          providerThread === undefined ||
+          providerThread.providerSessionId === null ||
+          sourceNativeThreadId == null
+        ) {
+          return yield* new StepFailed({ message: `${threadId} has no session to compact` });
+        }
+        const start = { appThreadId: threadId, providerThreadId: providerThread.id };
+        const source = {
+          ...start,
+          providerSessionId: providerThread.providerSessionId,
+          providerInstanceId: run.providerInstanceId,
+          sourceNativeThreadId,
+          modelSelection: run.modelSelection,
+          requiresUnpinnedHead: false,
+          usedTokensAtCut: 0,
+        };
+        const prepared = {
+          nativeThreadId: `${sourceNativeThreadId}:compacted`,
+          sourceNativeThreadId,
+          cutPoint: "cut",
+        };
+        yield* compactions.reserve(start);
+        yield* compactions.begin(start, source);
+        yield* compactions.finish(source, prepared, {});
+        return;
+      }
       case "Advance": {
+        const { race } = step;
+        if (race === undefined) {
+          yield* TestClock.adjust(step.by);
+          return yield* settle;
+        }
+        const threadId = resolve(race.command.threadId);
+        touched.add(threadId);
+        const command =
+          race.command.peerId === undefined
+            ? yield* race.command.build(commandContext, threadId)
+            : yield* race.command.build(commandContext, threadId, resolve(race.command.peerId));
+        const dispatching = yield* (
+          race.first === "clock" ? Effect.sleep(step.by) : Effect.void
+        ).pipe(
+          Effect.andThen(orchestrator.dispatch(command)),
+          Effect.forkChild({ startImmediately: true }),
+        );
         yield* TestClock.adjust(step.by);
+        // The timers may settle the run first, and then the command has nothing left to act on.
+        yield* Fiber.await(dispatching);
         return yield* settle;
       }
       case "Reconcile": {

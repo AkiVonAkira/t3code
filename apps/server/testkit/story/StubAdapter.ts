@@ -49,6 +49,8 @@ export interface StoryProviderConfig {
   readonly needsOwnTurn?: ProviderAdapter.ProviderAdapter["Service"]["needsOwnTurn"];
   /** Sessions offer background compaction; the stub never expects it to be called. */
   readonly prepareCompaction?: true;
+  /** Sessions apply and discard a compaction that `Story.compactionReady` put in place. */
+  readonly scriptPreparedCompaction?: boolean;
 }
 
 /** The latest turn a thread started; `Story.emit` sends provider events into its session. */
@@ -201,6 +203,22 @@ export const make = (input: {
           : { idleTimeoutMs: input.config.idleTimeoutMs }),
         ...(input.config.prepareCompaction === true
           ? { prepareCompaction: () => Effect.die("unexpected prepareCompaction") }
+          : {}),
+        ...(input.config.scriptPreparedCompaction === true
+          ? {
+              applyPreparedCompaction: ({ providerThread, prepared }) =>
+                calls
+                  .suspend("applyPreparedCompaction", { ...threadOf(providerThread), prepared })
+                  .pipe(Effect.map((applied) => applied ?? null)),
+              discardPreparedCompaction: (prepared) =>
+                calls
+                  .suspend("discardPreparedCompaction", {
+                    ...base,
+                    threadId: session.threadId,
+                    prepared,
+                  })
+                  .pipe(Effect.orDie),
+            }
           : {}),
         events: Stream.fromQueue(events),
         ensureThread: Effect.fn("Story.StubAdapter.ensureThread")(function* ({

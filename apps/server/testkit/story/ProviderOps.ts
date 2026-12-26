@@ -30,6 +30,10 @@ interface OpenSessionCallView extends CallViewBase {
 
 interface EnsureThreadCallView extends CallViewBase {}
 
+interface PreparedCompactionCallView extends CallViewBase {
+  readonly prepared: ProviderAdapter.ProviderAdapterPreparedCompaction;
+}
+
 interface ResumeThreadCallView extends CallViewBase {
   readonly providerThreadId: ProviderThreadId;
   readonly nativeThreadId: string | undefined;
@@ -139,6 +143,14 @@ export interface ProviderOpSpec {
     readonly reply: never;
   };
   readonly applyThreadTitle: { readonly view: ApplyThreadTitleCallView; readonly reply: never };
+  readonly applyPreparedCompaction: {
+    readonly view: PreparedCompactionCallView;
+    readonly reply: OrchestrationV2ProviderThread;
+  };
+  readonly discardPreparedCompaction: {
+    readonly view: PreparedCompactionCallView;
+    readonly reply: never;
+  };
   readonly forkThread: {
     readonly view: ForkThreadCallView;
     readonly reply: OrchestrationV2ProviderThread;
@@ -192,6 +204,8 @@ export const makeProviderOps = (instanceId?: ProviderInstanceId): ProviderOps =>
     rollbackThread: op("rollbackThread"),
     applyModelSelection: op("applyModelSelection"),
     applyThreadTitle: op("applyThreadTitle"),
+    applyPreparedCompaction: op("applyPreparedCompaction"),
+    discardPreparedCompaction: op("discardPreparedCompaction"),
     forkThread: op("forkThread"),
     stopSubagent: op("stopSubagent"),
     unloadThread: op("unloadThread"),

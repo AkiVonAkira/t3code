@@ -58,8 +58,10 @@ export const describeStep = (step: Step): string => {
       return `${step.threadId} focus=${String(step.expected)}`;
     case "ResumeQueuedRuns":
       return "resumeQueuedRuns";
+    case "CompactionReady":
+      return `${step.threadId} compaction ready`;
     case "Advance":
-      return `+${typeof step.by === "string" ? step.by : String(step.by)}`;
+      return `+${typeof step.by === "string" ? step.by : String(step.by)}${step.race === undefined ? "" : ` racing ${step.race.command.label}`}`;
     case "Reconcile":
       return step.abortInFlightCalls ? `${step.trigger} (abort in-flight calls)` : step.trigger;
   }

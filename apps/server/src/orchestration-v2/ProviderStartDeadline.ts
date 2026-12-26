@@ -13,7 +13,7 @@ import type * as Scope from "effect/Scope";
  */
 export const PROVIDER_START_DEADLINE = Duration.minutes(20);
 
-/** How long an abandoned start may take to unwind before its caller goes on without it. */
+/** How long an abandoned request may take to unwind before its caller goes on without it. */
 const ABANDON_TIMEOUT = Duration.seconds(10);
 
 /** The provider may still act on the request, so nothing may send it again by itself. */
@@ -28,31 +28,41 @@ export class ProviderStartUnansweredError extends Schema.TaggedError<ProviderSta
 
 export const isProviderStartUnansweredError = Schema.is(ProviderStartUnansweredError);
 
+/** Interrupts a fiber without waiting for ever on one that ignores it. */
+export const interruptWithin = (fiber: Fiber.Fiber<unknown, unknown>) =>
+  Fiber.interrupt(fiber).pipe(Effect.timeoutOption(ABANDON_TIMEOUT), Effect.asVoid);
+
 /**
- * Runs a start request in `scope`, so one that ignores interruption cannot hold the caller past the
- * deadline. `exit` is None when the provider has not answered by then; the caller owns the fiber.
+ * Runs a provider request in `scope` and waits for it up to `limit`. `exit` is None when the
+ * provider has not answered by then; the caller owns the fiber. The request itself is detached:
+ * closing the scope, or interrupting the fiber, leaves one that ignores interruption behind.
  */
-export const awaitStart = <A, E, R>(request: Effect.Effect<A, E, R>, scope: Scope.Scope) =>
+export const awaitStart = <A, E, R>(
+  request: Effect.Effect<A, E, R>,
+  scope: Scope.Scope,
+  limit: Duration.Duration = PROVIDER_START_DEADLINE,
+) =>
   Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
-      const fiber = yield* restore(request).pipe(Effect.forkIn(scope, { startImmediately: true }));
+      const running = yield* restore(request).pipe(Effect.forkDetach({ startImmediately: true }));
+      const fiber = yield* Fiber.join(running).pipe(
+        Effect.onInterrupt(() => interruptWithin(running)),
+        Effect.forkIn(scope, { startImmediately: true }),
+      );
       const exit: Option.Option<Exit.Exit<A, E>> = yield* restore(
-        Fiber.await(fiber).pipe(Effect.timeoutOption(PROVIDER_START_DEADLINE)),
+        Fiber.await(fiber).pipe(Effect.timeoutOption(limit)),
       ).pipe(Effect.onInterrupt(() => Fiber.interrupt(fiber)));
       return { fiber, exit };
     }),
   );
 
-export const abandonStart = (fiber: Fiber.Fiber<unknown, unknown>) =>
-  Fiber.interrupt(fiber).pipe(Effect.timeoutOption(ABANDON_TIMEOUT), Effect.asVoid);
-
 /** Fails `request` with ProviderStartUnansweredError when the provider does not answer in time. */
 export const withStartDeadline =
-  (scope: Scope.Scope) =>
+  (scope: Scope.Scope, limit?: Duration.Duration) =>
   <A, E, R>(request: Effect.Effect<A, E, R>) =>
     Effect.gen(function* () {
-      const { fiber, exit } = yield* awaitStart(request, scope);
+      const { fiber, exit } = yield* awaitStart(request, scope, limit);
       if (Option.isSome(exit)) return yield* exit.value;
-      yield* abandonStart(fiber);
+      yield* Fiber.interrupt(fiber);
       return yield* new ProviderStartUnansweredError();
     });

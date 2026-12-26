@@ -39,6 +39,7 @@ import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCi
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -111,7 +112,7 @@ import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2M
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import {
   isProviderStartUnansweredError,
-  type ProviderStartUnansweredError,
+  ProviderStartUnansweredError,
   withStartDeadline,
 } from "./ProviderStartDeadline.ts";
 import {
@@ -337,6 +338,9 @@ const refusedBeforePrompt = (error: unknown): boolean =>
     error.detail === CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL) ||
   (Predicate.hasProperty(error, "cause") && refusedBeforePrompt(error.cause));
 
+// Removing an unused copy is best effort, but the next step reads the session it is taken back from.
+const COMPACTION_DISCARD_DEADLINE = Duration.minutes(1);
+
 // The provider may have acted on a request it never answered, so a retry could duplicate it.
 const OUTCOME_UNKNOWN_TAGS = [
   "CodexAppServerUnresponsiveError",
@@ -494,7 +498,9 @@ export const layer: Layer.Layer<
 > = Layer.effect(
   ProviderTurnStartServiceV2,
   Effect.gen(function* () {
-    const withDeadline = withStartDeadline(yield* Effect.scope);
+    const serviceScope = yield* Effect.scope;
+    const withDeadline = withStartDeadline(serviceScope);
+    const withCleanupDeadline = withStartDeadline(serviceScope, COMPACTION_DISCARD_DEADLINE);
     const launches = yield* DelegateLaunches.DelegateLaunches;
     const eventSink = yield* EventSink.EventSinkV2;
     const turnAnalytics = yield* ProviderUsageAnalytics.ProviderTurnAnalytics;
@@ -927,6 +933,10 @@ export const layer: Layer.Layer<
             modelSelection: compaction.modelSelection,
           })
           .pipe(
+            withDeadline,
+            Effect.catchTags({
+              ProviderStartUnansweredError: () => Effect.succeed("unanswered" as const),
+            }),
             Effect.catchCauseIf(
               (cause) => !Cause.hasInterruptsOnly(cause),
               (cause) =>
@@ -936,6 +946,7 @@ export const layer: Layer.Layer<
                 }).pipe(Effect.as(null)),
             ),
           );
+        if (applied === "unanswered") return applied;
         if (applied?.nativeThreadRef?.nativeId == null) return "unused" as const;
         const now = yield* DateTime.now;
         // Usage measured before the switch counts what the compaction removed.
@@ -1017,9 +1028,15 @@ export const layer: Layer.Layer<
         (taken) =>
           !taken || committed
             ? Effect.void
-            : backgroundCompactions
-                .release(compaction)
-                .pipe(Effect.andThen(input.discard?.(compaction.prepared) ?? Effect.void)),
+            : backgroundCompactions.release(compaction).pipe(
+                Effect.andThen(
+                  withCleanupDeadline(input.discard?.(compaction.prepared) ?? Effect.void),
+                ),
+                Effect.catchTags({
+                  ProviderStartUnansweredError: () =>
+                    Effect.logWarning("background compaction copy was not removed", logContext),
+                }),
+              ),
       );
     });
 
@@ -1927,6 +1944,14 @@ export const layer: Layer.Layer<
           driver: session.driver,
         });
         if (applied === "settled" || applied === "stopped") return;
+        if (applied === "unanswered") {
+          yield* settleStartFailure({
+            signal: "provider-turn-start-failure",
+            title: "Provider turn failed to start",
+            error: new ProviderStartUnansweredError(),
+          });
+          return yield* closeSilentSession;
+        }
         if (applied === "switched") {
           yield* baseline;
           return CUT_TURN_SETTLED;

@@ -53,7 +53,11 @@ import { ThreadViewers } from "./ThreadViewers.ts";
 import { makeTurnUsageCheckpoints } from "./turnUsageCheckpoints.ts";
 import { shouldPrepareBackgroundCompaction } from "./BackgroundCompaction.ts";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
-import { abandonStart, awaitStart, ProviderStartUnansweredError } from "./ProviderStartDeadline.ts";
+import {
+  awaitStart,
+  interruptWithin,
+  ProviderStartUnansweredError,
+} from "./ProviderStartDeadline.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -2859,7 +2863,8 @@ export const layer: Layer.Layer<
             ...(abandonedProviderTurn === undefined ? {} : { abandonedProviderTurn }),
             terminal: makeFailedTerminalEvent(failure, (yield* Ref.get(latestTurnItemOrdinal)) + 1),
             failureItemPersisted: false,
-            refreshAfterTurn,
+            // Pull requests are read over the network; the callers do that outside the thread lock.
+            refreshAfterTurn: Effect.void,
           });
         });
         const starting = Effect.andThen(shouldStart, startTurn).pipe(
@@ -2879,7 +2884,7 @@ export const layer: Layer.Layer<
                   }),
                 ),
               ),
-              Effect.asVoid,
+              Effect.andThen(refreshAfterTurn),
               Effect.mapError(
                 (writeCause) =>
                   new RunExecutionStartError({
@@ -2895,7 +2900,7 @@ export const layer: Layer.Layer<
         if (Option.isSome(started)) return yield* started.value;
         // The provider works on this turn without having answered the request. Its events settle
         // the run, and the request still fails it if it ends in an error.
-        if (providerWorked) return yield* acceptStart;
+        if (providerWorked || (yield* Ref.get(terminalEvent)) !== null) return yield* acceptStart;
         const unanswered = new ProviderStartUnansweredError();
         yield* Effect.logWarning("orchestration V2 provider did not answer a turn start", {
           runId: input.run.id,
@@ -2903,43 +2908,60 @@ export const layer: Layer.Layer<
         });
         yield* launches.finish(input.attempt.id, false);
         const completedAt = yield* DateTime.now;
-        const announced = yield* Ref.get(latestRootProviderTurn);
-        const failed = yield* writeFailedStart(
-          makeProviderFailure({ cause: unanswered, class: "provider_error" }),
-          completedAt,
-          announced === null || isTerminalProviderTurnStatus(announced.status)
-            ? undefined
-            : { ...announced, status: "interrupted", completedAt },
-        ).pipe(
-          Effect.mapError(
-            (cause) =>
-              new RunExecutionStartError({
-                commandId: input.commandId,
-                runId: input.run.id,
-                cause: { start: unanswered, write: cause },
-              }),
+        const openRootTurn = Ref.get(latestRootProviderTurn).pipe(
+          Effect.map((turn) =>
+            turn === null || isTerminalProviderTurnStatus(turn.status) ? null : turn,
           ),
-          Effect.ensuring(abandonStart(startFiber)),
         );
-        if (!failed) return;
-        // The event consumer stays open: it interrupts a turn that the provider starts from here
-        // on, because the run no longer owns one. A turn stored before the write is stopped here.
-        const orphan = yield* Ref.get(latestRootProviderTurn);
-        if (orphan !== null && !isTerminalProviderTurnStatus(orphan.status)) {
-          yield* input.session
-            .interruptTurn({
-              providerThread: yield* Ref.get(latestProviderThread),
-              providerTurnId: orphan.id,
-            })
-            .pipe(
-              Effect.catchCause((cause) =>
-                Effect.logWarning("orchestration V2 failed to interrupt an unanswered turn", {
+        // Stop plans under this lock from stored turns, so it either ended this run already or
+        // finds it failed.
+        const interruptAnnounced = yield* threadCommands
+          .withLock(
+            input.run.threadId,
+            Effect.gen(function* () {
+              const owned = yield* (input.shouldStartProviderTurn?.() ?? Effect.succeed(true)).pipe(
+                Effect.orElseSucceed(() => true),
+              );
+              // Stop interrupts a turn it saw, and the consumer stores how that turn ends.
+              if (!owned && (yield* openRootTurn) !== null) return undefined;
+              // The provider may never end this turn, so nothing else would close the consumer.
+              // From here on the session itself stops a turn that starts late.
+              const interruptDisowned = yield* (
+                input.session.disownTurn?.({
+                  attemptId: input.attempt.id,
+                  providerThread: yield* Ref.get(latestProviderThread),
+                }) ?? Effect.undefined
+              );
+              yield* interruptWithin(providerEventFiber);
+              if (!owned) return undefined;
+              const announced = yield* openRootTurn;
+              const failed = yield* writeFailedStart(
+                makeProviderFailure({ cause: unanswered, class: "provider_error" }),
+                completedAt,
+                announced === null
+                  ? undefined
+                  : { ...announced, status: "interrupted", completedAt },
+              );
+              if (!failed) return undefined;
+              return announced === null || interruptDisowned === undefined
+                ? Effect.void
+                : interruptDisowned(announced.id);
+            }),
+          )
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new RunExecutionStartError({
+                  commandId: input.commandId,
                   runId: input.run.id,
-                  cause,
+                  cause: { start: unanswered, write: cause },
                 }),
-              ),
-            );
-        }
+            ),
+            Effect.ensuring(Fiber.interrupt(startFiber)),
+          );
+        if (interruptAnnounced === undefined) return;
+        yield* refreshAfterTurn;
+        yield* interruptAnnounced;
         yield* input.closeSilentSession ?? Effect.void;
       }),
     } satisfies RunExecutionServiceV2Shape);

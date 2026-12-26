@@ -6,6 +6,7 @@ import {
   CommandId,
   ProviderSessionId,
   ThreadId,
+  type RunAttemptId,
   type RunId,
   type ProviderThreadId,
   type ProviderTurnId,
@@ -409,6 +410,11 @@ interface LiveSessionEntry {
   /** Native ids of prepared copies not yet applied or discarded. */
   readonly readyCompactions: Ref.Ref<ReadonlySet<string>>;
   readonly requestEventPermit: Semaphore.Semaphore;
+  /** Interrupts the turn of an attempt no run waits for, keyed by the attempt that starts it. */
+  readonly disownedTurns: Map<
+    RunAttemptId,
+    (providerTurnId: ProviderTurnId) => Effect.Effect<void>
+  >;
   readonly scope: Scope.Closeable;
   /** Increases with every open, so a late release can tell a replacement took its session id. */
   readonly openGeneration: number;
@@ -3018,6 +3024,7 @@ export const layerWithOptions = (
         eventSubscribers: LiveSessionEntry["eventSubscribers"],
         preparingCompactions: LiveSessionEntry["preparingCompactions"],
         readyCompactions: LiveSessionEntry["readyCompactions"],
+        disownedTurns: LiveSessionEntry["disownedTurns"],
       ): ProviderAdapter.ProviderAdapterSessionRuntime => {
         const providerSessionId = runtime.providerSessionId;
         const prepareCompaction = runtime.prepareCompaction;
@@ -3122,6 +3129,29 @@ export const layerWithOptions = (
               ),
             ),
           );
+        // A provider starved of memory can stop answering, so no caller may wait on it unbounded.
+        const interruptTurn: ProviderAdapter.ProviderAdapterSessionRuntime["interruptTurn"] = (
+          input,
+        ) =>
+          observeActivity(providerSessionId, touchActivity(providerSessionId)).pipe(
+            Effect.andThen(
+              runtime.interruptTurn(input).pipe(
+                Effect.timeoutOrElse({
+                  duration: PROVIDER_INTERRUPT_TIMEOUT_MS,
+                  orElse: () =>
+                    Effect.fail(
+                      new ProviderAdapter.ProviderAdapterInterruptTimeoutError({
+                        driver: runtime.driver,
+                        providerThreadId: input.providerThread.id,
+                        providerTurnId: input.providerTurnId,
+                        timeoutMs: PROVIDER_INTERRUPT_TIMEOUT_MS,
+                      }),
+                    ),
+                }),
+                turnMetrics("interrupt"),
+              ),
+            ),
+          );
         return {
           ...runtime,
           // Pi replaces its session snapshot as metadata changes.
@@ -3129,6 +3159,25 @@ export const layerWithOptions = (
             return runtime.providerSession;
           },
           subscribeEvents,
+          disownTurn: ({ attemptId, providerThread }) =>
+            Effect.sync(() => {
+              const interruptOnce = (providerTurnId: ProviderTurnId) =>
+                Effect.suspend(() =>
+                  disownedTurns.delete(attemptId)
+                    ? interruptTurn({ providerThread, providerTurnId }).pipe(
+                        Effect.catchCause((cause) =>
+                          Effect.logWarning("orchestration-v2.disowned-turn-interrupt-failed", {
+                            providerSessionId,
+                            attemptId,
+                            cause,
+                          }),
+                        ),
+                      )
+                    : Effect.void,
+                );
+              disownedTurns.set(attemptId, interruptOnce);
+              return interruptOnce;
+            }),
           events: Stream.unwrap(
             subscribeEvents().pipe(Effect.map((subscription) => subscription.events)),
           ),
@@ -3309,27 +3358,7 @@ export const layerWithOptions = (
               Effect.andThen(prepareTextCache(input.message.attachments)),
               Effect.andThen(runtime.steerTurn(input).pipe(turnMetrics("steer"))),
             ),
-          // A provider starved of memory can stop answering, so no caller may wait on it unbounded.
-          interruptTurn: (input) =>
-            observeActivity(providerSessionId, touchActivity(providerSessionId)).pipe(
-              Effect.andThen(
-                runtime.interruptTurn(input).pipe(
-                  Effect.timeoutOrElse({
-                    duration: PROVIDER_INTERRUPT_TIMEOUT_MS,
-                    orElse: () =>
-                      Effect.fail(
-                        new ProviderAdapter.ProviderAdapterInterruptTimeoutError({
-                          driver: runtime.driver,
-                          providerThreadId: input.providerThread.id,
-                          providerTurnId: input.providerTurnId,
-                          timeoutMs: PROVIDER_INTERRUPT_TIMEOUT_MS,
-                        }),
-                      ),
-                  }),
-                  turnMetrics("interrupt"),
-                ),
-              ),
-            ),
+          interruptTurn,
           respondToRuntimeRequest: (input) =>
             observeActivity(providerSessionId, touchActivity(providerSessionId)).pipe(
               Effect.andThen(
@@ -3716,6 +3745,12 @@ export const layerWithOptions = (
             }
             const tracked = retryStalls.track(nativeEvent);
             const event = tracked.event;
+            const interruptDisowned =
+              event.type === "provider_turn.updated" &&
+              event.providerTurn.runAttemptId !== null &&
+              event.providerTurn.completedAt === null
+                ? entry.disownedTurns.get(event.providerTurn.runAttemptId)
+                : undefined;
             const armRetryStall = retryStalls.update(tracked);
             const releaseLiveOutput =
               event.type === "turn_item.updated" &&
@@ -3735,6 +3770,12 @@ export const layerWithOptions = (
               if (lastSessionStatus === "stopped") stoppedByProvider = true;
             }
             return armRetryStall.pipe(
+              // Forked: the provider's answer to the interrupt arrives through this pump.
+              Effect.andThen(
+                event.type === "provider_turn.updated" && interruptDisowned !== undefined
+                  ? interruptDisowned(event.providerTurn.id).pipe(Effect.forkIn(entry.scope))
+                  : Effect.void,
+              ),
               Effect.andThen(
                 event.type === "provider_session.updated"
                   ? sessionUpdates.persist(event)
@@ -4181,11 +4222,13 @@ export const layerWithOptions = (
               );
               const preparingCompactions = yield* Ref.make(0);
               const readyCompactions = yield* Ref.make<ReadonlySet<string>>(new Set());
+              const disownedTurns: LiveSessionEntry["disownedTurns"] = new Map();
               const exposedRuntime = decorateRuntime(
                 runtime,
                 eventSubscribers,
                 preparingCompactions,
                 readyCompactions,
+                disownedTurns,
               );
               const shared =
                 runtime.providerSession.capabilities.sessions
@@ -4206,6 +4249,7 @@ export const layerWithOptions = (
                 preparingCompactions,
                 readyCompactions,
                 requestEventPermit: yield* Semaphore.make(1),
+                disownedTurns,
                 scope: sessionScope,
                 openGeneration: yield* Ref.updateAndGet(openGenerations, (last) => last + 1),
                 requestIdleRelease,
