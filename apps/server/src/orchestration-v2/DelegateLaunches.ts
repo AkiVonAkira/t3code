@@ -40,7 +40,7 @@ const BACKOFF_MS = 2_000;
 // A confirmed reset further away than this ends the start, so its parent hears of the limit now.
 const LONG_HOLD_MS = 5 * 60_000;
 // Matches how often a hub's accounts are read automatically.
-const HELD_QUOTA_READ_INTERVAL = "5 minutes";
+const HELD_QUOTA_READ_INTERVAL = 5 * 60_000;
 
 type Pressure =
   | { readonly phase: "healthy" }
@@ -277,7 +277,7 @@ function reconcileQuota(
       at: confirmedAt,
       ...(agyModel && {
         failedModel: agyModel,
-        ...(hold.pool ? { pool: hold.pool } : { probeUntil: Infinity }),
+        ...(hold.pool && { pool: hold.pool }),
       }),
       auth,
       reset,
@@ -820,7 +820,7 @@ const make = Effect.gen(function* () {
         deadline = Math.min(deadline, blockedUntil);
         continue;
       }
-      if (account.quota?.reset) {
+      if (blockedUntil > 0 && account.quota?.candidateUntil === undefined) {
         delete account.quota;
         account.pressure = transition(account.pressure, now, { type: "quota-opened" });
       }
@@ -974,16 +974,15 @@ const make = Effect.gen(function* () {
           if (accounts.get(launchKey(current.key, model)) !== account) return false;
           if (current.provider) updateLogin(account, current.provider);
           const launch = account.launches.get(attemptId);
+          const now = yield* Clock.currentTimeMillis;
           if (
             !launch ||
             launch.phase === "stale" ||
-            account.quota?.reset ||
-            account.quota?.probeUntil === Infinity ||
+            quotaDeadline(account.quota) > now ||
             modelBlocked(account, model)
           )
             return false;
           if (launch.phase === "starting") return true;
-          const now = yield* Clock.currentTimeMillis;
           const { pressure } = account;
           if (
             pressure.phase !== "healthy" &&
@@ -1073,8 +1072,10 @@ const make = Effect.gen(function* () {
       const hold: QuotaHold = {
         ...(restoring && { candidateUntil: reset }),
         ...(awaitingProbe && { probeUntil: Math.min(reset || Infinity, now + OBSERVATION_MS) }),
-        // A live refusal without a known pool or deadline needs an explicit refill.
-        ...(antigravity && !restoring && (!pool || !(reset > at)) && { probeUntil: Infinity }),
+        // Give undated limits two quota refreshes before probing with one delegate.
+        ...(antigravity &&
+          !restoring &&
+          !(reset > now) && { probeUntil: now + 2 * HELD_QUOTA_READ_INTERVAL }),
         ...(failedModel && { failedModel }),
         ...(pool && { pool }),
         auth: restoring ? undefined : auth,

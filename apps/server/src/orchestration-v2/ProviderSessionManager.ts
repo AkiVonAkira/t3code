@@ -3133,7 +3133,6 @@ export const layerWithOptions = (
               providerInstanceId: runtime.instanceId,
             }),
           ).pipe(
-            // Failed or stopped starts may omit turn.terminal; clear their turns so sessions can idle.
             Effect.andThen(
               holdThreadLoaded({
                 providerSessionId,
@@ -3142,57 +3141,37 @@ export const layerWithOptions = (
               }),
             ),
             Effect.andThen(
-              Effect.acquireUseRelease(
-                markBusy(
-                  providerSessionId,
-                  busyTurnKey(input.providerThread.id, input.runOrdinal),
-                  runtime,
-                ).pipe(
-                  Effect.catchCause((cause) =>
-                    Effect.logWarning("orchestration-v2.driver-session.activity-failed", {
-                      providerSessionId,
-                      cause,
-                    }).pipe(Effect.as(true)),
-                  ),
-                  // A release between attach and markBusy leaves nothing to mark: fail the
-                  // start instead of running it on a runtime being torn down.
-                  Effect.flatMap((marked) =>
-                    marked
-                      ? Effect.void
-                      : Effect.fail(
-                          new ProviderAdapter.ProviderAdapterTurnStartError({
-                            driver: runtime.driver,
-                            threadId: input.threadId,
-                            providerThreadId: input.providerThread.id,
-                            runId: input.runId,
-                            cause: "The provider session was released while the turn started.",
-                          }),
-                        ),
-                  ),
-                ),
-                () => turnStarts.during(input, run()),
-                (_, exit) =>
-                  Exit.isFailure(exit)
-                    ? observeActivity(
+              Effect.uninterruptibleMask((restore) =>
+                Effect.gen(function* () {
+                  yield* markBusy(
+                    providerSessionId,
+                    busyTurnKey(input.providerThread.id, input.runOrdinal),
+                    runtime,
+                  ).pipe(
+                    Effect.catchCause((cause) =>
+                      Effect.logWarning("orchestration-v2.driver-session.activity-failed", {
                         providerSessionId,
-                        markIdle(
-                          providerSessionId,
-                          input.providerThread.id,
-                          input.runOrdinal,
-                          runtime,
-                        ),
-                      ).pipe(
-                        // A failed start can leave its native thread gone (Claude rejecting a
-                        // resume), so the next start must ask the adapter to resume it again.
-                        Effect.andThen(
-                          forgetProviderThreadLoaded({
-                            providerSessionId,
-                            threadId: input.threadId,
-                            runtime,
-                          }),
-                        ),
-                      )
-                    : Effect.void,
+                        cause,
+                      }).pipe(Effect.as(true)),
+                    ),
+                    // A release between attach and markBusy leaves nothing to mark: fail the
+                    // start instead of running it on a runtime being torn down.
+                    Effect.flatMap((marked) =>
+                      marked
+                        ? Effect.void
+                        : Effect.fail(
+                            new ProviderAdapter.ProviderAdapterTurnStartError({
+                              driver: runtime.driver,
+                              threadId: input.threadId,
+                              providerThreadId: input.providerThread.id,
+                              runId: input.runId,
+                              cause: "The provider session was released while the turn started.",
+                            }),
+                          ),
+                    ),
+                  );
+                  yield* turnStarts.during(input, restore(Effect.suspend(run)));
+                }),
               ),
             ),
           );
@@ -4249,11 +4228,30 @@ export const layerWithOptions = (
               const turnStarts = TurnStarts.make({
                 scope: sessionScope,
                 interrupt: interruptTurn,
+                release: (start, rejected) =>
+                  observeActivity(
+                    input.providerSessionId,
+                    markIdle(
+                      input.providerSessionId,
+                      start.providerThread.id,
+                      start.runOrdinal,
+                      runtime,
+                    ),
+                  ).pipe(
+                    // Claude can reject a resume after losing the native thread.
+                    Effect.andThen(
+                      rejected
+                        ? forgetProviderThreadLoaded({
+                            providerSessionId: input.providerSessionId,
+                            threadId: start.threadId,
+                            runtime,
+                          })
+                        : Effect.void,
+                    ),
+                  ),
+                track: eventSink.trackAbandonedTurn,
                 store: (turn) => storeAbandonedTurn(input.providerSessionId, turn),
               });
-              yield* eventSink
-                .joinAbandonedTurns(turnStarts.outstanding)
-                .pipe(Scope.provide(sessionScope));
               const exposedRuntime = decorateRuntime(
                 runtime,
                 eventSubscribers,

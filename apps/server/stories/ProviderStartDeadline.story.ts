@@ -225,6 +225,53 @@ describe("Spec: Provider start deadline", () => {
       assert.isFalse(providerTurns.some((turn) => turn.status === "running"));
     });
 
+  it.effect("keeps a late turn busy across the session idle timeout", () => {
+    const thread = Thread.ref("late-idle");
+    return Story.make({
+      name: "late-idle",
+      providers: { codex: { reportsTurnBeforeAnswer: true, idleTimeoutMs: 1000 } },
+    })(
+      unanswered(thread),
+      Story.advance(PROVIDER_START_DEADLINE),
+      snapshot(thread),
+      interruptFails,
+      Story.advance("2 seconds"),
+      roster(thread, ["abandoned"]),
+      Story.emit(Provider.noWait(Provider.turnCompleted(thread))),
+      nothingLeft(thread),
+    );
+  });
+
+  it.effect("Stop during an unanswered start owns the late turn until it ends", () => {
+    const thread = Thread.ref("late-stop");
+    return earlyStory(
+      unanswered(thread),
+      Story.when(Thread.stop(thread)),
+      Story.runs(thread, ["interrupted"]),
+      Story.browserFocus(thread, false),
+      snapshot(thread),
+      interruptFails,
+      roster(thread, ["abandoned"]),
+      Story.advance("15 seconds"),
+      Story.call(Provider.interruptTurn),
+      Story.succeed(Provider.interruptTurn),
+      Story.emit(Provider.noWait(Provider.turnInterrupted(thread))),
+      nothingLeft(thread),
+    );
+  });
+
+  it.effect("skips roster lookups for sessions with no abandoned turn", () =>
+    Effect.gen(function* () {
+      const thread = Thread.ref("empty-roster");
+      using lookup = vi.spyOn(TurnStarts, "joinRoster");
+      yield* story(
+        Story.runningTurn(thread, "normal"),
+        Story.emit(Provider.turnCompleted(thread)),
+        Story.projection(thread, () => assert.equal(lookup.mock.calls.length, 0)),
+      );
+    }),
+  );
+
   it.effect("stores a late answer alongside the deadline failure until the turn ends", () => {
     const thread = Thread.ref("late-output");
     return earlyStory(
@@ -347,13 +394,12 @@ describe("Spec: Provider start deadline", () => {
   it.effect("drops a late turn at a server restart without continuing the thread for it", () =>
     Effect.gen(function* () {
       const thread = Thread.ref("unstoppable-restart");
-      const { make } = TurnStarts;
+      const { joinRoster } = TurnStarts;
       let restarted = false;
       // The harness keeps its memory over a restart, and a new process knows no starts.
-      using _make = vi.spyOn(TurnStarts, "make").mockImplementation((session) => {
-        const starts = make(session);
-        return { ...starts, outstanding: (id) => (restarted ? [] : starts.outstanding(id)) };
-      });
+      using _join = vi
+        .spyOn(TurnStarts, "joinRoster")
+        .mockImplementation((roster, turns) => joinRoster(roster, restarted ? [] : turns));
       yield* Story.make({
         name: "provider-start-early-restart",
         providers: { codex: { reportsTurnBeforeAnswer: true } },

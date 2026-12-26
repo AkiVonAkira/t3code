@@ -34,7 +34,6 @@ import * as PubSub from "effect/PubSub";
 import * as RcMap from "effect/RcMap";
 import * as Semaphore from "effect/Semaphore";
 import * as Schema from "effect/Schema";
-import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
@@ -106,10 +105,7 @@ type EffectCancellation = Omit<
 >;
 
 export interface EventSinkV2Shape {
-  /** Every roster stored while the scope is open is joined with the turns this returns. */
-  readonly joinAbandonedTurns: (
-    outstanding: TurnStarts.TurnStarts["outstanding"],
-  ) => Effect.Effect<void, never, Scope.Scope>;
+  readonly trackAbandonedTurn: (turn: TurnStarts.AbandonedTurn) => () => void;
   /** Items that are not provider snapshots, such as a consumer's own control items, never batch. */
   readonly consumeProviderEvents: <A extends { readonly type: string }, E, R, E2, R2>(
     source: Stream.Stream<A, E, R>,
@@ -698,14 +694,13 @@ const layerBase: Layer.Layer<
 
     // Joined in the transaction that stores the roster: joined earlier, it could store a turn that
     // has ended since, or miss one abandoned since.
-    const abandonedTurns = new Set<TurnStarts.TurnStarts["outstanding"]>();
+    const abandonedTurns = new Map<ProviderThreadId, Set<TurnStarts.AbandonedTurn>>();
     const joinAbandonedTurns = (event: OrchestrationV2DomainEvent): OrchestrationV2DomainEvent => {
       if (event.type !== "provider-thread.updated") return event;
+      const pending = abandonedTurns.get(event.payload.id);
+      if (!pending && !TurnStarts.abandonedRun(event.payload.pendingBackgroundTasks)) return event;
       const { pendingBackgroundTasks, ...payload } = event.payload;
-      const roster = TurnStarts.joinRoster(
-        pendingBackgroundTasks,
-        [...abandonedTurns].flatMap((outstanding) => outstanding(payload.id)),
-      );
+      const roster = TurnStarts.joinRoster(pendingBackgroundTasks, pending ? [...pending] : []);
       return {
         ...event,
         payload: { ...payload, ...(roster && { pendingBackgroundTasks: roster }) },
@@ -1808,11 +1803,16 @@ const layerBase: Layer.Layer<
     );
 
     return EventSinkV2.of({
-      joinAbandonedTurns: (outstanding) =>
-        Effect.acquireRelease(
-          Effect.sync(() => abandonedTurns.add(outstanding)),
-          () => Effect.sync(() => abandonedTurns.delete(outstanding)),
-        ).pipe(Effect.asVoid),
+      trackAbandonedTurn: (turn) => {
+        const id = turn.providerThread.id;
+        const pending = abandonedTurns.get(id) ?? new Set<TurnStarts.AbandonedTurn>();
+        abandonedTurns.set(id, pending);
+        pending.add(turn);
+        return () => {
+          pending.delete(turn);
+          if (!pending.size) abandonedTurns.delete(id);
+        };
+      },
       consumeProviderEvents: coordinator.consume,
       withProviderBatch,
       write: (input) =>

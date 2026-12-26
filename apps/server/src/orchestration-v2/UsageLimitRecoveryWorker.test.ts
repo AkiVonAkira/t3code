@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, it, vi } from "@effect/vitest";
 import {
   CommandId,
   EnvironmentId,
@@ -45,6 +45,7 @@ import { makeFakeCodexClient } from "./Adapters/CodexFakeClient.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EventSink from "./EventSink.ts";
+import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -676,6 +677,15 @@ describe("a message queued behind a turn that ends on a usage limit", () => {
       starts: [[], ["Continue where you left off.", "Follow-up"]],
     },
     {
+      name: "retries automatic recovery after a transient dispatch error",
+      autoResume: true,
+      createdBy: "user",
+      endsAt: 5,
+      resetAt: RESET_MINUTES,
+      transient: true,
+      starts: [[], ["Continue where you left off.", "Follow-up"]],
+    },
+    {
       name: "releases the queue after startup recovery at reset",
       autoResume: false,
       createdBy: "user",
@@ -1048,6 +1058,23 @@ describe("a message queued behind a turn that ends on a usage limit", () => {
           "only a reset after the thread's last run needs the sweep",
         );
 
+        if ("transient" in rest) {
+          const threads = yield* ThreadManagement.ThreadManagementService;
+          using dispatch = vi.spyOn(threads, "dispatch").mockReturnValueOnce(
+            Effect.fail(
+              new Orchestrator.OrchestratorDispatchError({
+                commandId: CommandId.make("transient"),
+                commandType: "run.start",
+                cause: new Error("SQLITE_BUSY"),
+              }),
+            ),
+          );
+          yield* sweep;
+          assert.equal(dispatch.mock.calls.length, 1);
+          assert.isTrue(
+            (yield* orchestrator.getThreadProjection(threadId)).thread.limitRecovery?.autoResume,
+          );
+        }
         if ("restart" in rest || "stop" in rest) {
           if ("restart" in rest && rest.restart === "continued") {
             yield* sweep;

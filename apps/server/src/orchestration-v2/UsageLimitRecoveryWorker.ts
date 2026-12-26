@@ -19,6 +19,15 @@ const isProviderDisabled = Schema.is(
   ThreadManagement.ThreadManagementProviderInstanceDisabledError,
 );
 
+const isRefusal = Schema.is(
+  Schema.Union([
+    ThreadManagement.ThreadManagementProviderInstanceDisabledError,
+    Orchestrator.OrchestratorCommandRejectedError,
+    Orchestrator.OrchestratorCommandPreviouslyRejectedError,
+    Orchestrator.OrchestratorCommandIdConflictError,
+  ]),
+);
+
 // Events that can make a thread a candidate or change its command; streaming items cannot.
 const affectsLimitRecovery = (event: OrchestrationV2DomainEvent) =>
   event.type.startsWith("thread.") ||
@@ -83,7 +92,9 @@ const makeSweep = Effect.gen(function* () {
               threadId: thread.id,
               cause,
             }).pipe(
-              Effect.andThen(orchestrator.failLimitRecovery(thread, message)),
+              Effect.andThen(
+                isRefusal(error) ? orchestrator.failLimitRecovery(thread, message) : Effect.void,
+              ),
               Effect.catchCause((recordCause) =>
                 Effect.logWarning("Could not record automatic recovery failure", {
                   threadId: thread.id,

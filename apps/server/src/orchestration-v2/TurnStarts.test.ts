@@ -21,6 +21,7 @@ it.effect("interrupts the turn of a start abandoned just after the provider answ
     const interrupted: Array<ProviderTurnId> = [];
     const starts = TurnStarts.make({
       scope: yield* Effect.scope,
+      track: () => () => {},
       interrupt: ({ providerTurnId }) => Effect.sync(() => interrupted.push(providerTurnId)),
       store: () => Effect.void,
     });
@@ -59,6 +60,7 @@ it.effect("a failed third interrupt cannot restore a turn that detached while wa
     let calls = 0;
     const starts = TurnStarts.make({
       scope: yield* Effect.scope,
+      track: () => () => {},
       interrupt: () =>
         Effect.gen(function* () {
           if (++calls === 3) {
