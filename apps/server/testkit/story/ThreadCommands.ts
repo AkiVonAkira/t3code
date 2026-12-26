@@ -12,6 +12,7 @@ import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type {
   OrchestrationV2Command,
+  OrchestrationV2DelegatedFrom,
   OrchestrationV2LinkedSender,
   OrchestrationV2Notification,
   OrchestrationV2RemoteTaskChild,
@@ -174,6 +175,7 @@ export const Thread = {
         OrchestrationV2Command,
         { type: "thread.create" }
       >["importedNativeThread"];
+      readonly delegatedFrom?: OrchestrationV2DelegatedFrom;
     } = {},
   ): CommandBuilder => ({
     _tag: "CommandBuilder",
@@ -194,6 +196,16 @@ export const Thread = {
         ...(options.importedNativeThread === undefined
           ? {}
           : { importedNativeThread: options.importedNativeThread }),
+        ...(options.delegatedFrom === undefined
+          ? {}
+          : {
+              delegatedFrom: options.delegatedFrom,
+              linkOrigin: {
+                sessionId: "link:story",
+                label: options.delegatedFrom.title,
+                access: "full-access" as const,
+              },
+            }),
         createdBy: "user",
         creationSource: "web",
       }),

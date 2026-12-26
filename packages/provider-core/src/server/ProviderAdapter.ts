@@ -1043,7 +1043,7 @@ export interface ProviderAdapterSessionRuntime {
   ) => Effect.Effect<void>;
   /**
    * Compaction retains user input verbatim, so delegated results and other threads' messages
-   * arrive as references the agent reads with a tool.
+   * arrive as references the agent reads with a tool. A run's own task still arrives in full.
    */
   readonly prefersMessageReferences?: boolean;
   /** Whether the running provider can confirm which restart prompt it recorded. */

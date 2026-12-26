@@ -83,6 +83,45 @@ describe("Spec: Delegated Completion Delivery", () => {
     },
   );
 
+  it.effect.each(["this environment", "a linked environment"] as const)(
+    "a follow-up from a parent in %s starts its finished Codex child with the message itself",
+    (location) => {
+      const parent = Thread.ref("follow-up-parent");
+      const child = Thread.ref("follow-up-child");
+      const delegator = {
+        environmentId: remoteChild.environmentId,
+        threadId: parent,
+        title: "Parent",
+      };
+      const linked = location === "a linked environment";
+      return referenceStory(
+        ...(linked
+          ? [
+              Story.when(Thread.create(child, { delegatedFrom: delegator })),
+              Story.when(Thread.send(child, "review diff")),
+            ]
+          : [
+              Story.runningTurn(parent, "delegate a review"),
+              Story.when(Thread.delegate(parent, "review diff", { as: child })),
+            ]),
+        Story.turnStarts(child, /review diff/),
+        ...(linked ? [] : [Story.emit(Provider.turnCompleted(parent))]),
+        Story.emit(Provider.turnCompleted(child)),
+        ...(linked
+          ? []
+          : [Story.turnStarts(parent, taskReference), Story.emit(Provider.turnCompleted(parent))]),
+        Story.when(
+          Thread.send(child, `FINISH_THE_CAPTURES ${"do the work in this turn ".repeat(40)}`, {
+            createdBy: "agent",
+            creationSource: "mcp",
+            ...(linked ? { linkedSender: delegator } : { senderThreadId: parent }),
+          }),
+        ),
+        Story.turnStarts(child, /^\[T3 Code: the agent in T3 thread .*\n\nFINISH_THE_CAPTURES /),
+      );
+    },
+  );
+
   it.effect(
     "batches sibling completions into one queued wake, rewrites on partial ack, and cancels once all are acked",
     () => {
