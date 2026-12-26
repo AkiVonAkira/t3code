@@ -1069,6 +1069,16 @@ export const layer: Layer.Layer<
             payload: { ...item, status: "completed", completedAt, updatedAt: completedAt },
           });
         }
+        // Recovery needs a reset after the run ends, so a limit that reset before this write is due
+        // now. One already past when the provider failed is stale and must not start a retry loop.
+        const limitReset =
+          input.terminal.status === "failed" &&
+          input.terminal.failure.class === "usage_limit" &&
+          input.terminal.failure.resetAt != null &&
+          input.terminal.failedAt !== undefined &&
+          Date.parse(input.terminal.failure.resetAt) >
+            DateTime.toEpochMillis(input.terminal.failedAt) &&
+          Date.parse(input.terminal.failure.resetAt) <= DateTime.toEpochMillis(completedAt);
         const runEventId = yield* allocateEventId();
         const nodeEventId = yield* allocateEventId();
         const providerThreadEventId = yield* allocateEventId();
@@ -1182,7 +1192,7 @@ export const layer: Layer.Layer<
                   },
                 ]
               : []),
-            ...(input.terminal.status === "failed" && !input.failureItemPersisted
+            ...(input.terminal.status === "failed" && (!input.failureItemPersisted || limitReset)
               ? [
                   {
                     id: yield* allocateEventId(),
@@ -1203,7 +1213,16 @@ export const layer: Layer.Layer<
                       providerThreadId: input.terminal.providerThreadId,
                       providerTurnId: input.terminal.providerTurnId,
                       itemOrdinal: input.terminal.failureItemOrdinal,
-                      failure: input.terminal.failure,
+                      failure: limitReset
+                        ? {
+                            ...input.terminal.failure,
+                            resetAt: DateTime.formatIso(DateTime.add(completedAt, { seconds: 1 })),
+                          }
+                        : input.terminal.failure,
+                      ...(input.terminal.retry && { retry: input.terminal.retry }),
+                      ...(input.terminal.retryStartedAt && {
+                        retryStartedAt: input.terminal.retryStartedAt,
+                      }),
                       occurredAt: completedAt,
                     }),
                   },

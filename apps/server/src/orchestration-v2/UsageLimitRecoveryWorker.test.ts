@@ -8,7 +8,10 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ProviderTurn,
+} from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
@@ -210,6 +213,7 @@ describe("limitRecoveryCommand arming", () => {
     { cancel: "after its limit", cancelStatus: "failed", resumed: false },
     { cancel: "as its limit lands", cancelStatus: "cancel_requested", resumed: false },
     { cancel: "never", cancelStatus: null, resumed: true },
+    { cancel: "never, its limit recorded after the reset", cancelStatus: null, resumed: true },
   ] as const)(
     "a delegated child whose task is cancelled $cancel resumes at the reset: $resumed",
     ({ cancel, cancelStatus, resumed }) =>
@@ -360,40 +364,52 @@ describe("limitRecoveryCommand arming", () => {
             return result.status;
           });
           const now = yield* DateTime.now;
-          const childFailed = yield* watch(
-            (event) =>
-              event.type === "run.updated" &&
-              event.payload.id === child.turn.runId &&
-              event.payload.status === "failed",
-          );
-          const hitLimit = Effect.forEach(
-            [
-              {
-                type: "provider_turn.updated",
-                driver,
-                providerTurn: { ...childTurn, status: "failed", completedAt: now },
-              },
-              {
-                type: "turn.terminal",
-                driver,
-                providerThreadId: childTurn.providerThreadId,
-                providerTurnId: childTurn.id,
-                runOrdinal: child.turn.runOrdinal,
-                failureItemOrdinal: 1,
-                status: "failed",
-                failure: {
-                  class: "usage_limit",
-                  message: "Claude usage limit reached.",
-                  code: null,
-                  retryable: null,
-                  resetAt: DateTime.formatIso(DateTime.add(now, { minutes: 1 })),
+          const resetAt = DateTime.formatIso(DateTime.add(now, { minutes: 1 }));
+          const runFailed = (runId: RunId) =>
+            watch(
+              (event) =>
+                event.type === "run.updated" &&
+                event.payload.id === runId &&
+                event.payload.status === "failed",
+            );
+          const failLimited = (
+            { turn, events }: McpToolkitSupport.ScriptedStartedTurn,
+            providerTurn: OrchestrationV2ProviderTurn,
+            failedAt: DateTime.Utc,
+          ) =>
+            Effect.forEach(
+              [
+                {
+                  type: "provider_turn.updated",
+                  driver,
+                  providerTurn: { ...providerTurn, status: "failed", completedAt: failedAt },
                 },
-                threadDisposition: "reusable",
-              },
-            ] satisfies ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>,
-            (event) => Queue.offer(child.events, event),
-            { discard: true },
-          );
+                {
+                  type: "turn.terminal",
+                  driver,
+                  providerThreadId: providerTurn.providerThreadId,
+                  providerTurnId: providerTurn.id,
+                  runOrdinal: turn.runOrdinal,
+                  failureItemOrdinal: turn.runOrdinal * 100 + 1,
+                  status: "failed",
+                  failedAt,
+                  failure: {
+                    class: "usage_limit",
+                    message: "Claude usage limit reached.",
+                    code: null,
+                    retryable: null,
+                    resetAt,
+                  },
+                  threadDisposition: "reusable",
+                },
+              ] satisfies ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>,
+              (event) => Queue.offer(events, event),
+              { discard: true },
+            );
+          const recordedLate = cancel === "never, its limit recorded after the reset";
+          if (recordedLate) yield* TestClock.adjust("10 minutes");
+          const childFailed = yield* runFailed(child.turn.runId);
+          const hitLimit = failLimited(child, childTurn, now);
           let cancelled: string | null = null;
           if (cancel === "as its limit lands") {
             limitInFlight = hitLimit;
@@ -430,11 +446,42 @@ describe("limitRecoveryCommand arming", () => {
               clientRequestId: "cancel-waiting",
             });
             yield* Fiber.join(start);
+            yield* worker.drain();
+
+            // The provider already did a wake's work, so its run never waits for the reset.
+            const wakeRunning = yield* turnRunning();
+            yield* orchestrator.dispatch({
+              type: "message.dispatch",
+              commandId: CommandId.make("provider-wake"),
+              threadId: siblings.find((item) => item.id !== task.id)!.childThreadId!,
+              messageId: MessageId.make("message:provider-wake"),
+              text: "Background task completed.",
+              attachments: [],
+              dispatchMode: { type: "queue_after_active" },
+              createdBy: "agent",
+              creationSource: "provider",
+            });
+            const wakeParked = yield* Deferred.make<void>();
+            const wake = yield* worker
+              .runOnce({
+                delegateFilter: [[instanceId, null]],
+                launchSlot: { capacity: 1, release: Deferred.succeed(wakeParked, undefined) },
+              })
+              .pipe(Effect.forkScoped);
+            assert.equal(
+              yield* Effect.raceAllFirst([
+                Deferred.await(wakeParked).pipe(Effect.as("held")),
+                Fiber.join(wake).pipe(Effect.map((claimed) => (claimed ? "started" : "skipped"))),
+              ]),
+              "started",
+            );
+            yield* Fiber.join(wakeRunning);
+            assert.lengthOf(turns, 3);
             yield* TestClock.adjust("1 second");
-            assert.lengthOf(turns, 2);
           }
           assert.equal(cancelled, cancelStatus);
-          if (cancel !== "never") yield* TestClock.adjust("1 minute");
+          let resumedRunning = yield* turnRunning();
+          if (cancel !== "never") yield* TestClock.adjust(recordedLate ? "1 second" : "1 minute");
           yield* sweep;
           const childAfter = yield* orchestrator.getThreadProjection(childThreadId);
           assert.deepEqual(
@@ -443,6 +490,30 @@ describe("limitRecoveryCommand arming", () => {
             ),
             resumed ? ["Review the change", "Continue where you left off."] : ["Review the change"],
           );
+          if (!recordedLate) return;
+
+          // The provider keeps reporting the old reset: each refusal waits longer, then it stops.
+          for (const waitMinutes of [2, 5, 15, null]) {
+            yield* Fiber.join(resumedRunning);
+            const started = turns.length;
+            const { providerTurns } = yield* orchestrator.getThreadProjection(childThreadId);
+            const refused = turns.at(-1)!;
+            const refusedRecorded = yield* runFailed(refused.turn.runId);
+            yield* failLimited(refused, providerTurns.at(-1)!, yield* DateTime.now);
+            yield* Fiber.join(refusedRecorded);
+            yield* worker.drain();
+            yield* sweep;
+            yield* TestClock.adjust(
+              waitMinutes === null ? "1 day" : `${waitMinutes * 60 - 1} seconds`,
+            );
+            yield* sweep;
+            assert.lengthOf(turns, started);
+            if (waitMinutes === null) return;
+            resumedRunning = yield* turnRunning();
+            yield* TestClock.adjust("1 second");
+            yield* sweep;
+            assert.lengthOf(turns, started + 1);
+          }
         }).pipe(Effect.provide(layerTest));
       }),
   );
