@@ -1437,13 +1437,21 @@ export async function publishServiceLauncher(
   }
 }
 
-/** Moves the launcher copy to `version` unless it is already there or newer, as for repointing. */
-async function refreshServiceLauncher(baseDir: string, version: string): Promise<void> {
+async function refreshServiceLauncher(
+  baseDir: string,
+  version: string,
+  failedTarget?: string,
+): Promise<void> {
   const launcherDir = serviceLauncherDir(baseDir);
   const current = (
     await NodeFSP.readFile(NodePath.join(launcherDir, ".install-complete"), "utf8").catch(() => "")
   ).trim();
-  if (isExactServiceVersion(current) && compareExactServiceVersions(current, version) >= 0) return;
+  if (
+    current !== failedTarget &&
+    isExactServiceVersion(current) &&
+    compareExactServiceVersions(current, version) >= 0
+  )
+    return;
   await publishServiceLauncher(launcherDir, runtimePaths(baseDir, version).entryPath, version);
 }
 
@@ -2169,11 +2177,12 @@ export class Launcher {
           return;
         }
         const launchAgent = launcherCopyServiceUnit(contents, version);
-        if (launchAgent !== undefined) await refreshServiceLauncher(this.#baseDir, version);
         const failedTarget =
           selected.update?.status === "rolled-back" || selected.update?.status === "failed"
             ? selected.update.targetVersion
             : undefined;
+        if (launchAgent !== undefined)
+          await refreshServiceLauncher(this.#baseDir, version, failedTarget);
         const repointed = launchAgent ?? repointServiceUnit(contents, version, failedTarget);
         if (repointed !== contents) {
           await replaceFileDurably(

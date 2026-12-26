@@ -385,11 +385,14 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       }),
   );
 
-  it.effect.each(["early exit", "prepared", "command-ready"] as const)(
+  it.effect.each(["early exit", "prepared", "command-ready", "mac rollback"] as const)(
     "trials a local switch through command readiness and recovers on restart (%s)",
     (stage) =>
       Effect.gen(function* () {
-        const { service, fs, home, baseDir, statePath, makeService } = yield* makeHarness();
+        const mac = stage === "mac rollback";
+        const { service, fs, home, baseDir, statePath, makeService } = yield* makeHarness(
+          mac ? "darwin" : "linux",
+        );
         const path = yield* Path.Path;
         yield* service.install();
         const candidate = yield* makeService(undefined, "1.2.4");
@@ -402,10 +405,10 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
             `#!${process.execPath}
 import { appendFileSync, writeFileSync } from "node:fs";
 const { childVersion, update } = JSON.parse(process.env.T3_SERVICE_LAUNCHER_CONTEXT);
-appendFileSync(process.env.T3CODE_HOME + "/starts", childVersion + "\\n");
+appendFileSync(process.env.T3CODE_HOME + "/starts", "${version}" + "\\n");
 if (childVersion === "1.2.3" || update?.status === "committed") process.exit(0);
 writeFileSync(${JSON.stringify(dbPath)}, "trial");
-if (update?.status !== "pending" || process.env.STAGE === "early exit") process.exit(42);
+if (update?.status !== "pending" || process.env.STAGE === "early exit" || process.env.STAGE === "mac rollback") process.exit(42);
 if (process.env.STAGE === "prepared") {
   process.send({type:"prepared", updateId:update.id}, () => process.exit(42));
 } else {
@@ -440,7 +443,16 @@ if (process.env.STAGE === "prepared") {
             activeVersion: active,
             update: { status: succeeds ? "committed" : "rolled-back" },
           });
-          expect(yield* fs.readFileString(plan.unitPath)).toContain("versions/" + active + "/t3");
+          if (mac) {
+            const fixed = path.join(baseDir, "runtime", "launcher");
+            expect(yield* fs.readFileString(path.join(fixed, ".install-complete"))).toBe(
+              active + "\n",
+            );
+            expect(yield* fs.readFileString(path.join(fixed, "t3"))).toBe(
+              yield* fs.readFileString(path.join(baseDir, "runtime", "versions", active, "t3")),
+            );
+          } else
+            expect(yield* fs.readFileString(plan.unitPath)).toContain("versions/" + active + "/t3");
           expect(yield* fs.readFileString(dbPath)).toBe(succeeds ? "trial" : "stock");
           expect(
             yield* fs.exists(path.join(baseDir, "runtime", SERVICE_RESTART_PENDING_FILE)),
