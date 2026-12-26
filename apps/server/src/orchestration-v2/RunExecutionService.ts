@@ -2991,7 +2991,7 @@ export const layer: Layer.Layer<
           starting,
           scope,
           undefined,
-          Effect.flatMap(openRootTurn, (turn) => (turn === null ? abandon : Effect.void)),
+          Effect.suspend(() => (rootTurnOwned === true ? Effect.void : abandon)),
         );
         if (Option.isSome(started)) return yield* started.value;
         // The provider works on this turn without having answered the request. Its events settle

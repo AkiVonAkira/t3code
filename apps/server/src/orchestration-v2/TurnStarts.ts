@@ -302,7 +302,7 @@ export const make = <InterruptError, ShowError>(session: {
               start.turn?.id !== stopping,
           ),
           (start) => {
-            start.tries = INTERRUPT_TRIES - 1;
+            start.tries = Math.min(start.tries, INTERRUPT_TRIES - 1);
             return interruptLater(start);
           },
           { discard: true },
