@@ -768,11 +768,6 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
     yield* runStartupPhase("http.wait", Deferred.await(httpListening));
     yield* runStartupPhase("auxiliary-roots.parked", options?.awaitAuxiliaryParked ?? Effect.void);
 
-    const updateOutcome = yield* launcher.prepareTrial({ baseDir: serverConfig.baseDir });
-    if (updateOutcome !== undefined && Option.isSome(healthTelemetry)) {
-      yield* healthTelemetry.value.updateSettled(updateOutcome);
-    }
-
     yield* Effect.logDebug("startup phase: publishing welcome event", {
       environmentId: environment.environmentId,
       cwd: welcomeBase.cwd,
@@ -793,9 +788,14 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
       }),
     );
 
+    // Keep commands and automatic work parked until the launcher durably selects this child.
+    const updateOutcome = yield* launcher.prepareTrial({ baseDir: serverConfig.baseDir });
     yield* options?.activate ?? Effect.void;
-    yield* Effect.logDebug("Accepting commands");
     yield* commandGate.signalCommandReady;
+    yield* Effect.logDebug("Accepting commands");
+    if (updateOutcome !== undefined && Option.isSome(healthTelemetry)) {
+      yield* healthTelemetry.value.updateSettled(updateOutcome);
+    }
     yield* Effect.logDebug("startup phase: publishing ready event");
     yield* runStartupPhase(
       "ready.publish",

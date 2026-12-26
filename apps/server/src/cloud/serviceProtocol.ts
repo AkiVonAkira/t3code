@@ -116,6 +116,7 @@ export interface PendingServiceUpdate {
   readonly targetVersion: string;
   readonly dbPath: string;
   readonly status: "pending";
+  readonly requiresCommandReady?: true;
 }
 
 export type ServiceUpdateRecord = PendingServiceUpdate | ServerSelfUpdateOutcome;
@@ -142,7 +143,7 @@ export type ServiceLauncherChildMessage =
       readonly dbPath: string;
     }
   | {
-      readonly type: "prepared";
+      readonly type: "prepared" | "command-ready";
       readonly updateId: string;
     }
   | {
@@ -196,7 +197,14 @@ function decodeServiceUpdate(value: unknown): ServiceUpdateRecord | undefined {
   }
   if (status === "pending") {
     return typeof value.dbPath === "string" && value.dbPath.trim() !== ""
-      ? { id, fromVersion, targetVersion, dbPath: value.dbPath, status }
+      ? {
+          id,
+          fromVersion,
+          targetVersion,
+          dbPath: value.dbPath,
+          status,
+          ...(value.requiresCommandReady === true ? { requiresCommandReady: true as const } : {}),
+        }
       : undefined;
   }
   if (
@@ -377,7 +385,9 @@ export function decodeServiceLauncherChildMessage(
   ) {
     return { type: value.type, targetVersion: value.targetVersion, dbPath: value.dbPath };
   }
-  return (value.type === "prepared" || value.type === "migrating") &&
+  return (value.type === "prepared" ||
+    value.type === "command-ready" ||
+    value.type === "migrating") &&
     typeof value.updateId === "string"
     ? { type: value.type, updateId: value.updateId }
     : undefined;
