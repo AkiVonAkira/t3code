@@ -225,6 +225,23 @@ describe("Spec: Provider start deadline", () => {
       assert.isFalse(providerTurns.some((turn) => turn.status === "running"));
     });
 
+  it.effect("keeps a late turn busy across the session idle timeout", () => {
+    const thread = Thread.ref("late-idle");
+    return Story.make({
+      name: "late-idle",
+      providers: { codex: { reportsTurnBeforeAnswer: true, idleTimeoutMs: 1000 } },
+    })(
+      unanswered(thread),
+      Story.advance(PROVIDER_START_DEADLINE),
+      snapshot(thread),
+      interruptFails,
+      Story.advance("2 seconds"),
+      roster(thread, ["abandoned"]),
+      Story.emit(Provider.noWait(Provider.turnCompleted(thread))),
+      nothingLeft(thread),
+    );
+  });
+
   it.effect("stores a late answer alongside the deadline failure until the turn ends", () => {
     const thread = Thread.ref("late-output");
     return earlyStory(

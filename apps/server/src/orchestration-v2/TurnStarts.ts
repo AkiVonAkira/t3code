@@ -83,6 +83,7 @@ const hasEnded = (turn: OrchestrationV2ProviderTurn) =>
  */
 export const make = <InterruptError, ShowError>(session: {
   readonly scope: Scope.Scope;
+  readonly release?: (input: StartInput, rejected: boolean) => Effect.Effect<void>;
   readonly interrupt: (input: {
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly providerTurnId: ProviderTurnId;
@@ -114,13 +115,17 @@ export const make = <InterruptError, ShowError>(session: {
 
   const finish = Effect.fn("TurnStarts.finish")(function* (
     start: TurnStart,
-    ending?: Pick<OrchestrationV2ProviderTurn, "status">,
+    ending: Pick<OrchestrationV2ProviderTurn, "status"> | "rejected",
   ) {
     if (!isOpen(start)) return;
     starts.delete(start.attemptId);
     if (abandoned.get(start.runId) === start) abandoned.delete(start.runId);
+    // Ordinary turns release after turn.terminal is delivered. A rejection or abandoned turn
+    // can end without a terminal event.
+    if (start.abandoned || ending === "rejected")
+      yield* session.release?.(start, ending === "rejected") ?? Effect.void;
     if (!start.shown || start.turn === undefined) return;
-    if (ending !== undefined && !hasEnded(start.turn)) {
+    if (ending !== "rejected" && !hasEnded(start.turn)) {
       start.turn = { ...start.turn, status: ending.status, completedAt: yield* DateTime.now };
     }
     yield* store(start);
@@ -231,7 +236,7 @@ export const make = <InterruptError, ShowError>(session: {
             if (Exit.isSuccess(exit)) return Effect.void;
             // The provider may have read a request T3 stopped waiting for; a refused one is over.
             const mayRun = Cause.hasInterruptsOnly(exit.cause) || start.turn !== undefined;
-            return start.abandoned && mayRun ? Effect.void : finish(start);
+            return start.abandoned && mayRun ? Effect.void : finish(start, "rejected");
           }),
         );
       }),
@@ -254,7 +259,7 @@ export const make = <InterruptError, ShowError>(session: {
           providerTurn.runAttemptId === null ? undefined : starts.get(providerTurn.runAttemptId);
         if (start?.providerThread.id !== providerTurn.providerThreadId) return Effect.void;
         start.turn = providerTurn;
-        if (hasEnded(providerTurn)) return finish(start);
+        if (hasEnded(providerTurn)) return finish(start, providerTurn);
         return start.abandoned ? show(start) : Effect.void;
       }
       if (event.type !== "turn.terminal") return Effect.void;
