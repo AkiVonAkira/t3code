@@ -1,4 +1,5 @@
 import { graphemePrefix } from "@t3tools/shared/graphemes";
+import { providerFailureText } from "./failure.ts";
 
 import type {
   EventId,
@@ -388,8 +389,8 @@ function resultOfRun(
   const text =
     (failure?.type === "error"
       ? reportBeforeFailure === undefined
-        ? failure.failure.message
-        : `${failure.failure.message}\n\nLast assistant message before the run failed:\n\n${reportBeforeFailure}`
+        ? providerFailureText(failure.failure)
+        : `${providerFailureText(failure.failure)}\n\nLast assistant message before the run failed:\n\n${reportBeforeFailure}`
       : undefined) ??
     withStopNotice(
       projection,

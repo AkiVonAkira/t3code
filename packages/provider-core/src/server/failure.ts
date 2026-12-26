@@ -522,3 +522,10 @@ export function makeProviderRetryTurnItem(input: {
     retry: input.retry,
   };
 }
+
+/** The failure as an agent reads it. A usage limit's reset is a separate field, so it is added. */
+export function providerFailureText(failure: OrchestrationV2ProviderFailure): string {
+  return failure.class === "usage_limit" && failure.resetAt != null
+    ? `${failure.message}\n\nThe usage limit resets at ${failure.resetAt}.`
+    : failure.message;
+}
