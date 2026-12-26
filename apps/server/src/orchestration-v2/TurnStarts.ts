@@ -34,7 +34,7 @@ interface TurnStart extends StartInput {
   turn: OrchestrationV2ProviderTurn | undefined;
   tries: number;
   interrupting: boolean;
-  shown: boolean;
+  untrack: (() => void) | undefined;
 }
 
 export interface AbandonedTurn {
@@ -88,7 +88,7 @@ export const make = <InterruptError, ShowError>(session: {
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly providerTurnId: ProviderTurnId;
   }) => Effect.Effect<void, InterruptError>;
-  /** Stores the turn and its provider thread, whose roster is joined with `outstanding`. */
+  readonly track: (turn: AbandonedTurn) => () => void;
   readonly store: (turn: AbandonedTurn) => Effect.Effect<void, ShowError>;
 }) => {
   const starts = new Map<StartInput["attemptId"], TurnStart>();
@@ -120,11 +120,12 @@ export const make = <InterruptError, ShowError>(session: {
     if (!isOpen(start)) return;
     starts.delete(start.attemptId);
     if (abandoned.get(start.runId) === start) abandoned.delete(start.runId);
+    start.untrack?.();
     // Ordinary turns release after turn.terminal is delivered. A rejection or abandoned turn
     // can end without a terminal event.
     if (start.abandoned || ending === "rejected")
       yield* session.release?.(start, ending === "rejected") ?? Effect.void;
-    if (!start.shown || start.turn === undefined) return;
+    if (!start.untrack || start.turn === undefined) return;
     if (ending !== "rejected" && !hasEnded(start.turn)) {
       start.turn = { ...start.turn, status: ending.status, completedAt: yield* DateTime.now };
     }
@@ -175,8 +176,9 @@ export const make = <InterruptError, ShowError>(session: {
 
   const show = (start: TurnStart) =>
     Effect.suspend(() => {
-      if (!isOpen(start) || start.turn === undefined || start.shown) return Effect.void;
-      start.shown = true;
+      if (!isOpen(start) || start.turn === undefined || start.untrack !== undefined)
+        return Effect.void;
+      start.untrack = session.track({ ...start, turn: start.turn });
       return store(start).pipe(Effect.andThen(interruptLater(start)));
     });
 
@@ -207,13 +209,6 @@ export const make = <InterruptError, ShowError>(session: {
       }
     },
 
-    outstanding: (providerThreadId: ProviderThreadId): ReadonlyArray<AbandonedTurn> =>
-      [...starts.values()].flatMap(({ turn, ...start }) =>
-        start.shown && turn !== undefined && start.providerThread.id === providerThreadId
-          ? [{ ...start, turn }]
-          : [],
-      ),
-
     during: <E>(input: StartInput, request: Effect.Effect<void, E>) =>
       Effect.suspend(() => {
         const start: TurnStart = {
@@ -227,7 +222,7 @@ export const make = <InterruptError, ShowError>(session: {
           turn: undefined,
           tries: 0,
           interrupting: false,
-          shown: false,
+          untrack: undefined,
         };
         starts.set(start.attemptId, start);
         return request.pipe(
@@ -285,7 +280,7 @@ export const make = <InterruptError, ShowError>(session: {
         Effect.forEach(
           [...starts.values()].filter(
             (start) =>
-              start.shown &&
+              start.untrack !== undefined &&
               !start.interrupting &&
               start.providerThread.id === providerThreadId &&
               start.turn?.id !== stopping,

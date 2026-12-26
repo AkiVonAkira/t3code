@@ -4249,11 +4249,9 @@ export const layerWithOptions = (
                         : Effect.void,
                     ),
                   ),
+                track: eventSink.trackAbandonedTurn,
                 store: (turn) => storeAbandonedTurn(input.providerSessionId, turn),
               });
-              yield* eventSink
-                .joinAbandonedTurns(turnStarts.outstanding)
-                .pipe(Scope.provide(sessionScope));
               const exposedRuntime = decorateRuntime(
                 runtime,
                 eventSubscribers,

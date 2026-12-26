@@ -260,6 +260,18 @@ describe("Spec: Provider start deadline", () => {
     );
   });
 
+  it.effect("skips roster lookups for sessions with no abandoned turn", () =>
+    Effect.gen(function* () {
+      const thread = Thread.ref("empty-roster");
+      using lookup = vi.spyOn(TurnStarts, "joinRoster");
+      yield* story(
+        Story.runningTurn(thread, "normal"),
+        Story.emit(Provider.turnCompleted(thread)),
+        Story.projection(thread, () => assert.equal(lookup.mock.calls.length, 0)),
+      );
+    }),
+  );
+
   it.effect("stores a late answer alongside the deadline failure until the turn ends", () => {
     const thread = Thread.ref("late-output");
     return earlyStory(
@@ -382,13 +394,12 @@ describe("Spec: Provider start deadline", () => {
   it.effect("drops a late turn at a server restart without continuing the thread for it", () =>
     Effect.gen(function* () {
       const thread = Thread.ref("unstoppable-restart");
-      const { make } = TurnStarts;
+      const { joinRoster } = TurnStarts;
       let restarted = false;
       // The harness keeps its memory over a restart, and a new process knows no starts.
-      using _make = vi.spyOn(TurnStarts, "make").mockImplementation((session) => {
-        const starts = make(session);
-        return { ...starts, outstanding: (id) => (restarted ? [] : starts.outstanding(id)) };
-      });
+      using _join = vi
+        .spyOn(TurnStarts, "joinRoster")
+        .mockImplementation((roster, turns) => joinRoster(roster, restarted ? [] : turns));
       yield* Story.make({
         name: "provider-start-early-restart",
         providers: { codex: { reportsTurnBeforeAnswer: true } },
