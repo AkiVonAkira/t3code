@@ -20328,7 +20328,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     // No run update follows a Stop that reaches a failed restart continuation before its retry
     // or a restart-cancelled run held open by a recovered question.
-    if (command.type === "thread.stop" || command.type === "run.interrupt") {
+    if (
+      command.type === "thread.stop" ||
+      command.type === "run.interrupt" ||
+      command.type === "message.dispatch"
+    ) {
       let stoppedRun = false;
       for (const { event } of committed.storedEvents) {
         if (event.type === "run-attempt.updated" && event.payload.status === "interrupted") {

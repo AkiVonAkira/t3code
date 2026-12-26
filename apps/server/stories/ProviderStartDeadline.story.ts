@@ -8,15 +8,13 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
-import {
-  isProviderStartUnansweredError,
-  PROVIDER_START_DEADLINE,
-  withStartDeadline,
-} from "../src/orchestration-v2/ProviderStartDeadline.ts";
+import * as ProviderStartDeadline from "../src/orchestration-v2/ProviderStartDeadline.ts";
 import { ThreadCommandExecutor } from "../src/orchestration-v2/ThreadCommandExecutor.ts";
 import * as TurnStarts from "../src/orchestration-v2/TurnStarts.ts";
 import { Provider, Story, type Steps, Thread } from "../testkit/story/Story.ts";
 
+const { isProviderStartUnansweredError, PROVIDER_START_DEADLINE, withStartDeadline } =
+  ProviderStartDeadline;
 const UNANSWERED = /did not answer within 20 minutes/;
 
 const failedUnanswered = ({ turnItems }: OrchestrationV2ThreadProjection) => {
@@ -394,6 +392,112 @@ describe("Spec: Provider start deadline", () => {
       );
     },
   );
+
+  it.effect(
+    "Stop keeps the final output and checkpoint when a terminal snapshot beats cancellation",
+    () =>
+      Effect.gen(function* () {
+        const thread = Thread.ref("stop-terminal-snapshot");
+        const resume = yield* Deferred.make<void>();
+        const awaitStart = ProviderStartDeadline.awaitStart;
+        let cancelling = false;
+        const pauseCancellation: typeof awaitStart = (request, scope, limit, onCancel) =>
+          awaitStart(
+            request,
+            scope,
+            limit,
+            Effect.gen(function* () {
+              cancelling = true;
+              yield* Deferred.await(resume);
+              yield* onCancel ?? Effect.void;
+            }),
+          );
+        using _start = vi
+          .spyOn(ProviderStartDeadline, "awaitStart")
+          .mockImplementation(pauseCancellation);
+        yield* earlyStory(
+          unanswered(thread),
+          Story.emit(Provider.turnRunning(thread)),
+          Story.when(Thread.stop(thread)),
+          Story.call(Provider.interruptTurn, { threadId: thread }),
+          Story.emit(Provider.turnEndedSnapshot(thread)),
+          Story.projection(thread, ({ providerTurns }) => {
+            Deferred.doneUnsafe(resume, Exit.void);
+            assert.isTrue(cancelling);
+            assert.equal(providerTurns[0]?.status, "interrupted");
+          }),
+          Story.advance("0 millis"),
+          Story.emit(Provider.noWait(Provider.assistantMessage(thread, "Last output"))),
+          Story.emit(Provider.noWait(Provider.turnInterrupted(thread))),
+          Story.runs(thread, ["interrupted"]),
+          Story.succeed(Provider.interruptTurn),
+          Story.projection(thread, ({ runs, messages, checkpoints }) => {
+            assert.deepEqual(
+              messages.filter((m) => m.role === "assistant").map((m) => m.text),
+              ["Last output"],
+            );
+            assert.equal(
+              checkpoints.find((c) => c.ordinalWithinScope === 1)?.id,
+              runs[0]!.checkpointId,
+            );
+            assert.deepEqual(checkpoints.map((c) => c.ordinalWithinScope).toSorted(), [0, 1]);
+          }),
+          Story.events(thread, (events) =>
+            assert.lengthOf(
+              events.filter(
+                (e) => e.type === "run-attempt.updated" && e.payload.status === "interrupted",
+              ),
+              1,
+            ),
+          ),
+        );
+      }),
+  );
+
+  it.effect("Stop on a newer turn preserves the pending retry of an abandoned turn", () => {
+    const thread = Thread.ref("retry-during-stop");
+    return earlyStory(
+      unanswered(thread),
+      Story.advance(PROVIDER_START_DEADLINE),
+      snapshot(thread),
+      interruptFails,
+      Story.when(Thread.send(thread, "Second request")),
+      Story.when(Thread.resumeQueue(thread)),
+      Story.call(Provider.interruptTurn),
+      Story.succeed(Provider.interruptTurn),
+      Story.turnStarts(thread, /Second request$/),
+      Story.advance("5 seconds"),
+      Story.when(Thread.stop(thread)),
+      Story.call(Provider.interruptTurn),
+      Story.call(Provider.interruptTurn),
+      Story.succeed(Provider.interruptTurn),
+      Story.succeed(Provider.interruptTurn),
+      Story.emit(Provider.turnInterrupted(thread)),
+      Story.advance("10 seconds"),
+      Story.call(Provider.interruptTurn, { threadId: thread, requestRuntimeRestart: undefined }),
+      Story.succeed(Provider.interruptTurn),
+      Story.emit(Provider.noWait(Provider.fromPreviousTurn(Provider.turnInterrupted(thread)))),
+      nothingLeft(thread),
+    );
+  });
+
+  it.effect("a replacement message stops an accepted start before its first snapshot", () => {
+    const thread = Thread.ref("stop-for-replacement");
+    return Story.make({
+      name: "stop-for-replacement",
+      providers: {
+        codex: { capabilities: { turns: { supportsSteeringByInterruptRestart: false } } },
+      },
+    })(
+      unanswered(thread),
+      Story.succeed(Provider.startTurn),
+      Story.when(Thread.restart(thread, "Replacement")),
+      Story.turnStarts(thread, /Replacement$/),
+      Story.runs(thread, ["interrupted", "running"]),
+      Story.emit(Provider.turnCompleted(thread)),
+      Story.browserFocus(thread, false),
+    );
+  });
 
   it.effect("keeps a late turn busy across the session idle timeout", () => {
     const thread = Thread.ref("late-idle");
