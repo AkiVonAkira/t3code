@@ -32,6 +32,7 @@ import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as TurnStarts from "./TurnStarts.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { adoptStepTurn } from "../workflows/WorkflowStore.ts";
 import {
@@ -1165,7 +1166,9 @@ export const make = Effect.gen(function* () {
           continue;
         }
         if (providerThread.ownerNodeId === null) {
-          for (const task of providerThread.pendingBackgroundTasks ?? []) {
+          // An abandoned turn is no work the agent has to start again.
+          for (const task of TurnStarts.joinRoster(providerThread.pendingBackgroundTasks, []) ??
+            []) {
             // A subagent already recorded covers the shells it started.
             if (
               cancelledBackgroundNativeIds.has(task.taskId) ||

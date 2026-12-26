@@ -1011,6 +1011,31 @@ export const ProviderEvents = {
       }),
     ),
 
+  /**
+   * The provider's whole roster, sent for the session instead of for a run. `namesTurn` adds the
+   * latest turn itself as one of the provider's tasks.
+   */
+  sessionRoster: (
+    threadId: ThreadId,
+    tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>,
+    { namesTurn = false } = {},
+  ): ProviderEventBuilder =>
+    builder(
+      threadId,
+      `session roster of ${tasks.length}${namesTurn ? " and the turn" : ""}`,
+      (turn, ctx) =>
+        ProviderEvents.backgroundTasks(threadId, [
+          ...tasks,
+          ...(namesTurn ? [{ taskId: turn.providerTurnId, kind: "background_task" as const }] : []),
+        ])
+          .build(turn, ctx)
+          .pipe(
+            Effect.map(({ events }) => ({
+              events: events.map((event) => ({ ...event, sessionScoped: true as const })),
+            })),
+          ),
+    ),
+
   /** Any turn item on the latest turn, such as a tool call, file change or answer. */
   turnItem: (threadId: ThreadId, item: StoryTurnItem) =>
     builder(

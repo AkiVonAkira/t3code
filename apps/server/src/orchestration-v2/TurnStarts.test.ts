@@ -19,7 +19,7 @@ it.effect("interrupts the turn of a start abandoned just after the provider answ
     const starts = TurnStarts.make({
       scope: yield* Effect.scope,
       interrupt: ({ providerTurnId }) => Effect.sync(() => interrupted.push(providerTurnId)),
-      show: () => Effect.void,
+      store: () => Effect.void,
     });
     const attemptId = RunAttemptId.make("attempt");
     const providerThreadId = ProviderThreadId.make("provider-thread");

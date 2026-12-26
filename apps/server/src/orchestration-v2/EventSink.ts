@@ -34,6 +34,7 @@ import * as PubSub from "effect/PubSub";
 import * as RcMap from "effect/RcMap";
 import * as Semaphore from "effect/Semaphore";
 import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
@@ -49,6 +50,7 @@ import * as EventStore from "./EventStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import * as TurnStarts from "./TurnStarts.ts";
 
 export class EventSinkWriteError extends Schema.TaggedError<EventSinkWriteError>()(
   "EventSinkWriteError",
@@ -104,6 +106,10 @@ type EffectCancellation = Omit<
 >;
 
 export interface EventSinkV2Shape {
+  /** Every roster stored while the scope is open is joined with the turns this returns. */
+  readonly joinAbandonedTurns: (
+    outstanding: TurnStarts.TurnStarts["outstanding"],
+  ) => Effect.Effect<void, never, Scope.Scope>;
   /** Items that are not provider snapshots, such as a consumer's own control items, never batch. */
   readonly consumeProviderEvents: <A extends { readonly type: string }, E, R, E2, R2>(
     source: Stream.Stream<A, E, R>,
@@ -690,6 +696,22 @@ const layerBase: Layer.Layer<
       };
     });
 
+    // Joined in the transaction that stores the roster: joined earlier, it could store a turn that
+    // has ended since, or miss one abandoned since.
+    const abandonedTurns = new Set<TurnStarts.TurnStarts["outstanding"]>();
+    const joinAbandonedTurns = (event: OrchestrationV2DomainEvent): OrchestrationV2DomainEvent => {
+      if (event.type !== "provider-thread.updated") return event;
+      const { pendingBackgroundTasks, ...payload } = event.payload;
+      const roster = TurnStarts.joinRoster(
+        pendingBackgroundTasks,
+        [...abandonedTurns].flatMap((outstanding) => outstanding(payload.id)),
+      );
+      return {
+        ...event,
+        payload: { ...payload, ...(roster && { pendingBackgroundTasks: roster }) },
+      };
+    };
+
     const normalizeEvents = (
       events: ReadonlyArray<OrchestrationV2DomainEvent>,
       moveTurnItemToEnd?: OrchestrationV2TurnItem["id"],
@@ -707,7 +729,7 @@ const layerBase: Layer.Layer<
         (input) =>
           Effect.gen(function* (): Effect.fn.Return<OrchestrationV2DomainEvent, unknown> {
             const event = yield* keepNewerContextUsage(
-              yield* keepRecordedAnswer(input),
+              yield* keepRecordedAnswer(joinAbandonedTurns(input)),
               keepStoredContextUsage,
             );
             if (event.type !== "turn-item.updated") return event;
@@ -1786,6 +1808,11 @@ const layerBase: Layer.Layer<
     );
 
     return EventSinkV2.of({
+      joinAbandonedTurns: (outstanding) =>
+        Effect.acquireRelease(
+          Effect.sync(() => abandonedTurns.add(outstanding)),
+          () => Effect.sync(() => abandonedTurns.delete(outstanding)),
+        ).pipe(Effect.asVoid),
       consumeProviderEvents: coordinator.consume,
       withProviderBatch,
       write: (input) =>

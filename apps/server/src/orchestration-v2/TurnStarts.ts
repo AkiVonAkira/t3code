@@ -1,4 +1,9 @@
-import type { ProviderThreadId, ProviderTurnId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  ProviderThreadId,
+  ProviderTurnId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2ProviderThread,
   OrchestrationV2ProviderTurn,
@@ -19,7 +24,7 @@ const SETTLE_MS = 15_000;
 
 type StartInput = Pick<
   ProviderAdapter.ProviderAdapterTurnInput,
-  "attemptId" | "threadId" | "runOrdinal" | "providerThread"
+  "attemptId" | "threadId" | "runId" | "runOrdinal" | "providerThread"
 >;
 
 interface TurnStart extends StartInput {
@@ -36,9 +41,35 @@ interface TurnStart extends StartInput {
 
 export interface AbandonedTurn {
   readonly threadId: ThreadId;
+  readonly runId: RunId;
   readonly providerThread: OrchestrationV2ProviderThread;
   readonly turn: OrchestrationV2ProviderTurn;
 }
+
+type Roster = OrchestrationV2ProviderThread["pendingBackgroundTasks"];
+
+const ABANDONED_TASK = "abandoned-turn:";
+
+/**
+ * What the provider reports plus the abandoned turns still running, each once. A roster can come
+ * back from its stored row, so entries this added earlier are replaced, not kept.
+ */
+export const joinRoster = (roster: Roster, abandoned: ReadonlyArray<AbandonedTurn>): Roster => {
+  const named = new Set(abandoned.flatMap(({ turn }) => [turn.id, turn.nativeTurnRef?.nativeId]));
+  const reported = roster?.filter(
+    (task) => !task.taskId.startsWith(ABANDONED_TASK) && !named.has(task.taskId),
+  );
+  if (abandoned.length === 0) return reported;
+  return [
+    ...(reported ?? []),
+    ...abandoned.map(({ turn, runId }) => ({
+      taskId: `${ABANDONED_TASK}${turn.id}`,
+      runId,
+      kind: "background_task" as const,
+      description: "A message that failed to start is still running",
+    })),
+  ];
+};
 
 const hasEnded = (turn: OrchestrationV2ProviderTurn) =>
   turn.status !== "pending" && turn.status !== "running";
@@ -54,26 +85,24 @@ export const make = <InterruptError, ShowError>(session: {
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly providerTurnId: ProviderTurnId;
   }) => Effect.Effect<void, InterruptError>;
-  /** Shows a turn nothing could interrupt as background work, which Stop ends, or takes it away. */
-  readonly show: (turn: AbandonedTurn, running: boolean) => Effect.Effect<void, ShowError>;
+  /** Stores the turn and its provider thread, whose roster is joined with `outstanding`. */
+  readonly store: (turn: AbandonedTurn) => Effect.Effect<void, ShowError>;
 }) => {
   const starts = new Map<StartInput["attemptId"], TurnStart>();
-  const showing = Semaphore.makeUnsafe(1);
+  const storing = Semaphore.makeUnsafe(1);
   const isOpen = (start: TurnStart) => starts.get(start.attemptId) === start;
 
-  /** Reads whether the start is open under the permit, so a late showing cannot outlast its end. */
-  const show = (start: TurnStart) =>
-    showing
+  /** Reads the turn under the permit, so a late write cannot put a running turn back. */
+  const store = (start: TurnStart) =>
+    storing
       .withPermit(
         Effect.suspend(() =>
-          start.turn === undefined
-            ? Effect.void
-            : session.show({ ...start, turn: start.turn }, isOpen(start)),
+          start.turn === undefined ? Effect.void : session.store({ ...start, turn: start.turn }),
         ),
       )
       .pipe(
         Effect.catchCause((cause) =>
-          Effect.logWarning("orchestration-v2.abandoned-turn-show-failed", {
+          Effect.logWarning("orchestration-v2.abandoned-turn-store-failed", {
             threadId: start.threadId,
             cause,
           }),
@@ -90,7 +119,7 @@ export const make = <InterruptError, ShowError>(session: {
     if (ending !== undefined && !hasEnded(start.turn)) {
       start.turn = { ...start.turn, status: ending.status, completedAt: yield* DateTime.now };
     }
-    yield* show(start);
+    yield* store(start);
   });
 
   const interrupt = Effect.fn("TurnStarts.interrupt")(function* (start: TurnStart) {
@@ -115,7 +144,7 @@ export const make = <InterruptError, ShowError>(session: {
     }
     start.quietUntil = (yield* Clock.currentTimeMillis) + SETTLE_MS;
     start.shown = true;
-    yield* show(start);
+    yield* store(start);
   });
   // Forked: the provider's answer to an interrupt arrives through the caller's event pump.
   const interruptLater = (start: TurnStart) =>
@@ -128,11 +157,20 @@ export const make = <InterruptError, ShowError>(session: {
   return {
     size: () => starts.size,
 
+    /** Turns nothing could interrupt. They show as background work, which Stop ends. */
+    outstanding: (providerThreadId: ProviderThreadId): ReadonlyArray<AbandonedTurn> =>
+      [...starts.values()].flatMap(({ turn, ...start }) =>
+        start.shown && turn !== undefined && start.providerThread.id === providerThreadId
+          ? [{ ...start, turn }]
+          : [],
+      ),
+
     during: <E>(input: StartInput, request: Effect.Effect<void, E>) =>
       Effect.suspend(() => {
         const start: TurnStart = {
           attemptId: input.attemptId,
           threadId: input.threadId,
+          runId: input.runId,
           runOrdinal: input.runOrdinal,
           providerThread: input.providerThread,
           abandoned: false,
@@ -207,10 +245,13 @@ export const make = <InterruptError, ShowError>(session: {
         ),
       ),
 
-    detach: (threadId: ThreadId) =>
+    /** Ends the starts of one thread, or of every thread when the session closes. */
+    detach: (threadId?: ThreadId) =>
       Effect.suspend(() =>
         Effect.forEach(
-          [...starts.values()].filter((start) => start.threadId === threadId),
+          [...starts.values()].filter(
+            (start) => threadId === undefined || start.threadId === threadId,
+          ),
           (start) => finish(start, { status: "interrupted" }),
           { discard: true },
         ),

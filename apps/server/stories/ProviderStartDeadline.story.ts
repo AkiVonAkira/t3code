@@ -213,6 +213,13 @@ describe("Spec: Provider start deadline", () => {
       snapshot(thread),
       Story.runs(thread, ["failed"]),
     ].flat();
+  const roster = (thread: ThreadId, tasks: ReadonlyArray<string>) =>
+    Story.projection(thread, ({ providerThreads }) => {
+      const ids = providerThreads[0]?.pendingBackgroundTasks?.map(({ taskId }) =>
+        taskId.startsWith("abandoned-turn:") ? "abandoned" : taskId,
+      );
+      assert.deepEqual(ids, tasks);
+    });
   const nothingLeft = (thread: ThreadId) =>
     Story.projection(thread, ({ providerThreads, providerTurns }) => {
       assert.isEmpty(providerThreads[0]?.pendingBackgroundTasks);
@@ -221,8 +228,16 @@ describe("Spec: Provider start deadline", () => {
 
   it.effect("shows a late turn no interrupt could end as background work that Stop reaches", () => {
     const thread = Thread.ref("unstoppable");
+    const server = { taskId: "dev-server", kind: "command" } as const;
     return earlyStory(
       unstoppable(thread),
+      // A provider snapshot replaces its own tasks and neither drops nor repeats the turn.
+      Story.emit(Provider.sessionRoster(thread, [])),
+      roster(thread, ["abandoned"]),
+      Story.emit(Provider.sessionRoster(thread, [server], { namesTurn: true })),
+      roster(thread, ["dev-server", "abandoned"]),
+      Story.emit(Provider.sessionRoster(thread, [])),
+      roster(thread, ["abandoned"]),
       Story.when(Thread.stop(thread)),
       Story.call(Provider.interruptTurn, { threadId: thread }),
       Story.succeed(Provider.interruptTurn),
@@ -231,6 +246,77 @@ describe("Spec: Provider start deadline", () => {
       nothingLeft(thread),
     );
   });
+
+  it.effect("takes a late turn off the background work when it ends by itself", () => {
+    const thread = Thread.ref("unstoppable-ends");
+    return earlyStory(
+      unstoppable(thread),
+      Story.emit(Provider.sessionRoster(thread, [{ taskId: "dev-server", kind: "command" }])),
+      Story.emit(Provider.noWait(Provider.turnCompleted(thread))),
+      roster(thread, ["dev-server"]),
+      Story.emit(Provider.sessionRoster(thread, [])),
+      nothingLeft(thread),
+    );
+  });
+
+  it.effect("takes a late turn off the background work when its thread detaches", () => {
+    const thread = Thread.ref("unstoppable-detached");
+    return earlyStory(
+      unstoppable(thread),
+      // Deleting stops the turn first, and here the provider never says that it ended.
+      Story.when(Thread.delete(thread)),
+      Story.call(Provider.interruptTurn, { threadId: thread }),
+      Story.succeed(Provider.interruptTurn),
+      Story.call(Provider.unloadThread, { threadId: thread }),
+      Story.succeed(Provider.unloadThread),
+      nothingLeft(thread),
+    );
+  });
+
+  it.effect("takes a late turn off the background work when its session ends", () => {
+    const thread = Thread.ref("unstoppable-released");
+    return earlyStory(
+      unstoppable(thread),
+      Story.emit(Provider.streamEnded(thread)),
+      nothingLeft(thread),
+      Story.runs(thread, ["failed"]),
+    );
+  });
+
+  it.effect("drops a late turn at a server restart without continuing the thread for it", () =>
+    Effect.gen(function* () {
+      const thread = Thread.ref("unstoppable-restart");
+      const { make } = TurnStarts;
+      let restarted = false;
+      // The harness keeps its memory over a restart, and a new process knows no starts.
+      using _make = vi.spyOn(TurnStarts, "make").mockImplementation((session) => {
+        const starts = make(session);
+        return { ...starts, outstanding: (id) => (restarted ? [] : starts.outstanding(id)) };
+      });
+      yield* Story.make({
+        name: "provider-start-early-restart",
+        providers: { codex: { reportsTurnBeforeAnswer: true } },
+        continueThreadsAfterServerUpdate: true,
+      })(
+        unstoppable(thread),
+        Story.when(Thread.send(thread, "Second request")),
+        Story.call(Provider.interruptTurn, { threadId: thread }),
+        Story.succeed(Provider.interruptTurn),
+        Story.turnStarts(thread, /Second request$/),
+        Story.emit(Provider.turnCompleted(thread)),
+        roster(thread, ["abandoned"]),
+        Story.projection(thread, () => {
+          restarted = true;
+        }),
+        Story.reconcile("startup"),
+        nothingLeft(thread),
+        Story.runs(thread, ["failed", "completed"]),
+        Story.projection(thread, ({ runs }) => {
+          assert.isUndefined(runs.at(-1)?.restartCancelledBackgroundWork);
+        }),
+      );
+    }),
+  );
 
   it.effect("never interrupts a newer turn for the late one, and Stop ends both", () => {
     const thread = Thread.ref("unstoppable-newer");

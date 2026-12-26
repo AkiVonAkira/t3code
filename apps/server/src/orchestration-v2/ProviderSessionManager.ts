@@ -1483,7 +1483,9 @@ export const layerWithOptions = (
                 taskIds: new Set(
                   (providerThread.pendingBackgroundTasks ?? []).map((task) => task.taskId),
                 ),
-                lostTasks: noteLostWork ? (providerThread.pendingBackgroundTasks ?? []) : [],
+                lostTasks: noteLostWork
+                  ? (TurnStarts.joinRoster(providerThread.pendingBackgroundTasks, []) ?? [])
+                  : [],
                 lostItems: noteLostWork
                   ? openItems.filter(
                       (item) =>
@@ -1573,31 +1575,15 @@ export const layerWithOptions = (
           return remaining.length === tasks.length ? undefined : remaining;
         });
 
-      const showAbandonedTurn = (
+      const storeAbandonedTurn = (
         providerSessionId: ProviderSessionId,
         { threadId, providerThread, turn }: TurnStarts.AbandonedTurn,
-        running: boolean,
-      ) => {
-        const taskId = `abandoned-turn:${turn.id}`;
-        return writeRosterEvents(
+      ) =>
+        writeRosterEvents(
           { threadId, providerSessionId, providerThreadId: providerThread.id },
-          (tasks) => {
-            const others = tasks.filter((task) => task.taskId !== taskId);
-            if (!running) return others;
-            return others.length < tasks.length
-              ? undefined
-              : [
-                  ...tasks,
-                  {
-                    taskId,
-                    kind: "background_task",
-                    description: "A message that failed to start is still running",
-                  },
-                ];
-          },
+          (tasks) => tasks,
           turn,
         );
-      };
 
       // Tool calls the dead process started never report an end either, and run finalization
       // keeps them open for a late result. Items started after the release belong to a
@@ -2076,6 +2062,8 @@ export const layerWithOptions = (
                     providerSessionId: input.providerSessionId,
                     reason: input.reason,
                   });
+                  // After a shutdown, startup recovery settles what is still stored.
+                  if (input.reason !== "server_shutdown") yield* entry.turnStarts.detach();
                   const records = {
                     entry,
                     reason: input.reason,
@@ -4248,8 +4236,11 @@ export const layerWithOptions = (
               const turnStarts = TurnStarts.make({
                 scope: sessionScope,
                 interrupt: interruptTurn,
-                show: (turn, running) => showAbandonedTurn(input.providerSessionId, turn, running),
+                store: (turn) => storeAbandonedTurn(input.providerSessionId, turn),
               });
+              yield* eventSink
+                .joinAbandonedTurns(turnStarts.outstanding)
+                .pipe(Scope.provide(sessionScope));
               const exposedRuntime = decorateRuntime(
                 runtime,
                 eventSubscribers,
