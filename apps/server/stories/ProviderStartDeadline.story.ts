@@ -242,6 +242,24 @@ describe("Spec: Provider start deadline", () => {
     );
   });
 
+  it.effect("Stop during an unanswered start owns the late turn until it ends", () => {
+    const thread = Thread.ref("late-stop");
+    return earlyStory(
+      unanswered(thread),
+      Story.when(Thread.stop(thread)),
+      Story.runs(thread, ["interrupted"]),
+      Story.browserFocus(thread, false),
+      snapshot(thread),
+      interruptFails,
+      roster(thread, ["abandoned"]),
+      Story.advance("15 seconds"),
+      Story.call(Provider.interruptTurn),
+      Story.succeed(Provider.interruptTurn),
+      Story.emit(Provider.noWait(Provider.turnInterrupted(thread))),
+      nothingLeft(thread),
+    );
+  });
+
   it.effect("stores a late answer alongside the deadline failure until the turn ends", () => {
     const thread = Thread.ref("late-output");
     return earlyStory(

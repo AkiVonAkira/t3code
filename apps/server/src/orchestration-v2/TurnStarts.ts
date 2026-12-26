@@ -235,8 +235,12 @@ export const make = <InterruptError, ShowError>(session: {
             start.requested = false;
             if (Exit.isSuccess(exit)) return Effect.void;
             // The provider may have read a request T3 stopped waiting for; a refused one is over.
-            const mayRun = Cause.hasInterruptsOnly(exit.cause) || start.turn !== undefined;
-            return start.abandoned && mayRun ? Effect.void : finish(start, "rejected");
+            if (
+              start.turn !== undefined ||
+              (start.abandoned && Cause.hasInterruptsOnly(exit.cause))
+            )
+              return Effect.void;
+            return finish(start, "rejected");
           }),
         );
       }),

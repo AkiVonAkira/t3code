@@ -2951,7 +2951,22 @@ export const layer: Layer.Layer<
             ),
           ),
         );
-        const { fiber: startFiber, exit: started } = yield* awaitStart(starting, scope);
+        const abandon = Effect.gen(function* () {
+          yield* input.session.abandonStart?.(input.attempt.id) ?? Effect.void;
+          yield* interruptWithin(providerEventFiber);
+        });
+        const openRootTurn = Ref.get(latestRootProviderTurn).pipe(
+          Effect.map((turn) =>
+            turn === null || isTerminalProviderTurnStatus(turn.status) ? null : turn,
+          ),
+        );
+        // If Stop saw the turn it interrupts it, and the consumer stores how it ends.
+        const { fiber: startFiber, exit: started } = yield* awaitStart(
+          starting,
+          scope,
+          undefined,
+          Effect.flatMap(openRootTurn, (turn) => (turn === null ? abandon : Effect.void)),
+        );
         if (Option.isSome(started)) return yield* started.value;
         // The provider works on this turn without having answered the request. Its events settle
         // the run, and the request still fails it if it ends in an error.
@@ -2963,11 +2978,6 @@ export const layer: Layer.Layer<
         });
         yield* launches.finish(input.attempt.id, false);
         const completedAt = yield* DateTime.now;
-        const openRootTurn = Ref.get(latestRootProviderTurn).pipe(
-          Effect.map((turn) =>
-            turn === null || isTerminalProviderTurnStatus(turn.status) ? null : turn,
-          ),
-        );
         // Stop plans under this lock from stored turns, so it either ended this run already or
         // finds it failed.
         const failed = yield* threadCommands
@@ -2981,8 +2991,7 @@ export const layer: Layer.Layer<
               if (!owned && (yield* openRootTurn) !== null) return false;
               // The provider may never end this turn, so nothing else would close the consumer.
               // From here on the session itself interrupts the turn, started already or late.
-              yield* input.session.abandonStart?.(input.attempt.id) ?? Effect.void;
-              yield* interruptWithin(providerEventFiber);
+              yield* abandon;
               if (!owned) return false;
               return yield* writeFailedStart(
                 makeProviderFailure({ cause: unanswered, class: "provider_error" }),

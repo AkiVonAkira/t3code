@@ -41,6 +41,7 @@ export const awaitStart = <A, E, R>(
   request: Effect.Effect<A, E, R>,
   scope: Scope.Scope,
   limit: Duration.Duration = PROVIDER_START_DEADLINE,
+  onCancel: Effect.Effect<void> = Effect.void,
 ) =>
   Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
@@ -51,7 +52,7 @@ export const awaitStart = <A, E, R>(
       );
       const exit: Option.Option<Exit.Exit<A, E>> = yield* restore(
         Fiber.await(fiber).pipe(Effect.timeoutOption(limit)),
-      ).pipe(Effect.onInterrupt(() => Fiber.interrupt(fiber)));
+      ).pipe(Effect.onInterrupt(() => onCancel.pipe(Effect.ensuring(Fiber.interrupt(fiber)))));
       return { fiber, exit };
     }),
   );
