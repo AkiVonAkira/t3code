@@ -22,6 +22,7 @@ import type {
   ServiceUpdateRecord,
 } from "./cloud/serviceProtocol.ts";
 import {
+  canReplaceDeferredTrial,
   compareExactServiceVersions,
   decodeServiceLauncherChildMessage,
   isExactServiceVersion,
@@ -1779,14 +1780,17 @@ export class Launcher {
     try {
       const selected = await readServiceState(this.#statePath);
       const restartPending = restartPendingPath(this.#baseDir);
-      // A local install that deferred its restart selects its version and leaves the marker;
-      // an update to exactly that version takes over the restart with the usual trial.
+      const awaited =
+        next.update?.status === "pending"
+          ? (await NodeFSP.readFile(restartPending, "utf8").catch(() => undefined))?.trim()
+          : undefined;
       const takesOverDeferredInstall =
         next.update?.status === "pending" &&
-        selected.update === undefined &&
-        selected.activeVersion === next.update.targetVersion &&
-        (await NodeFSP.readFile(restartPending, "utf8").catch(() => undefined))?.trim() ===
-          next.update.targetVersion;
+        ((selected.update === undefined &&
+          selected.activeVersion === next.update.targetVersion &&
+          awaited === selected.activeVersion) ||
+          (selected.activeVersion === next.activeVersion &&
+            canReplaceDeferredTrial(selected.update, awaited, next.update.targetVersion)));
       // Local installs replace the selection and clear its update record. An old
       // launcher must not restore its own selection when asked to update again.
       if (
@@ -1825,14 +1829,20 @@ export class Launcher {
       const release = await acquireServiceSelectionLock(this.#statePath);
       try {
         const selected = await readServiceState(this.#statePath);
-        const awaitedVersion = await NodeFSP.readFile(restartPending, "utf8").catch(
-          () => undefined,
-        );
-        const awaited = awaitedVersion?.trim();
-        if (
+        const awaited = (await readStateContents(restartPending))?.trim();
+        const current =
           selected.activeVersion === this.#state.activeVersion &&
           selected.update?.id === this.#state.update?.id &&
-          selected.update?.status === this.#state.update?.status &&
+          selected.update?.status === this.#state.update?.status;
+        if (
+          !current &&
+          this.#state.update?.status === "pending" &&
+          this.#state.update.requiresCommandReady
+        ) {
+          throw new Error("Service selection changed before the trial started.");
+        }
+        if (
+          current &&
           awaited !== undefined &&
           isExactServiceVersion(awaited) &&
           (compareExactServiceVersions(awaited, this.#state.activeVersion) <= 0 ||
@@ -1844,6 +1854,8 @@ export class Launcher {
         release();
       }
     } catch (error) {
+      if (this.#state.update?.status === "pending" && this.#state.update.requiresCommandReady)
+        throw error;
       process.stderr.write(
         `[service-launcher] Could not clear ${restartPending}: ${error instanceof Error ? error.message : String(error)}\n`,
       );

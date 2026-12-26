@@ -362,6 +362,29 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
 });
 
 it.layer(NodeServices.layer)("boot service install", (it) => {
+  it.effect.each(["1.2.4", "1.2.5"])(
+    "replaces a deferred local trial with %s until the launcher claims it",
+    (target) =>
+      Effect.gen(function* () {
+        const { service, fs, baseDir, statePath, makeService } = yield* makeHarness();
+        yield* service.install();
+        const first = yield* makeService(undefined, "1.2.4");
+        yield* first.install({ start: false });
+        const next = yield* makeService(undefined, target);
+        yield* next.install();
+        const selected = yield* fs.readFileString(statePath);
+        expect(parseServiceState(selected)).toMatchObject({
+          activeVersion: "1.2.3",
+          update: { status: "pending", targetVersion: target },
+        });
+        yield* fs.remove((yield* Path.Path).join(baseDir, "runtime", SERVICE_RESTART_PENDING_FILE));
+        expect((yield* next.install({ start: false }).pipe(Effect.flip))._tag).toBe(
+          "BootServiceUpdatePendingError",
+        );
+        expect(yield* fs.readFileString(statePath)).toBe(selected);
+      }),
+  );
+
   it.effect.each(["early exit", "prepared", "command-ready"] as const)(
     "trials a local switch through command readiness and recovers on restart (%s)",
     (stage) =>

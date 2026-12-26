@@ -222,6 +222,20 @@ function decodeServiceUpdate(value: unknown): ServiceUpdateRecord | undefined {
   return undefined;
 }
 
+/** Under the selection lock, the matching restart marker means no launcher has claimed this trial. */
+export function canReplaceDeferredTrial(
+  update: ServiceUpdateRecord | undefined,
+  awaited: string | undefined,
+  target: string,
+): boolean {
+  return (
+    update?.status === "pending" &&
+    update.requiresCommandReady === true &&
+    awaited === update.targetVersion &&
+    compareExactServiceVersions(target, awaited) >= 0
+  );
+}
+
 export function compareExactServiceVersions(left: string, right: string): number {
   const parse = (version: string) => {
     const withoutBuild = version.split("+", 1)[0] ?? version;

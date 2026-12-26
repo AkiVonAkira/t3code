@@ -47,6 +47,7 @@ import {
   SERVICE_RESTART_PENDING_FILE,
   SERVICE_STATE_FILE,
   SERVICE_UNIT_ENV,
+  canReplaceDeferredTrial,
   compareExactServiceVersions,
   decodeServiceUnit,
   disabledServiceTask,
@@ -1668,8 +1669,16 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
               : undefined;
             if (
               pendingUpdate !== undefined &&
-              (currentlyInstalled ||
-                pendingUpdate === null ||
+              (pendingUpdate === null ||
+                (currentlyInstalled &&
+                  !canReplaceDeferredTrial(
+                    pendingUpdate,
+                    yield* fs.readFileString(restartPendingPath).pipe(
+                      Effect.map((marker) => marker.trim()),
+                      Effect.orElseSucceed(() => undefined),
+                    ),
+                    input.cliVersion,
+                  )) ||
                 (yield* fs.exists(restoreMarkerPath(input.baseDir, pendingUpdate.id))))
             ) {
               const windows = platform === "win32";
