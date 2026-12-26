@@ -227,7 +227,7 @@ const settleQueue = TestClock.adjust("1 second").pipe(Effect.repeat({ times: 9 }
 
 /** Holds a gateway's model behind a usage limit. Only the server's own reads reach the source. */
 const withLimitedGateway = <E>(
-  resetIn: Duration.Input,
+  resetIn: Duration.Input | null,
   body: (input: {
     readonly hitLimit: (model: string, duration: Duration.Input | null) => Effect.Effect<void>;
     readonly send: (model: string) => Effect.Effect<number | "waiting" | "started">;
@@ -314,7 +314,7 @@ const withLimitedGateway = <E>(
           { timedRetries: new Map(), model },
         );
       yield* hitLimit(model, resetIn);
-      const resetAt = DateTime.toEpochMillis(DateTime.addDuration(failedAt, resetIn));
+      const resetAt = DateTime.toEpochMillis(DateTime.addDuration(failedAt, resetIn ?? 0));
       const scope = yield* Effect.scope;
       let sent = 0;
       const start = (model: string) =>
@@ -398,6 +398,36 @@ it.effect("Gemini and third-party quota holds retain separate deadlines and refi
       yield* TestClock.adjust("12 hours");
       assert.equal(yield* send(claude), "started");
     }),
+  ),
+);
+
+it.effect.each(["gemini-4-neon", "unresolved"])(
+  "retries %s after an undated limit when no quota source answers",
+  (model) =>
+    withLimitedGateway(
+      null,
+      ({ delegate }) =>
+        Effect.gen(function* () {
+          const outcome = yield* delegate;
+          assert.equal(yield* outcome, "waiting");
+          yield* TestClock.adjust("10 minutes");
+          assert.equal(yield* outcome, "started");
+        }),
+      { driverKind: "antigravity", model },
+    ),
+);
+
+it.effect("retries an unmapped quota at its reset without a quota source", () =>
+  withLimitedGateway(
+    "2 minutes",
+    ({ delegate }) =>
+      Effect.gen(function* () {
+        const outcome = yield* delegate;
+        assert.equal(yield* outcome, "waiting");
+        yield* TestClock.adjust("2 minutes");
+        assert.equal(yield* outcome, "started");
+      }),
+    { driverKind: "antigravity", model: "unresolved" },
   ),
 );
 
