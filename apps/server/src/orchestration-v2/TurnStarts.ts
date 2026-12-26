@@ -28,7 +28,7 @@ type StartInput = Pick<
 
 interface TurnStart extends StartInput {
   /** No run waits for this start any more. */
-  abandoned: boolean;
+  abandoned: false | Pick<ProviderAdapter.ProviderAdapterInterruptInput, "requestRuntimeRestart">;
   /** The provider has not answered the request yet. */
   requested: boolean;
   turn: OrchestrationV2ProviderTurn | undefined;
@@ -68,7 +68,7 @@ export const joinRoster = (roster: Roster, abandoned: ReadonlyArray<AbandonedTur
       runId,
       kind: "background_task" as const,
       description:
-        "A turn missed its start deadline and is still running. Stop it or resume the queue to continue.",
+        "A turn is still running after T3 Code stopped waiting for it. Stop it or resume the queue to continue.",
     })),
   ];
 };
@@ -84,10 +84,9 @@ const hasEnded = (turn: OrchestrationV2ProviderTurn) =>
 export const make = <InterruptError, ShowError>(session: {
   readonly scope: Scope.Scope;
   readonly release?: (input: StartInput, rejected: boolean) => Effect.Effect<void>;
-  readonly interrupt: (input: {
-    readonly providerThread: OrchestrationV2ProviderThread;
-    readonly providerTurnId: ProviderTurnId;
-  }) => Effect.Effect<void, InterruptError>;
+  readonly interrupt: (
+    input: ProviderAdapter.ProviderAdapterInterruptInput,
+  ) => Effect.Effect<void, InterruptError>;
   readonly track: (turn: AbandonedTurn) => () => void;
   readonly store: (turn: AbandonedTurn) => Effect.Effect<void, ShowError>;
 }) => {
@@ -146,7 +145,11 @@ export const make = <InterruptError, ShowError>(session: {
     start.interrupting = true;
     start.tries += 1;
     const exit = yield* session
-      .interrupt({ providerThread: start.providerThread, providerTurnId: turn.id })
+      .interrupt({
+        providerThread: start.providerThread,
+        providerTurnId: turn.id,
+        ...start.abandoned,
+      })
       .pipe(Effect.exit);
     if (!isOpen(start)) return;
     start.interrupting = false;
@@ -240,11 +243,14 @@ export const make = <InterruptError, ShowError>(session: {
         );
       }),
 
-    abandon: (attemptId: StartInput["attemptId"]) =>
+    abandon: (
+      attemptId: StartInput["attemptId"],
+      options?: { readonly requestRuntimeRestart: true },
+    ) =>
       Effect.suspend(() => {
         const start = starts.get(attemptId);
         if (start === undefined || start.abandoned) return Effect.void;
-        start.abandoned = true;
+        start.abandoned = options ?? {};
         abandoned.set(start.runId, start);
         if (start.turn !== undefined) return show(start);
         // An interrupted request may never produce a turn or a terminal event.

@@ -1523,6 +1523,13 @@ export const layer: Layer.Layer<
         // continuation. Unlike the root's, these must hold the stream past owner loss.
         const childSnapshotPendingWork = new Set<ProviderThreadId>();
         let rootTurnOwned: boolean | undefined;
+        let unregisterStop: (() => void) | undefined;
+        const closeSession = input.session.closeSessionOnStop
+          ? { requestRuntimeRestart: true as const }
+          : undefined;
+        const abandonStart = (stopped: boolean) =>
+          input.session.abandonStart?.(input.attempt.id, stopped ? closeSession : undefined) ??
+          Effect.void;
         // The provider has worked on the root turn. An adapter can announce a turn, and add its own
         // notices, before the provider takes the prompt.
         let providerWorked = false;
@@ -2388,20 +2395,22 @@ export const layer: Layer.Layer<
                 rootTurnOwned = yield* shouldStartProviderTurn().pipe(
                   Effect.orElseSucceed(() => true),
                 );
+                unregisterStop?.();
                 return stored;
               }),
             );
             if (!rootTurnOwned) {
               // Steering also supersedes an attempt. Only a recorded Stop should end its children.
-              const closeSession =
-                input.session.closeSessionOnStop === true &&
+              const stopped =
                 (yield* input.loadRunInterruptReason?.() ?? Effect.undefined) !== undefined;
+              if (stopped && input.session.abandonStart)
+                return yield* Effect.uninterruptible(abandonStart(true));
               yield* Ref.get(latestProviderThread).pipe(
                 Effect.flatMap((providerThread) =>
                   input.session.interruptTurn({
                     providerThread,
                     providerTurnId: startedRootTurn.id,
-                    ...(closeSession ? { requestRuntimeRestart: true } : {}),
+                    ...(stopped ? closeSession : undefined),
                   }),
                 ),
                 Effect.catchCauseIf(
@@ -2785,7 +2794,18 @@ export const layer: Layer.Layer<
         // Install the consumer's finalizers before Stop can interrupt startup. Once we
         // submit the turn, the consumer must outlive the startup worker.
         const prepared = yield* Effect.acquireUseRelease(
-          Effect.forkDetach(consumeEvents, { startImmediately: true }),
+          Effect.forkDetach(
+            Effect.withFiber((fiber) => {
+              unregisterStop = threadCommands.onStopBeforeTurn(
+                input.attempt.id,
+                Effect.suspend(() => abandonStart(true)).pipe(
+                  Effect.ensuring(interruptWithin(fiber)),
+                ),
+              );
+              return consumeEvents.pipe(Effect.ensuring(Effect.sync(unregisterStop)));
+            }),
+            { startImmediately: true },
+          ),
           (providerEventFiber) =>
             Effect.gen(function* () {
               yield* touchMcpCredential;
@@ -2953,7 +2973,10 @@ export const layer: Layer.Layer<
           ),
         );
         const abandon = Effect.gen(function* () {
-          yield* input.session.abandonStart?.(input.attempt.id) ?? Effect.void;
+          const stopped =
+            input.session.closeSessionOnStop === true &&
+            (yield* input.loadRunInterruptReason?.() ?? Effect.undefined) !== undefined;
+          yield* abandonStart(stopped);
           yield* interruptWithin(providerEventFiber);
         });
         const openRootTurn = Ref.get(latestRootProviderTurn).pipe(

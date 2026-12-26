@@ -17321,6 +17321,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       } satisfies PendingOrchestrationEffectV2,
       ...otherProviderInterrupts,
     ]);
+    // An adapter can report a turn before answering start. Its outbox row blocks the interrupt.
+    if (run.status === "running" && providerTurn.runAttemptId === run.activeAttemptId) {
+      return {
+        runId: run.id,
+        effectTypes: ["provider-turn.start", "provider-turn.restart"] as const,
+        reason: `Stop interrupted the start of run ${run.id}.`,
+      };
+    }
     return undefined;
   });
 
@@ -19289,6 +19297,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
       readonly effects: ReadonlyArray<PendingOrchestrationEffectV2>;
       readonly cancelUnsettledEffects?: {
+        readonly runId?: RunId;
         readonly threadIds?: ReadonlyArray<ThreadId>;
         readonly effectTypes: ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
         readonly reason: string;
@@ -19307,6 +19316,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const effects = yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]);
     let cancelUnsettledEffects:
       | {
+          readonly runId?: RunId;
           readonly threadIds?: ReadonlyArray<ThreadId>;
           readonly effectTypes: ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
           readonly reason: string;
@@ -20321,6 +20331,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (command.type === "thread.stop" || command.type === "run.interrupt") {
       let stoppedRun = false;
       for (const { event } of committed.storedEvents) {
+        if (event.type === "run-attempt.updated" && event.payload.status === "interrupted") {
+          const stop = threadDispatch.stopBeforeTurn(event.payload.id);
+          if (stop) yield* threadReactions.run(event.threadId, stop);
+        }
         if (
           event.type === "turn-item.updated" &&
           event.payload.type === "run_interrupt_request" &&
