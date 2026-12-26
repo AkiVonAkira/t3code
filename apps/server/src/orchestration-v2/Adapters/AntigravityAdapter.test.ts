@@ -1934,6 +1934,52 @@ describe("AntigravityAdapter work after the prompt ends", () => {
     }).pipe(Effect.provide(layerSession)),
   );
 
+  it.effect("keeps a woken turn open while the agent goes on after compacting its context", () =>
+    Effect.gen(function* () {
+      const profile = yield* makeAgyProfile("t3-agy-compact-");
+      const agy = yield* openRunningCommand(
+        { IsDaemon: true, WaitMsBeforeAsync: 500 },
+        { profileDirectory: profile.dir },
+      );
+      assert.equal((yield* agy.thread.turn("run checks")).terminal.status, "completed");
+      yield* agy.send(u.cmdDone(agy.command));
+      yield* agy.offers[0]!.dispatchIfCurrent!(Effect.void);
+      const woken = yield* agy.thread.startTurn("run checks", agy.continuation);
+      yield* agy.send(u.msg("Waiting for the baseline run to finish."));
+
+      // The usage update ends the compaction, not the reply, and the model is silent after it.
+      const steps = [
+        tStep(1, "SYSTEM_MESSAGE", "priority=MESSAGE_PRIORITY_HIGH task-1"),
+        tStep(2, "PLANNER_RESPONSE", undefined, { tool_calls: [{ name: "view_file" }] }),
+        tStep(3, "GENERIC", "baseline.json"),
+        tStep(4, "CHECKPOINT", "# Resuming from a compaction", { source: "SYSTEM" }),
+      ];
+      yield* profile.writeTranscript(SESSION_ID, steps);
+      yield* Queue.clear(agy.scheduledFinalizes);
+      yield* agy.send(AGY_USAGE);
+      assert.equal(yield* Queue.take(agy.scheduledFinalizes), "3000 millis");
+      yield* TestClock.adjust("3 seconds");
+      assert.equal(
+        yield* Effect.raceFirst(
+          Queue.take(agy.scheduledFinalizes),
+          woken.awaitTerminal().pipe(Effect.map((event) => event.status)),
+        ),
+        "2 minutes",
+      );
+
+      yield* TestClock.adjust("50 seconds");
+      yield* agy.send(u.msg("The baseline is 12 ms slower."));
+      yield* profile.writeTranscript(SESSION_ID, [
+        ...steps,
+        tStep(5, "PLANNER_RESPONSE", "The baseline is 12 ms slower."),
+      ]);
+      yield* agy.send(AGY_USAGE);
+      yield* TestClock.adjust("3 seconds");
+      assert.equal((yield* woken.awaitTerminal()).status, "completed");
+      assert.include(agy.harness.assistantText(woken), "The baseline is 12 ms slower.");
+    }).pipe(Effect.provide(layerSession)),
+  );
+
   it.effect("handles two parallel background commands finishing 500 ms apart", () =>
     Effect.gen(function* () {
       const profile = yield* makeAgyProfile("t3-agy-race-");

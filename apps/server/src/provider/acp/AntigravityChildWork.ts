@@ -1781,19 +1781,29 @@ async function readLastTranscriptLine(
   profileRoot: string,
   sessionId: string,
 ): Promise<typeof TranscriptLine.Type | undefined> {
+  return (await readLastTranscriptLines(profileRoot, sessionId, 1)).at(-1);
+}
+
+/** Up to `count` newest steps, oldest first; fewer when the capped tail does not hold them all. */
+async function readLastTranscriptLines(
+  profileRoot: string,
+  sessionId: string,
+  count: number,
+): Promise<ReadonlyArray<typeof TranscriptLine.Type | undefined>> {
   const transcript = await antigravityManagedPath(
     profileRoot,
     ["antigravity-acp", "brain", sessionId, ".system_generated", "logs", "transcript.jsonl"],
     "file",
   );
-  if (transcript === undefined) return undefined;
+  if (transcript === undefined) return [];
   const handle = await NodeFSP.open(
     transcript.path,
     NodeFS.constants.O_RDONLY | (NodeFS.constants.O_NOFOLLOW ?? 0),
   );
   try {
     const stat = await handle.stat();
-    if (!stat.isFile() || stat.size === 0) return undefined;
+    if (!stat.isFile() || stat.size === 0) return [];
+    let lines: ReadonlyArray<string> = [];
     for (const byteCap of [PENDING_REPLY_TAIL_BYTES, TRANSCRIPT_BYTE_CAP]) {
       const start = Math.max(0, stat.size - byteCap);
       const buffer = Buffer.alloc(stat.size - start);
@@ -1802,17 +1812,12 @@ async function readLastTranscriptLine(
       while (end > 0 && (buffer[end - 1] === 0x0a || buffer[end - 1] === 0x0d)) {
         end -= 1;
       }
-      if (end === 0) {
-        if (start === 0) return undefined;
-        continue;
-      }
-      const trimmed = buffer.subarray(0, end);
-      const lastNewline = trimmed.lastIndexOf(0x0a);
-      if (lastNewline === -1 && start > 0) continue;
-      const line = trimmed.toString("utf8", lastNewline + 1);
-      return Option.getOrUndefined(decodeTranscriptLine(line));
+      lines = end === 0 ? [] : buffer.toString("utf8", 0, end).split("\n");
+      // The first line of a tail that starts mid-file can be cut.
+      if (start > 0) lines = lines.slice(1);
+      if (lines.length >= count || start === 0) break;
     }
-    return undefined;
+    return lines.slice(-count).map((line) => Option.getOrUndefined(decodeTranscriptLine(line)));
   } finally {
     await handle.close();
   }
@@ -1928,7 +1933,8 @@ export const readAntigravityExecutedModel = Effect.fn("readAntigravityExecutedMo
 
 /**
  * True when `agy` has a high-priority wake queued in the session's inbox or already dequeued as
- * the trailing `SYSTEM_MESSAGE` step in `transcript.jsonl` with no `PLANNER_RESPONSE` yet.
+ * the trailing `SYSTEM_MESSAGE` step in `transcript.jsonl` with no `PLANNER_RESPONSE` yet, or when
+ * it compacted its context in the middle of a reply.
  * Fails closed when records are missing, linked, or unreadable.
  */
 export const readAntigravityPendingReply = Effect.fn("readAntigravityPendingReply")(
@@ -1938,7 +1944,18 @@ export const readAntigravityPendingReply = Effect.fn("readAntigravityPendingRepl
       const profileRoot = await antigravityProfileRoot(input.profileDirectory);
       if (profileRoot === undefined) return false;
       if (await hasUnreadWakingInboxMessage(profileRoot, input.sessionId)) return true;
-      const lastStep = await readLastTranscriptLine(profileRoot, input.sessionId);
+      const steps = await readLastTranscriptLines(profileRoot, input.sessionId, 2);
+      const lastStep = steps.at(-1);
+      if (lastStep?.type === "CHECKPOINT") {
+        const before = steps.at(-2);
+        // agy sends a usage update for the compaction itself, then goes on with the reply. Only a
+        // final answer owes no more, and a reply to a user's prompt is covered by the open prompt.
+        return (
+          before !== undefined &&
+          before.type !== "USER_INPUT" &&
+          (before.type !== "PLANNER_RESPONSE" || (before.tool_calls?.length ?? 0) > 0)
+        );
+      }
       if (lastStep === undefined || lastStep.type !== "SYSTEM_MESSAGE") return false;
       return (
         lastStep.content === undefined ||
