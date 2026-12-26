@@ -54,29 +54,105 @@ export function windowLimitsModel(
   return model !== null && scopeToken(model).includes(window.id.slice(SCOPED_WINDOW_PREFIX.length));
 }
 
+function limitingWindows(provider: ServerProvider | undefined) {
+  const windows = planUsageWindows(provider?.driver, provider?.usageLimits?.windows ?? []);
+  // Claude's monthly spend cap covers extra usage when the account has plan windows.
+  return provider?.driver === "claudeAgent" &&
+    windows.some((window) => window.id === "five_hour" || window.id === "seven_day")
+    ? windows.filter((window) => window.id !== "monthly_spend")
+    : windows;
+}
+
+function isSpent(window: ServerProviderUsageWindow, now: number) {
+  return (
+    window.overageAllowed !== true &&
+    (window.usedPercent ?? 0) >= 100 &&
+    (!window.resetsAt ||
+      !Number.isFinite(Date.parse(window.resetsAt)) ||
+      Date.parse(window.resetsAt) > now)
+  );
+}
+
+const isCursorAutoModel = (model: string) => /^(auto|default|grok|composer)/.test(model);
+
+export function quotaModel(provider: ServerProvider | undefined, model: string | undefined) {
+  return provider?.driver === "antigravity" && model
+    ? (provider.models.find((entry) => entry.aliases?.includes(model))?.slug ?? model)
+    : model;
+}
+
+export function antigravityQuotaPool(slug: string | undefined) {
+  if (!slug) return;
+  if (slug.startsWith("gemini-")) return "gemini";
+  if (/^(claude|gpt)-/.test(slug)) return "3p";
+  return undefined;
+}
+
+/** The windows that meter the model. Empty when the reading covers none of them. */
+function modelUsageWindows(provider: ServerProvider | undefined, model: string) {
+  const all = limitingWindows(provider);
+  const windows = all.filter(
+    ({ modelIds, providerIds }) =>
+      (modelIds === undefined || modelIds.includes(model)) &&
+      (providerIds === undefined || providerIds.includes(model.split("/")[0] ?? "")),
+  );
+  switch (provider?.driver) {
+    case "claudeAgent":
+      return windows.filter((window) => windowLimitsModel(window, model));
+    case "cursor": {
+      const split =
+        all.some(({ id }) => id === "apiPercentUsed") &&
+        all.some(({ id }) => id === "autoPercentUsed");
+      return windows.filter(
+        ({ id }) =>
+          id === "apiPercentUsed" ||
+          (id === "autoPercentUsed" && isCursorAutoModel(model)) ||
+          (id === "totalPercentUsed" && !split),
+      );
+    }
+    case "antigravity": {
+      // `agy usage` meters Gemini and Claude/GPT ("3p-") models in separate buckets.
+      // A saved default is an alias of the model the instance advertises as its default.
+      const family = antigravityQuotaPool(quotaModel(provider, model));
+      return windows.filter((window) => {
+        const pool = window.id.match(/^(gemini|3p)-/)?.[1];
+        return pool === undefined || family === undefined || pool === family;
+      });
+    }
+    case "opencode":
+      return windows.filter(
+        (window) => !window.id.startsWith("go_") || model.startsWith("opencode-go/"),
+      );
+    default:
+      return windows;
+  }
+}
+
+/** Whether the reading proves the model usable, unlike one that never covered its windows. */
+export function usageShowsRoom(provider: ServerProvider, now: number, model: string) {
+  const windows = modelUsageWindows(provider, model);
+  if (provider.driver === "antigravity") {
+    const pool = antigravityQuotaPool(quotaModel(provider, model));
+    // An unresolved alias can use either pool. A partial reading cannot clear its hold.
+    const pools = pool ? [pool] : ["gemini", "3p"];
+    return (
+      pools.every((id) =>
+        windows.some((window) => window.id.startsWith(`${id}-`) && window.usedPercent < 100),
+      ) && windows.every((window) => window.usedPercent < 100 || window.overageAllowed === true)
+    );
+  }
+  return (
+    windows.some((window) => !isSpent(window, now)) && !exhaustedUsageWindow(provider, now, model)
+  );
+}
+
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
   now: number,
   model?: string | null,
 ) {
-  const windows = planUsageWindows(provider?.driver, provider?.usageLimits?.windows ?? []);
-  // Claude's monthly spend cap covers extra usage when the account has plan windows.
-  const hasClaudePlanWindows =
-    provider?.driver === "claudeAgent" &&
-    windows.some((window) => window.id === "five_hour" || window.id === "seven_day");
-  const exhausted = windows.filter(
-    (window) =>
-      !(hasClaudePlanWindows && window.id === "monthly_spend") &&
-      window.overageAllowed !== true &&
-      (window.usedPercent ?? 0) >= 100 &&
-      (model == null || window.modelIds === undefined || window.modelIds.includes(model)) &&
-      (model == null ||
-        window.providerIds === undefined ||
-        window.providerIds.includes(model.split("/")[0] ?? "")) &&
-      (!window.resetsAt ||
-        !Number.isFinite(Date.parse(window.resetsAt)) ||
-        Date.parse(window.resetsAt) > now),
-  );
+  const windows = limitingWindows(provider);
+  const exhausted = windows.filter((window) => isSpent(window, now));
   if (model === undefined) return exhausted[0];
   // A null model asks when the first usable pool reopens for the account.
   // Within a pool, every exhausted window must reset before it is usable.
@@ -117,40 +193,12 @@ export function exhaustedUsageWindow(
         return limits[0];
     }
   }
-  switch (provider?.driver) {
-    case "claudeAgent":
-      return exhausted.find((window) => windowLimitsModel(window, model));
-    case "cursor": {
-      const api = exhausted.find((window) => window.id === "apiPercentUsed");
-      const auto = exhausted.find((window) => window.id === "autoPercentUsed");
-      const total =
-        !windows.some(({ id }) => id === "apiPercentUsed") ||
-        !windows.some(({ id }) => id === "autoPercentUsed")
-          ? exhausted.find((window) => window.id === "totalPercentUsed")
-          : undefined;
-      return total ?? (/^(auto|default|grok|composer)/.test(model) ? auto && api : api);
-    }
-    case "antigravity": {
-      // `agy usage` meters Gemini and Claude/GPT ("3p-") models in separate buckets.
-      // A saved default is an alias of the model the instance advertises as its default.
-      const slug = provider.models.find((entry) => entry.aliases?.includes(model))?.slug ?? model;
-      const family = slug.match(/^(gemini|claude|gpt)-/)?.[1];
-      return exhausted.find((window) => {
-        const pool = window.id.match(/^(gemini|3p)-/)?.[1];
-        return (
-          pool === undefined ||
-          family === undefined ||
-          (pool === "gemini") === (family === "gemini")
-        );
-      });
-    }
-    case "opencode":
-      return exhausted.find(
-        (window) => !window.id.startsWith("go_") || model.startsWith("opencode-go/"),
-      );
-    default:
-      return exhausted[0];
-  }
+  const spent = modelUsageWindows(provider, model).filter((window) => isSpent(window, now));
+  if (provider?.driver !== "cursor") return spent[0];
+  const api = spent.find((window) => window.id === "apiPercentUsed");
+  const auto = spent.find((window) => window.id === "autoPercentUsed");
+  const total = spent.find((window) => window.id === "totalPercentUsed");
+  return total ?? (isCursorAutoModel(model) ? auto && api : api);
 }
 
 export function resolveNewThreadModelSelection(input: {
