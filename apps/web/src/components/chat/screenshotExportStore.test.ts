@@ -3,6 +3,10 @@ import { describe, expect, it } from "vite-plus/test";
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
 import {
   buildScreenshotFilename,
+  closeScreenshotExport,
+  openScreenshotExport,
+  setScreenshotPreviewOpen,
+  useScreenshotExportStore,
   isSelectableScreenshotRow,
   orderSelectedScreenshotRows,
   resolveScreenshotCanvasScale,
@@ -37,6 +41,23 @@ function makeMessageRow(
 }
 
 describe("screenshotExportStore logic", () => {
+  it("starts a separate selection when exporting another thread", () => {
+    try {
+      openScreenshotExport("first", "a");
+      openScreenshotExport("first", "b");
+      expect(useScreenshotExportStore.getState().selectedRowIds).toEqual(["a", "b"]);
+      setScreenshotPreviewOpen(true);
+      openScreenshotExport("second");
+      expect(useScreenshotExportStore.getState()).toMatchObject({
+        selectedRowIds: [],
+        lastClickedRowId: null,
+        previewOpen: false,
+      });
+    } finally {
+      closeScreenshotExport();
+    }
+  });
+
   it("classifies selectable conversation bubbles and skips work rows", () => {
     expect(isSelectableScreenshotRow(makeMessageRow("u1", "user"))).toBe(true);
     expect(isSelectableScreenshotRow(makeMessageRow("a1", "assistant"))).toBe(true);

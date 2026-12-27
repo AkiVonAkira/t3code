@@ -2037,6 +2037,21 @@ describe("composerDraftStore per-model sticky options", () => {
     resetComposerDraftStore();
   });
 
+  it("remembers effort for another model without changing the open draft", () => {
+    const store = useComposerDraftStore.getState();
+    store.setModelSelection(threadRef, modelSelection(CODEX_DRIVER, "gpt-5.4"));
+    const draft = draftFor(threadId, TEST_ENVIRONMENT_ID);
+    const options = toSelections({ reasoningEffort: "high" });
+    store.rememberModelOptions(CODEX_INSTANCE, "gpt-5.3-codex", options);
+
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)).toEqual(draft);
+    expect(
+      useComposerDraftStore.getState().stickyOptionsByModelByProvider[CODEX_INSTANCE]?.[
+        "gpt-5.3-codex"
+      ],
+    ).toEqual(options);
+  });
+
   it("remembers sticky options per model and restores them on model switch", () => {
     const store = useComposerDraftStore.getState();
 

@@ -34,6 +34,17 @@ describe("createRecencyCycle", () => {
     expect(recency.step("b", ["a", "b", "c", "d"], 1)).toBe("d");
   });
 
+  it("ends a reverse cycle on window blur even if Ctrl is released elsewhere", () => {
+    const recency = createRecencyCycle();
+    const tabs = ["a", "b", "c"];
+    for (const key of tabs) recency.visit(key);
+    expect(recency.step("c", tabs, -1)).toBe("a");
+    window.dispatchEvent(new Event("blur"));
+    expect(recency.isCycling()).toBe(false);
+    expect(recency.step("a", tabs, 1)).toBe("c");
+    releaseCtrl();
+  });
+
   it("skips items that are gone and reaches unvisited ones after the recent ones", () => {
     const recency = createRecencyCycle();
     for (const key of ["a", "b", "c"]) recency.visit(key);

@@ -61,6 +61,7 @@ function claudeInstance(usageLimits: ServerProviderUsageLimits): ServerProvider 
 
 interface HubAccountInput {
   readonly id: string;
+  readonly email?: string;
   readonly driver?: ProviderDriverKind;
   readonly models?: readonly string[];
   readonly limits: ServerProviderUsageLimits;
@@ -79,6 +80,7 @@ function hub(
     checkedAt,
     accounts: accounts.map((account) => ({
       id: account.id,
+      ...(account.email ? { email: account.email } : {}),
       driver: account.driver ?? claude,
       ...(account.models ? { models: account.models } : {}),
       usageLimits: account.limits,
@@ -111,6 +113,25 @@ function shown(
 }
 
 describe("resolveThreadDetailsLimits", () => {
+  it("weights remaining thread quota by the capacities reported by its hub", () => {
+    const source = hub("Hub", [
+      { id: "a.json", email: "a", limits: limitsAt(100) },
+      { id: "b.json", email: "b", limits: limitsAt(0) },
+    ]);
+    const resolved = resolveThreadDetailsLimits(
+      instanceId,
+      null,
+      [claudeInstance(unsupported)],
+      [source],
+      now,
+      new Map([
+        ["claudeAgent:a", { plan: "Pro", capacity: 1 }],
+        ["claudeAgent:b", { plan: "Max", capacity: 5 }],
+      ]),
+    );
+    expect(resolved).toMatchObject({ kind: "pool", windows: [{ remainingPercent: 83 }] });
+  });
+
   it("pools only the accounts the hub routes the model to, even of another driver", () => {
     const sources = [
       hub("Hub", [
