@@ -25,7 +25,8 @@ import {
   resolvePullRequestState,
   reviewDecisionPresentation,
 } from "../pullRequest/pullRequestPresentation";
-import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { ThreadHoverCardTrigger } from "../ThreadHoverCard";
+import { PullRequestReadinessCard } from "../hoverCards/PullRequestReadinessCard";
 import { InlineButton } from "../ui/button";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import {
@@ -96,24 +97,9 @@ function WatchedPullRequest({
     ) : null;
   return (
     <div className={THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS}>
-      <SharedTooltipTrigger
+      <ThreadHoverCardTrigger
         {...BACKGROUND_WORK_TOOLTIP}
-        variant="glass"
-        label={
-          <div className="grid max-w-80 gap-1 text-left text-xs wrap-anywhere whitespace-normal">
-            <span className="font-medium">{title}</span>
-            <span className="text-muted-foreground">
-              {link.repository} #{link.number}
-              {pr.title ? ` · ${state.label}` : null}
-            </span>
-            {pr.baseBranch && pr.headBranch ? (
-              <span>
-                {pr.baseBranch} ← {pr.headBranch}
-              </span>
-            ) : null}
-            {pr.author ? <span className="text-muted-foreground">@{pr.author}</span> : null}
-          </div>
-        }
+        card={<PullRequestReadinessCard threadRef={threadRef} url={link.url} />}
         render={
           <ThreadDetailsControl
             part="inlinePrimary"
@@ -151,7 +137,7 @@ function WatchedPullRequest({
             {status ? <span className="truncate">{status}</span> : null}
           </span>
         </span>
-      </SharedTooltipTrigger>
+      </ThreadHoverCardTrigger>
       {checksState && reference ? (
         <PullRequestChecksPopover
           variant="count"

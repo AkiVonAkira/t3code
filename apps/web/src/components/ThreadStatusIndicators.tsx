@@ -6,7 +6,9 @@ import {
 } from "@t3tools/client-runtime/environment";
 import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { readRightPanelSheetLayout } from "~/hooks/useRightPanelSheetLayout";
+import { ThreadHoverCardTrigger } from "./ThreadHoverCard";
+import { TerminalListCard, openThreadTerminal } from "./hoverCards/TerminalListCard";
+import { PullRequestReadinessCard } from "./hoverCards/PullRequestReadinessCard";
 
 import { pullRequestDetailToVcsStatus } from "@t3tools/client-runtime/state/pull-requests";
 import {
@@ -61,8 +63,6 @@ import {
   preloadThreadPullRequestsPanel,
 } from "./chat/rightPanelSurfacePreload";
 import { Button } from "./ui/button";
-import { revealThreadTerminal } from "../lib/revealThreadTerminal";
-import { threadPopoutWindow } from "../threadPopoutStore";
 import { preloadThreadTerminalDrawer } from "./PersistentThreadTerminals";
 
 import { useEnvironmentQuery } from "../state/query";
@@ -109,7 +109,7 @@ export interface PrStatusIndicator {
   url: string;
 }
 
-export interface TerminalStatusIndicator {
+interface TerminalStatusIndicator {
   label: string;
   colorClass: string;
   pulse: boolean;
@@ -544,6 +544,7 @@ function resolveThreadPullRequestBadgePresentation(
 }
 
 export function ThreadPullRequestBadgeControl({
+  threadRef,
   render,
   badge,
   environmentId,
@@ -557,6 +558,7 @@ export function ThreadPullRequestBadgeControl({
   side,
 }: {
   render: ReactElement<{ render?: useRender.RenderProp }>;
+  threadRef?: ScopedThreadRef;
   badge: ThreadPullRequestBadge | null;
   environmentId: EnvironmentId;
   projectId: ProjectId | null;
@@ -573,6 +575,7 @@ export function ThreadPullRequestBadgeControl({
   if (presentation === null) return null;
   return (
     <PullRequestBadge
+      threadRef={threadRef}
       render={render}
       presentation={presentation}
       opensList={badge !== null && (badge.kind === "stack" || badge.others > 0)}
@@ -590,6 +593,7 @@ export function ThreadPullRequestBadgeControl({
 }
 
 function PullRequestBadge({
+  threadRef,
   render,
   presentation,
   opensList,
@@ -604,6 +608,7 @@ function PullRequestBadge({
   side,
 }: {
   render: ReactElement<{ render?: useRender.RenderProp }>;
+  threadRef: ScopedThreadRef | undefined;
   presentation: NonNullable<ReturnType<typeof resolveThreadPullRequestBadgePresentation>>;
   opensList: boolean;
   url: string | undefined;
@@ -644,6 +649,21 @@ function PullRequestBadge({
     <ThreadLinkBadge
       key={opensList ? "list" : "link"}
       control={control}
+      card={
+        threadRef && !opensList && url ? (
+          <a
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block rounded-sm hover:bg-accent"
+            onClick={onOpenPullRequest}
+          >
+            <PullRequestReadinessCard threadRef={threadRef} url={url}>
+              {status ? <PrStatusTooltipContent status={status} /> : null}
+            </PullRequestReadinessCard>
+          </a>
+        ) : null
+      }
       Icon={presentation.Icon}
       toneClassName={presentation.toneClassName}
       text={presentation.text}
@@ -675,6 +695,7 @@ function PullRequestBadge({
 type ThreadLinkBadgeSide = "top" | "right";
 
 function ThreadLinkBadge({
+  card,
   control,
   Icon,
   toneClassName,
@@ -683,6 +704,7 @@ function ThreadLinkBadge({
   side = "top",
   children,
 }: {
+  card?: ReactNode;
   control: ReactElement;
   Icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
   toneClassName: string;
@@ -692,6 +714,24 @@ function ThreadLinkBadge({
   side?: ThreadLinkBadgeSide | undefined;
   children: ReactNode;
 }) {
+  const badge = (
+    <span className={cn("contents font-normal text-xs tabular-nums", toneClassName)}>
+      <Icon aria-hidden className="size-3 shrink-0" />
+      <span className={cn("truncate", capText && "max-w-16")}>{text}</span>
+    </span>
+  );
+  if (card)
+    return (
+      <ThreadHoverCardTrigger
+        render={control}
+        side={side}
+        sideOffset={0}
+        holdPositionOnExit
+        card={card}
+      >
+        {badge}
+      </ThreadHoverCardTrigger>
+    );
   return (
     // The shared popup renders at the app root, so a right-click in it never reaches the row.
     <SharedTooltipTrigger
@@ -708,10 +748,7 @@ function ThreadLinkBadge({
         </div>
       }
     >
-      <span className={cn("contents font-normal text-xs tabular-nums", toneClassName)}>
-        <Icon aria-hidden className="size-3 shrink-0" />
-        <span className={cn("truncate", capText && "max-w-16")}>{text}</span>
-      </span>
+      {badge}
     </SharedTooltipTrigger>
   );
 }
@@ -1094,7 +1131,7 @@ export function resolveDisplayedThreadPrProvider(input: {
   return undefined;
 }
 
-export function terminalStatusFromRunningIds(
+function terminalStatusFromRunningIds(
   runningTerminalIds: ReadonlyArray<string>,
   resolve: MessageResolver = mSource,
 ): TerminalStatusIndicator | null {
@@ -1140,7 +1177,8 @@ export function ThreadTerminalStatusButton({
     },
   )}`;
   return (
-    <SharedTooltipTrigger
+    <ThreadHoverCardTrigger
+      interactive
       render={
         <button
           type="button"
@@ -1153,25 +1191,23 @@ export function ThreadTerminalStatusButton({
           onPointerEnter={preloadThreadTerminalDrawer}
           onFocus={preloadThreadTerminalDrawer}
           onPointerDown={(event) => event.stopPropagation()}
+          aria-keyshortcuts="Alt+ArrowDown"
           onKeyDown={(event) => event.stopPropagation()}
           onClick={(event) => {
             event.preventDefault();
             event.stopPropagation();
-            // A popped-out thread draws its drawer and panel in its own window.
-            revealThreadTerminal(threadRef, terminalId, {
-              sheetLayout: readRightPanelSheetLayout(threadPopoutWindow(threadRef) ?? window),
-            });
+            openThreadTerminal(threadRef, terminalId);
             onThreadActivate(threadRef);
           }}
         />
       }
-      label={label}
+      card={<TerminalListCard threadRef={threadRef} onThreadActivate={onThreadActivate} />}
     >
       <TerminalIcon
         className="size-3.5 motion-safe:animate-status-pulse"
         onAnimationStart={synchronizeTerminalPulse}
       />
-    </SharedTooltipTrigger>
+    </ThreadHoverCardTrigger>
   );
 }
 
@@ -1313,21 +1349,21 @@ export function ThreadRowLeadingStatus({ thread }: { thread: SidebarThreadSummar
       }
     >
       {prStatus && pr ? (
-        <SharedTooltipTrigger
+        <ThreadHoverCardTrigger
           render={
             <span
               aria-label={prStatus.tooltip}
               className={`inline-flex items-center justify-center ${prStatus.colorClass}`}
             />
           }
-          label={
-            <>
+          card={
+            <PullRequestReadinessCard threadRef={threadRef} url={pr.url}>
               <PrStatusTooltipContent status={prStatus} />
-            </>
+            </PullRequestReadinessCard>
           }
         >
           <ChangeRequestStatusIcon state={pr.state} isDraft={pr.isDraft} className="size-3" />
-        </SharedTooltipTrigger>
+        </ThreadHoverCardTrigger>
       ) : null}
       {pendingLink ? (
         <PullRequestGlyph.pullRequest
@@ -1370,7 +1406,8 @@ export function ThreadRowTrailingStatus({ thread }: { thread: SidebarThreadSumma
   return (
     <span className="inline-flex shrink-0 items-center gap-1.5">
       {terminalStatus ? (
-        <SharedTooltipTrigger
+        <ThreadHoverCardTrigger
+          interactive
           render={
             <span
               role="img"
@@ -1378,13 +1415,13 @@ export function ThreadRowTrailingStatus({ thread }: { thread: SidebarThreadSumma
               className={`inline-flex items-center justify-center ${terminalStatus.colorClass}`}
             />
           }
-          label={terminalStatus.label}
+          card={<TerminalListCard threadRef={scopeThreadRef(thread.environmentId, thread.id)} />}
         >
           <TerminalIcon
             className={`size-3 ${terminalStatus.pulse ? "motion-safe:animate-status-pulse" : ""}`}
             onAnimationStart={synchronizeTerminalPulse}
           />
-        </SharedTooltipTrigger>
+        </ThreadHoverCardTrigger>
       ) : null}
       {isRemoteThread ? (
         <SharedTooltipTrigger

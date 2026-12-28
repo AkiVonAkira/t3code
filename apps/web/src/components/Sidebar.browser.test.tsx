@@ -24,6 +24,10 @@ import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import { vcsEnvironment } from "../state/vcs";
+import { WatchedPullRequests } from "./chat/WatchedPullRequests";
+import { pullRequestWatchTaskId } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { useState } from "react";
@@ -41,6 +45,7 @@ import {
   readEnvironmentServerConfigLoaded,
   readThreadShell,
   useProjects,
+  useQuietThreadShell,
   useQuietThreadShells,
   useServerConfigEnvironmentIds,
 } from "../state/entities";
@@ -48,8 +53,12 @@ import { projectFaviconUrlAtom } from "../state/assets";
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { useEnvironmentIdentities } from "../state/environments";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
-import { useThreadRunningTerminalIds } from "../state/terminalSessions";
-import { useTerminalUiStateStore } from "../terminalUiStateStore";
+import {
+  useThreadRunningTerminalIds,
+  useKnownTerminalSessions,
+  selectKnownTerminalSessions,
+} from "../state/terminalSessions";
+import { useTerminalUiStateStore, selectThreadTerminalUiState } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
@@ -775,10 +784,10 @@ describe("sidebar render isolation", () => {
     const untouched = new Set(threads.slice(4).map((thread) => thread.id));
     const rendersOfUntouched = () =>
       vi
-        .mocked(useThreadRunningTerminalIds)
-        .mock.calls.filter(([ref]) => ref.threadId !== null && untouched.has(ref.threadId)).length;
+        .mocked(useQuietThreadShell)
+        .mock.calls.filter(([ref]) => ref !== null && untouched.has(ref.threadId)).length;
 
-    vi.mocked(useThreadRunningTerminalIds).mockClear();
+    vi.mocked(useQuietThreadShell).mockClear();
     await userEvent.keyboard("{ArrowDown}");
     await expect.element(results.nth(1)).toHaveAttribute("aria-selected", "true");
     // The first move renders the sidebar once, to lock the message order.
@@ -796,7 +805,7 @@ describe("sidebar render isolation", () => {
       0,
     );
 
-    vi.mocked(useThreadRunningTerminalIds).mockClear();
+    vi.mocked(useQuietThreadShell).mockClear();
     await userEvent.fill(search, "Thread");
     await expect.element(results.nth(0)).toHaveAttribute("aria-selected", "true");
     expect(rendersOfUntouched(), "redundant search result renders while typing").toBe(0);
@@ -1889,10 +1898,254 @@ describe("sidebar thread group rows", () => {
 });
 
 describe("sidebar thread hover card", () => {
+  const projectRow = project("relay");
+  const link = {
+    host: "github.com",
+    repository: "example/relay",
+    number: 412,
+    url: "https://github.com/example/relay/pull/412",
+    source: "manual",
+    linkedAt: "2026-01-01T00:00:00.000Z",
+    stack: null,
+    snapshot: {
+      state: "open",
+      title: "Resume after reconnect",
+      headBranch: "relay-reconnect",
+      baseBranch: "main",
+      isDraft: false,
+      updatedAt: null,
+      syncedAt: "2026-01-01T00:00:00.000Z",
+      additions: 184,
+      deletions: 37,
+      changedFiles: 6,
+      checksState: "pending",
+      reviewDecision: "approved",
+      mergeability: "conflicting",
+    },
+  } as const;
+  const thread: EnvironmentThreadShell = {
+    ...threadShell(projectRow.id, 0),
+    title: "Fix flaky relay reconnect",
+    branch: "relay-reconnect",
+    pullRequests: [link],
+    runningSubagentCount: 2,
+    modelSelection: {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-5.4",
+      options: [
+        { id: "effort", value: "high" },
+        { id: "fastMode", value: false },
+      ],
+    },
+    hasPendingApprovals: true,
+    blockedOnThreadWait: true,
+    goal: { objective: "Survive a Wi-Fi drop", status: "active" },
+  };
+  const threadRef = scopeThreadRef(thread.environmentId, thread.id);
+
+  function setup(stack: DisposableStack, row = thread) {
+    const settings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(settings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
+    vi.mocked(useQuietThreadShell).mockReturnValue(row);
+    vi.mocked(useQuietThreadShells).mockReturnValue([row]);
+    vi.mocked(useProjects).mockReturnValue([projectRow]);
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([row.environmentId]));
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: scopeProjectRef(row.environmentId, row.projectId),
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    stack.defer(() => {
+      vi.mocked(useQuietThreadShell).mockRestore();
+      vi.mocked(useQuietThreadShells).mockRestore();
+      vi.mocked(useProjects).mockRestore();
+      vi.mocked(useServerConfigEnvironmentIds).mockRestore();
+      vi.mocked(useThreadRouteTarget).mockRestore();
+      vi.mocked(useHandleNewThread).mockRestore();
+    });
+    return (
+      <SharedTooltipProvider>
+        <style>{appCss}</style>
+        <SidebarProvider>
+          <div className="flex w-64 flex-col">
+            <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+          </div>
+        </SidebarProvider>
+      </SharedTooltipProvider>
+    );
+  }
+
+  it("explains the wait and shows model options, goal and quick actions", async () => {
+    using stack = new DisposableStack();
+    await using _viewport = await useDesktopViewport();
+    await using screen = await render(setup(stack));
+    await userEvent.hover(screen.getByText(thread.title).first());
+    await expect.element(page.getByText("Waiting for 2 agents · Needs approval")).toBeVisible();
+    await expect.element(page.getByText(/high · Fast off/)).toBeVisible();
+    await expect.element(page.getByText("Goal: Survive a Wi-Fi drop")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Copy thread", exact: true }))
+      .toBeVisible();
+    const row = screen.getByTestId("sidebar-row-card");
+    await act(() => row.element().focus());
+    await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    await expect.element(page.getByRole("button", { name: "Copy thread branch" })).toHaveFocus();
+    await userEvent.keyboard("{Tab}");
+    await expect
+      .element(page.getByRole("button", { name: "Copy thread", exact: true }))
+      .toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(row).toHaveFocus();
+  });
+
+  it("shows a real provider error and a known usage limit reset", async () => {
+    using stack = new DisposableStack();
+    await using _viewport = await useDesktopViewport();
+    await using screen = await render(
+      setup(stack, {
+        ...thread,
+        hasPendingApprovals: false,
+        blockedOnThreadWait: false,
+        runningSubagentCount: 0,
+        runtime: {
+          status: "failed",
+          activeRunId: null,
+          providerInstanceId: thread.modelSelection.instanceId,
+          providerName: "Codex",
+          lastError: "Daily usage limit reached",
+          lastErrorClass: "usage_limit",
+          usageLimitResetAt: "2030-01-01T14:00:00.000Z",
+          updatedAt: thread.updatedAt,
+        },
+      }),
+    );
+    await userEvent.hover(screen.getByText(thread.title).first());
+    await expect.element(page.getByText("Daily usage limit reached")).toBeVisible();
+    await expect.element(page.getByText(/Resets /)).toBeVisible();
+  });
+
+  it("names the thread branch and the checked-out branch", async () => {
+    using _observer = stubGlobal("IntersectionObserver", undefined);
+    using stack = new DisposableStack();
+    await using _viewport = await useDesktopViewport();
+    const sidebar = setup(stack);
+    __setClientSettingsForTests({
+      ...getClientSettings(),
+      sidebarRowLayout: {
+        top: ["projectIcon", "projectName", "spacer", "time"],
+        middle: ["title"],
+        bottom: ["branch:compact", "spacer", "pullRequest"],
+      },
+    });
+    using _branch = vi
+      .spyOn(vcsEnvironment, "branch")
+      .mockReturnValue(Atom.make(AsyncResult.success({ refName: "main", isRepo: true })));
+    await using screen = await render(sidebar);
+    await userEvent.hover(screen.getByRole("img", { name: "relay-reconnect" }));
+    await expect.element(page.getByText("Branch differs")).toBeVisible();
+    await expect.element(page.getByText("main", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("relay-reconnect", { exact: true })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Copy thread branch" })).toBeVisible();
+  });
+
+  it.each(["badge", "watch"])(
+    "shows checks, review, conflicts and diff totals on the PR %s",
+    async (kind) => {
+      using stack = new DisposableStack();
+      await using _viewport = await useDesktopViewport();
+      const sidebar = setup(stack);
+      await using screen = await render(
+        kind === "badge" ? (
+          sidebar
+        ) : (
+          <SharedTooltipProvider>
+            <style>{appCss}</style>
+            <WatchedPullRequests
+              threadRef={threadRef}
+              tasks={[{ kind: "monitor", taskId: pullRequestWatchTaskId(link) }]}
+            />
+          </SharedTooltipProvider>
+        ),
+      );
+      await userEvent.hover(
+        kind === "badge"
+          ? screen.getByRole("link", { name: /PR #412/ })
+          : screen.getByText(link.snapshot.title),
+      );
+      await expect.element(page.getByText("Some checks haven't completed yet")).toBeVisible();
+      await expect.element(page.getByText("Approved", { exact: true })).toBeVisible();
+      await expect.element(page.getByText("Conflicts with main").last()).toBeVisible();
+      await expect.element(page.getByText("6 files")).toBeVisible();
+      await expect.element(page.getByText("+184").last()).toBeVisible();
+      await expect.element(page.getByText("-37").last()).toBeVisible();
+    },
+  );
+
+  it("lists running shells and opens the selected terminal", async () => {
+    using stack = new DisposableStack();
+    await using _viewport = await useDesktopViewport();
+    const first = {
+      threadId: thread.id,
+      terminalId: "term-1",
+      label: "vp run dev",
+      cwd: "/relay",
+      pid: 48211,
+      hasRunningSubprocess: true,
+      status: "running",
+      worktreePath: null,
+      exitCode: null,
+      exitSignal: null,
+      updatedAt: thread.updatedAt,
+    } as const;
+    const sessions = selectKnownTerminalSessions(
+      [
+        first,
+        {
+          ...first,
+          terminalId: "term-2",
+          label: "bash",
+          cwd: "/relay/apps/web",
+          pid: 48390,
+          hasRunningSubprocess: false,
+        },
+      ],
+      thread.environmentId,
+      thread.id,
+    );
+    vi.mocked(useThreadRunningTerminalIds).mockReturnValue(["term-1"]);
+    vi.mocked(useKnownTerminalSessions).mockReturnValue(sessions);
+    const previous = useTerminalUiStateStore.getState();
+    stack.defer(() => {
+      useTerminalUiStateStore.setState(previous);
+      vi.mocked(useKnownTerminalSessions).mockRestore();
+      vi.mocked(useThreadRunningTerminalIds).mockRestore();
+    });
+    await using screen = await render(setup(stack));
+    await userEvent.hover(screen.getByTestId("sidebar-terminal-status-thread-0"));
+    await expect.element(page.getByText("2 terminals running")).toBeVisible();
+    await expect.element(page.getByText("PID 48211")).toBeVisible();
+    await expect.element(page.getByText(/Has children/)).toBeVisible();
+    await expect.element(page.getByText("/relay/apps/web")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: /bash/ }));
+    expect(
+      selectThreadTerminalUiState(
+        useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
+        threadRef,
+      ).activeTerminalId,
+    ).toBe("term-2");
+  });
   it("lays a right-to-left machine name out right to left", async () => {
     using stack = new DisposableStack();
     const activeProject = project("active");
     const machineName = "حاسوب المكتب الرئيسي في الطابق الثاني";
+    vi.mocked(useQuietThreadShell).mockReturnValue(threadShell(activeProject.id, 0));
+    stack.defer(() => vi.mocked(useQuietThreadShell).mockRestore());
     vi.mocked(useProjects).mockReturnValue([activeProject]);
     vi.mocked(useQuietThreadShells).mockReturnValue([threadShell(activeProject.id, 0)]);
     vi.mocked(useEnvironmentIdentities).mockReturnValue([

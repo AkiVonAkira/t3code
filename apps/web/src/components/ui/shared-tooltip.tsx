@@ -396,33 +396,25 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
   });
 
   const activeAnchor = state?.open ? state.anchor : null;
-  const returnFocus = useRef<HTMLElement | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- links the focused trigger to the portaled action buttons while the card is open
-  useEffect(() => {
-    if (!activeAnchor || !state?.interactive) return;
-    const enter = (event: KeyboardEvent) => {
-      if (event.key !== "Tab" || event.shiftKey || event.defaultPrevented) return;
-      const button = popupRef.current?.querySelector<HTMLButtonElement>("button:enabled");
-      if (!button || !(event.target instanceof HTMLElement)) return;
-      returnFocus.current = event.target;
-      event.preventDefault();
-      button.focus();
-    };
-    activeAnchor.addEventListener("keydown", enter);
-    return () => {
-      activeAnchor.removeEventListener("keydown", enter);
-      returnFocus.current = null;
-    };
-  }, [activeAnchor, state?.interactive]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- links the active trigger DOM element to the shared tooltip popup via aria-describedby
   useEffect(() => {
     if (!activeAnchor) return;
+    const enterPopup = (event: KeyboardEvent) => {
+      if (event.target !== activeAnchor || !event.altKey || event.key !== "ArrowDown") return;
+      const action = popupRef.current?.querySelector<HTMLElement>("button:enabled, a[href]");
+      if (!action) return;
+      event.preventDefault();
+      event.stopPropagation();
+      action.focus();
+    };
+    if (state?.interactive) activeAnchor.addEventListener("keydown", enterPopup);
     setAriaDescribedBy(activeAnchor, popupId, true);
     return () => {
+      activeAnchor.removeEventListener("keydown", enterPopup);
       setAriaDescribedBy(activeAnchor, popupId, false);
       api.stopSafePolygon();
     };
-  }, [activeAnchor, api, popupId]);
+  }, [activeAnchor, api, popupId, state?.interactive]);
 
   return (
     <SharedTooltipContext value={api}>
@@ -438,25 +430,8 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
         >
           <TooltipPopup
             ref={popupRef}
+            interactive={state.interactive === true}
             id={popupId}
-            interactive={state.interactive ?? false}
-            onKeyDown={
-              state.interactive
-                ? (event) => {
-                    if (event.key !== "Escape" && event.key !== "Tab") return;
-                    const buttons = event.currentTarget.querySelectorAll("button:enabled");
-                    if (
-                      event.key === "Escape" ||
-                      (event.key === "Tab" &&
-                        event.target === buttons[event.shiftKey ? 0 : buttons.length - 1])
-                    ) {
-                      (returnFocus.current ?? state.anchor).focus();
-                      if (event.key === "Escape" || event.shiftKey) event.preventDefault();
-                      if (event.key === "Escape") api.dismiss(state.anchor);
-                    }
-                  }
-                : undefined
-            }
             anchor={state.positionAnchor ?? state.anchor}
             side={state.side ?? "top"}
             align={state.align ?? "center"}
@@ -470,6 +445,17 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
               if (event.ctrlKey || holdsSelection()) return;
               if (scrollsInside(event.currentTarget, event.target)) return;
               api.dismiss(state.anchor);
+            }}
+            onKeyDown={(event) => {
+              if (state.interactive && event.key === "Escape") {
+                event.stopPropagation();
+                state.anchor.focus({ preventScroll: true });
+                api.dismiss(state.anchor);
+              }
+            }}
+            onBlur={(event) => {
+              if (state.interactive && !event.currentTarget.contains(event.relatedTarget))
+                api.hide(state.anchor);
             }}
             onMouseEnter={() => api.holdOpen()}
             onMouseLeave={(event) => {
@@ -580,6 +566,7 @@ export function useSharedTooltip(
     // Keyboard focus shows it at once, as Base UI does.
     onFocus: (event) => {
       // A wrapper's handler sees focus bubble from the control inside it, so check the focused element.
+      if (content.interactive && event.target !== event.currentTarget) return;
       const focused = event.target instanceof Element ? event.target : event.currentTarget;
       if (enabled && focused.matches(":focus-visible")) {
         anchorRef.current = event.currentTarget;
@@ -663,7 +650,7 @@ export function SharedTooltipTrigger({
       side,
       collisionAvoidance,
       holdPositionOnExit,
-      selectable,
+      selectable: selectable || interactive,
       interactive,
       ...(align ? { align } : {}),
       ...(sideOffset === undefined ? {} : { sideOffset }),
