@@ -374,6 +374,7 @@ export async function openThreadPopout(
     if (ready === "closed" || cancelled || child.closed) return true;
     // The chat's file icons point at a sprite, which they find only in their own document.
     ready[0].ensurePierreIconSprite(child.document);
+    if (window.desktopBridge) ready[0].installDesktopEditMenu(child.document, window.desktopBridge);
     const popout: ThreadPopout = {
       key,
       name,

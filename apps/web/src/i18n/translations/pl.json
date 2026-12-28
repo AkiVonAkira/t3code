@@ -14311,5 +14311,10 @@
   "90b4f7b247511d54": "Skopiuj identyfikator wątku",
   "fe50b273069d5d9e": ["Uśpiony do ", ["time"]],
   "a7b31684626bd48e": ["Cel: ", ["goal"]],
-  "50afe6811d267db9": [["count", "plural", { "few": [["count"], " agenci działają"], "many": [["count"], " agentów działa"], "one": [["count"], " agent działa"], "other": [["count"], " agenta działa"] }]]
+  "50afe6811d267db9": [["count", "plural", { "few": [["count"], " agenci działają"], "many": [["count"], " agentów działa"], "one": [["count"], " agent działa"], "other": [["count"], " agenta działa"] }]],
+  "0c9c66175fc5f4f6": "Kopiuj adres e-mail",
+  "6b66a40eb1b6de36": "Wytnij",
+  "f1c4123bdda8f587": "Kopiuj",
+  "0b59c01867047580": "Wklej",
+  "20f78b8c8e6317c4": "Zaznacz wszystko"
 }

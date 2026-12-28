@@ -13681,5 +13681,10 @@
   "90b4f7b247511d54": "Thread-ID kopieren",
   "fe50b273069d5d9e": ["Zurückgestellt bis ", ["time"]],
   "a7b31684626bd48e": ["Ziel: ", ["goal"]],
-  "50afe6811d267db9": [["count", "plural", { "one": [["count"], " Agent läuft"], "other": [["count"], " Agenten laufen"] }]]
+  "50afe6811d267db9": [["count", "plural", { "one": [["count"], " Agent läuft"], "other": [["count"], " Agenten laufen"] }]],
+  "0c9c66175fc5f4f6": "E-Mail-Adresse kopieren",
+  "6b66a40eb1b6de36": "Ausschneiden",
+  "f1c4123bdda8f587": "Kopieren",
+  "0b59c01867047580": "Einfügen",
+  "20f78b8c8e6317c4": "Alles auswählen"
 }

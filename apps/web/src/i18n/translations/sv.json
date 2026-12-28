@@ -13159,5 +13159,10 @@
   "90b4f7b247511d54": "Kopiera tråd-ID",
   "fe50b273069d5d9e": ["Snoozad till ", ["time"]],
   "a7b31684626bd48e": ["Mål: ", ["goal"]],
-  "50afe6811d267db9": [["count", "plural", { "one": [["count"], " agent körs"], "other": [["count"], " agenter körs"] }]]
+  "50afe6811d267db9": [["count", "plural", { "one": [["count"], " agent körs"], "other": [["count"], " agenter körs"] }]],
+  "0c9c66175fc5f4f6": "Kopiera e-postadress",
+  "6b66a40eb1b6de36": "Klipp ut",
+  "f1c4123bdda8f587": "Kopiera",
+  "0b59c01867047580": "Klistra in",
+  "20f78b8c8e6317c4": "Markera allt"
 }

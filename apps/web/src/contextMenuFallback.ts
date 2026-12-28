@@ -193,6 +193,60 @@ const ICON_PATHS: Record<string, ReadonlyArray<{ tag: string; attrs: Record<stri
     { tag: "circle", attrs: { cx: "17", cy: "15", r: "3" } },
     { tag: "path", attrs: { d: "m21 19-1.9-1.9" } },
   ],
+  scissors: [
+    { tag: "circle", attrs: { cx: "6", cy: "6", r: "3" } },
+    { tag: "path", attrs: { d: "M8.12 8.12 12 12" } },
+    { tag: "path", attrs: { d: "M20 4 8.12 15.88" } },
+    { tag: "circle", attrs: { cx: "6", cy: "18", r: "3" } },
+    { tag: "path", attrs: { d: "M14.8 14.8 20 20" } },
+  ],
+  "clipboard-paste": [
+    { tag: "path", attrs: { d: "M11 14h10" } },
+    { tag: "path", attrs: { d: "M16 4h2a2 2 0 0 1 2 2v1.344" } },
+    { tag: "path", attrs: { d: "m17 18 4-4-4-4" } },
+    { tag: "path", attrs: { d: "M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 1.793-1.113" } },
+    { tag: "rect", attrs: { x: "8", y: "2", width: "8", height: "4", rx: "1" } },
+  ],
+  "text-select": [
+    { tag: "path", attrs: { d: "M5 3a2 2 0 0 0-2 2" } },
+    { tag: "path", attrs: { d: "M19 3a2 2 0 0 1 2 2" } },
+    { tag: "path", attrs: { d: "M21 19a2 2 0 0 1-2 2" } },
+    { tag: "path", attrs: { d: "M5 21a2 2 0 0 1-2-2" } },
+    { tag: "path", attrs: { d: "M9 3h1M14 3h1M9 21h1M14 21h1M3 9v1M3 14v1M21 9v1M21 14v1" } },
+    { tag: "path", attrs: { d: "M7 8h8M7 12h10M7 16h6" } },
+  ],
+  link: [
+    { tag: "path", attrs: { d: "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" } },
+    { tag: "path", attrs: { d: "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" } },
+  ],
+  mail: [
+    { tag: "path", attrs: { d: "m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7" } },
+    { tag: "rect", attrs: { x: "2", y: "4", width: "20", height: "16", rx: "2" } },
+  ],
+  "square-arrow-out-up-right": [
+    { tag: "path", attrs: { d: "M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6" } },
+    { tag: "path", attrs: { d: "m21 3-9 9" } },
+    { tag: "path", attrs: { d: "M15 3h6v6" } },
+  ],
+  "square-arrow-down-left": [
+    { tag: "rect", attrs: { width: "18", height: "18", x: "3", y: "3", rx: "2" } },
+    { tag: "path", attrs: { d: "m16 8-8 8" } },
+    { tag: "path", attrs: { d: "M16 16H8V8" } },
+  ],
+  forward: [
+    { tag: "path", attrs: { d: "m15 17 5-5-5-5" } },
+    { tag: "path", attrs: { d: "M4 18v-2a4 4 0 0 1 4-4h12" } },
+  ],
+  "folder-input": [
+    {
+      tag: "path",
+      attrs: {
+        d: "M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1",
+      },
+    },
+    { tag: "path", attrs: { d: "M2 13h10" } },
+    { tag: "path", attrs: { d: "m9 16 3-3-3-3" } },
+  ],
   trash: [
     { tag: "path", attrs: { d: "M3 6h18" } },
     { tag: "path", attrs: { d: "M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" } },

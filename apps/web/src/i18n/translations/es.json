@@ -13433,5 +13433,10 @@
   "90b4f7b247511d54": "Copiar ID del hilo",
   "fe50b273069d5d9e": ["Pospuesto hasta ", ["time"]],
   "a7b31684626bd48e": ["Objetivo: ", ["goal"]],
-  "50afe6811d267db9": [["count", "plural", { "one": [["count"], " agente en ejecución"], "other": [["count"], " agentes en ejecución"] }]]
+  "50afe6811d267db9": [["count", "plural", { "one": [["count"], " agente en ejecución"], "other": [["count"], " agentes en ejecución"] }]],
+  "0c9c66175fc5f4f6": "Copiar dirección de correo",
+  "6b66a40eb1b6de36": "Cortar",
+  "f1c4123bdda8f587": "Copiar",
+  "0b59c01867047580": "Pegar",
+  "20f78b8c8e6317c4": "Seleccionar todo"
 }

@@ -13387,5 +13387,10 @@
   "90b4f7b247511d54": "Copiar ID da thread",
   "fe50b273069d5d9e": ["Adiada até ", ["time"]],
   "a7b31684626bd48e": ["Objetivo: ", ["goal"]],
-  "50afe6811d267db9": [["count", "plural", { "one": [["count"], " agente em execução"], "other": [["count"], " agentes em execução"] }]]
+  "50afe6811d267db9": [["count", "plural", { "one": [["count"], " agente em execução"], "other": [["count"], " agentes em execução"] }]],
+  "0c9c66175fc5f4f6": "Copiar endereço de e-mail",
+  "6b66a40eb1b6de36": "Recortar",
+  "f1c4123bdda8f587": "Copiar",
+  "0b59c01867047580": "Colar",
+  "20f78b8c8e6317c4": "Selecionar tudo"
 }

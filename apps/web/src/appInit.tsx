@@ -61,6 +61,7 @@ import {
 } from "./hooks/useSettings";
 import { syncBrowserChromeTheme } from "./hooks/useTheme";
 import { startThreadVisitedMigration } from "./hooks/useThreadVisitedMigration";
+import { installDesktopEditMenu } from "./lib/desktopEditMenu";
 import { installDesktopPasteAsText } from "./lib/desktopPasteAsText";
 import { syncDocumentPinchZoomAttribute } from "./lib/pinchZoom";
 import {
@@ -322,6 +323,7 @@ export function startAppServices(): AppRouter {
 
   syncDocumentPinchZoomAttribute();
   installDesktopPasteAsText(window.desktopBridge, window);
+  if (window.desktopBridge) installDesktopEditMenu(document, window.desktopBridge);
   guardDomAgainstPageTranslation();
 
   startClientAppearance();
