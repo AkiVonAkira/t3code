@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -25,12 +26,9 @@ import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useClientSettings } from "~/hooks/useSettings";
 import { copyThreadReference } from "~/lib/copyThreadReference";
 import { useProject, useQuietThreadShell } from "~/state/entities";
-import {
-  useEnvironmentIdentities,
-  useEnvironmentMachineKind,
-  useEnvironmentProviders,
-} from "~/state/environments";
+import { useEnvironmentIdentities, useEnvironmentMachineKind } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
+import { environmentProvidersIgnoringCheckedAtAtom } from "~/state/server";
 import { useThreadRunningTerminalIds } from "~/state/terminalSessions";
 import { threadFamilies } from "~/state/threads";
 import { textDirection } from "~/textDirection";
@@ -127,37 +125,54 @@ export function SidebarThreadCard({
     (entry) => entry.environmentId === environmentId,
   );
   const machine = useEnvironmentMachineKind(environmentId);
-  const providers = useEnvironmentProviders().get(environmentId);
   const terminals = useThreadRunningTerminalIds(threadRef).length;
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const { copyToClipboard, isCopied } = useCopyToClipboard();
+  const selection = thread?.modelSelection ?? null;
+  const speed = selection?.options?.find(
+    ({ id }) => id === "serviceTier" || id === "speed" || id === "fastMode",
+  );
+  const providersAtom = environmentProvidersIgnoringCheckedAtAtom(environmentId);
+  const modelLabel = useAtomValue(providersAtom, (providers) => {
+    if (!selection) return "";
+    const provider = providers?.find((p) => p.instanceId === selection.instanceId);
+    const model = provider?.models.find((entry) => entry.slug === selection.model);
+    return model
+      ? getTriggerDisplayModelName(model, provider?.driver)
+      : formatModelSlugName(selection.model);
+  });
+  const effort = useAtomValue(providersAtom, (providers) => {
+    if (!selection) return null;
+    const provider = providers?.find((p) => p.instanceId === selection.instanceId);
+    const model = provider?.models.find((entry) => entry.slug === selection.model);
+    return formatSelectedEffort(selection, model?.capabilities?.optionDescriptors);
+  });
+  const speedDescriptorLabel = useAtomValue(providersAtom, (providers) => {
+    if (!selection || !speed || typeof speed.value === "boolean") return null;
+    const provider = providers?.find((p) => p.instanceId === selection.instanceId);
+    const model = provider?.models.find((entry) => entry.slug === selection.model);
+    const descriptor = model?.capabilities?.optionDescriptors?.find(({ id }) => id === speed.id);
+    return descriptor?.type === "select"
+      ? (descriptor.options.find((item) => item.id === speed.value)?.label ?? null)
+      : null;
+  });
+  const previousNames = useAtomValue(providersAtom, (providers) => {
+    if (!thread || !selection) return "";
+    return thread.providerInstanceHistory
+      .filter((id) => id !== selection.instanceId)
+      .map((id) => providers?.find((p) => p.instanceId === id)?.displayName ?? id)
+      .join(", ");
+  });
   if (!thread) return null;
   const formatTime = (date: string) =>
     formatUpcomingTimestamp(date, timestampFormat, now, undefined, m);
-  const selection = thread.modelSelection;
-  const provider = providers?.find((p) => p.instanceId === selection.instanceId);
-  const model = provider?.models.find((entry) => entry.slug === selection.model);
-  const modelLabel = model
-    ? getTriggerDisplayModelName(model, provider?.driver)
-    : formatModelSlugName(selection.model);
-  const descriptors = model?.capabilities?.optionDescriptors;
-  const effort = formatSelectedEffort(selection, descriptors);
-  const speed = selection.options?.find(
-    ({ id }) => id === "serviceTier" || id === "speed" || id === "fastMode",
-  );
-  const descriptor = descriptors?.find(({ id }) => id === speed?.id);
   const speedLabel =
     typeof speed?.value === "boolean"
       ? speed.value
         ? gt`Fast`
         : gt`Fast off`
-      : ((descriptor?.type === "select"
-          ? descriptor.options.find((item) => item.id === speed?.value)?.label
-          : null) ?? speed?.value);
+      : (speedDescriptorLabel ?? speed?.value);
   const count = thread.runningSubagentCount ?? 0;
-  const previous = thread.providerInstanceHistory
-    .filter((id) => id !== selection.instanceId)
-    .map((id) => providers?.find((p) => p.instanceId === id)?.displayName ?? id);
   const pr = thread.linkedPullRequest ?? thread.branchPullRequest;
   return (
     <ThreadHoverCard
@@ -250,10 +265,10 @@ export function SidebarThreadCard({
         </HoverCardRow>
       ) : null}
       <SidebarThreadHostPressureLine environmentId={environmentId} threadId={threadId} />
-      {previous.length ? (
+      {previousNames ? (
         <HoverCardRow
           icon={ArrowRightLeftIcon}
-        >{gt`Handed off from ${{ names: previous.join(", ") }}`}</HoverCardRow>
+        >{gt`Handed off from ${{ names: previousNames }}`}</HoverCardRow>
       ) : null}
       {terminals ? (
         <HoverCardRow

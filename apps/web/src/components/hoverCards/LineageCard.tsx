@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   isThreadPullRequestDismissed,
@@ -8,12 +9,10 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { FolderIcon, GitBranchIcon } from "lucide-react";
 import { useProject, useQuietThreadShell } from "~/state/entities";
-import {
-  useEnvironmentConnected,
-  useEnvironmentProvidersIgnoringCheckedAt,
-} from "~/state/environments";
+import { useEnvironmentConnected } from "~/state/environments";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { useEnvironmentQuery } from "~/state/query";
+import { providersIgnoringCheckedAtAtom } from "~/state/server";
 import { HoverCardFooter, HoverCardRow, ThreadHoverCard } from "../ThreadHoverCard";
 import { ThreadPullRequestsMiniList } from "../ThreadStatusIndicators";
 import { SubagentTooltipContent } from "../chat/SubagentTooltipContent";
@@ -39,7 +38,7 @@ export function LineageCard({
   );
   const thread = shell ?? family.data?.threads.find((candidate) => candidate.id === threadId);
   const project = useProject(thread ? scopeProjectRef(environmentId, thread.projectId) : null);
-  const providers = useEnvironmentProvidersIgnoringCheckedAt().get(environmentId);
+  const providers = useAtomValue(providersIgnoringCheckedAtAtom(environmentId));
   const footer = <HoverCardFooter>{hint}</HoverCardFooter>;
   if (!thread) {
     return (

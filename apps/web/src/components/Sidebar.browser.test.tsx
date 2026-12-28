@@ -46,6 +46,7 @@ import {
   readThreadShell,
   useProjects,
   useQuietThreadShell,
+  useQuietThreadShellSelector,
   useQuietThreadShells,
   useServerConfigEnvironmentIds,
 } from "../state/entities";
@@ -1948,6 +1949,7 @@ describe("sidebar thread hover card", () => {
     stack.defer(() => __setClientSettingsForTests(settings));
     __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
     vi.mocked(useQuietThreadShell).mockReturnValue(row);
+    vi.mocked(useQuietThreadShellSelector).mockImplementation((_ref, select) => select(row));
     vi.mocked(useQuietThreadShells).mockReturnValue([row]);
     vi.mocked(useProjects).mockReturnValue([projectRow]);
     vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([row.environmentId]));
@@ -1963,6 +1965,7 @@ describe("sidebar thread hover card", () => {
     });
     stack.defer(() => {
       vi.mocked(useQuietThreadShell).mockRestore();
+      vi.mocked(useQuietThreadShellSelector).mockRestore();
       vi.mocked(useQuietThreadShells).mockRestore();
       vi.mocked(useProjects).mockRestore();
       vi.mocked(useServerConfigEnvironmentIds).mockRestore();

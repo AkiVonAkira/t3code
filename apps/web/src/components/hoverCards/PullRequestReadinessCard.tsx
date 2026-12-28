@@ -4,7 +4,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { part, plural, useGT, useMessages } from "gt-react";
 import { FileDiffIcon, GitBranchIcon, CheckIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { useQuietThreadShell } from "~/state/entities";
+import { useQuietThreadShellSelector } from "~/state/entities";
 import { useLinkedThreadPullRequestSummary } from "~/state/pullRequests";
 import { HoverCardRow, ThreadHoverCard } from "../ThreadHoverCard";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
@@ -27,14 +27,13 @@ export function PullRequestReadinessCard({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const thread = useQuietThreadShell(threadRef);
-  const link = thread?.pullRequests.find((item) => item.url === url);
-  const ref = link ?? sourceControlClients.parseChangeRequestUrl(url)?.link ?? null;
-  const summary = useLinkedThreadPullRequestSummary(
-    threadRef.environmentId,
-    thread?.projectId ?? null,
-    ref,
+  const projectId = useQuietThreadShellSelector(threadRef, (thread) => thread?.projectId ?? null);
+  const link = useQuietThreadShellSelector(
+    threadRef,
+    (thread) => thread?.pullRequests.find((item) => item.url === url) ?? null,
   );
+  const ref = link ?? sourceControlClients.parseChangeRequestUrl(url)?.link ?? null;
+  const summary = useLinkedThreadPullRequestSummary(threadRef.environmentId, projectId, ref);
   const snapshot = link?.snapshot ?? null;
   const pr = summary ?? snapshot;
   if (!ref || !pr)

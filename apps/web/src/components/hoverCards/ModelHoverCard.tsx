@@ -33,15 +33,24 @@ export function ModelHoverCard() {
   const picker = use(ModelPickerContext);
   const gt = useGT();
   const m = useMessages();
-  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const environmentId = picker?.environmentId;
+  const envProviders = useAtomValue(
+    environmentPresentations.presentationsWithProvidersAtom,
+    (presentations) =>
+      environmentId ? (presentations.get(environmentId)?.serverConfig?.providers ?? null) : null,
+  );
+  const envSources = useAtomValue(
+    environmentPresentations.presentationsWithProvidersAtom,
+    (presentations) =>
+      environmentId
+        ? (presentations.get(environmentId)?.serverConfig?.usageLimitSources ?? null)
+        : null,
+  );
   const plans = useCachedAccountPlans();
   const now = Date.parse(`${useNowMinute()}:00Z`);
   if (!picker) return null;
-  const config = picker.environmentId
-    ? presentations.get(picker.environmentId)?.serverConfig
-    : null;
-  const providers = config?.providers ?? picker.instanceEntries.map((entry) => entry.snapshot);
-  const sources = config?.usageLimitSources ?? [];
+  const providers = envProviders ?? picker.instanceEntries.map((entry) => entry.snapshot);
+  const sources = envSources ?? [];
   const shortcut =
     picker.keybindings && shortcutLabelForCommand(picker.keybindings, "modelPicker.toggle");
   const active: ModelSelection = picker.composerSelection ?? {

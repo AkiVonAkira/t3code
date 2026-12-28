@@ -10,8 +10,9 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { hostPressureWarningKinds } from "@t3tools/contracts/resourceTelemetry";
 import { useGT, useMessages } from "gt-react";
 import { ArrowLeftRightIcon, BoxesIcon, CircleIcon } from "lucide-react";
-import { useEnvironment, useEnvironmentProvidersIgnoringCheckedAt } from "~/state/environments";
-import { environmentHostPressureAtom } from "~/state/presentation";
+import { environmentCatalog } from "~/connection/catalog";
+import { environmentHostPressureAtom, environmentPresentations } from "~/state/presentation";
+import { environmentProvidersIgnoringCheckedAtAtom } from "~/state/server";
 import { usePreparedConnection } from "~/state/session";
 import {
   HoverCardCallout,
@@ -31,17 +32,34 @@ export function MachineCard({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const environment = useEnvironment(environmentId);
+  const entry = useAtomValue(
+    environmentCatalog.catalogValueAtom,
+    (catalog) => catalog.entries.get(environmentId) ?? null,
+  );
+  const connection = useAtomValue(environmentPresentations.connectionAtom(environmentId));
   const prepared = usePreparedConnection(environmentId);
-  const pressure = useAtomValue(environmentHostPressureAtom).get(environmentId);
-  const providers = useEnvironmentProvidersIgnoringCheckedAt().get(environmentId);
-  const connected = environment?.connection.phase === "connected";
+  const warningKey = useAtomValue(environmentHostPressureAtom, (pressures) => {
+    const pressure = pressures.get(environmentId);
+    return pressure ? hostPressureWarningKinds(pressure).join(",") : "";
+  });
+  const providerCounts = useAtomValue(
+    environmentProvidersIgnoringCheckedAtAtom(environmentId),
+    (providers) => {
+      if (!providers) return null;
+      let ready = 0;
+      for (const provider of providers) {
+        if (provider.enabled && provider.status === "ready") ready += 1;
+      }
+      return `${ready}/${providers.length}`;
+    },
+  );
+  const connected = connection?.phase === "connected";
   const active = connected && prepared._tag === "Some" ? prepared.value : null;
-  const target = active?.target ?? environment?.entry.target;
+  const target = active?.target ?? entry?.target;
   const route =
-    environment &&
+    entry &&
     target &&
-    connectionRoutes(environment.entry).find(
+    connectionRoutes(entry).find(
       (candidate) => connectionRouteId(candidate.target) === connectionRouteId(target),
     );
   const transport =
@@ -55,13 +73,20 @@ export function MachineCard({
     target?._tag === "SshConnectionTarget"
       ? address
       : URL.parse(active?.httpBaseUrl ?? address ?? "")?.host;
-  const warnings = connected && pressure ? hostPressureWarningKinds(pressure) : [];
-  const ready = providers?.filter(
-    (provider) => provider.enabled && provider.status === "ready",
-  ).length;
+  const warnings =
+    connected && warningKey
+      ? (warningKey.split(",") as ReturnType<typeof hostPressureWarningKinds>)
+      : [];
+  const counts =
+    connected && providerCounts !== null
+      ? (() => {
+          const [readyText, totalText] = providerCounts.split("/");
+          return { ready: Number(readyText), total: Number(totalText) };
+        })()
+      : null;
   return (
     <ThreadHoverCard
-      title={environment?.label ?? label}
+      title={entry?.target.label ?? label}
       footer={hint && <HoverCardFooter>{hint}</HoverCardFooter>}
     >
       <HoverCardRow
@@ -69,9 +94,7 @@ export function MachineCard({
         tone={connected ? "success" : "muted"}
         trailing={target && transport}
       >
-        {environment
-          ? connectionStatusText(environment.connection, m)
-          : gt`Machine not in this app`}
+        {entry && connection ? connectionStatusText(connection, m) : gt`Machine not in this app`}
       </HoverCardRow>
       {host && (
         <HoverCardRow icon={ArrowLeftRightIcon}>
@@ -85,10 +108,10 @@ export function MachineCard({
           {m(hostPressureTitle(kind, null))}
         </HoverCardCallout>
       ))}
-      {connected && providers && ready !== undefined && (
+      {counts && (
         <HoverCardRow
           icon={BoxesIcon}
-        >{gt`${{ ready }} of ${{ total: providers.length }} providers ready`}</HoverCardRow>
+        >{gt`${{ ready: counts.ready }} of ${{ total: counts.total }} providers ready`}</HoverCardRow>
       )}
     </ThreadHoverCard>
   );

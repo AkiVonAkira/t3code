@@ -102,6 +102,47 @@ function isLikePlacement(a: SharedTooltipContent, b: SharedTooltipContent) {
   return a.side === b.side && a.align === b.align && a.variant === b.variant;
 }
 
+function sameShallowProp(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || a === null || typeof b !== "object" || b === null) return false;
+  if (isValidElement(a) || isValidElement(b)) return false;
+  if (
+    Object.getPrototypeOf(a) !== Object.prototype ||
+    Object.getPrototypeOf(b) !== Object.prototype
+  ) {
+    return false;
+  }
+  const aObj = a as Record<string, unknown>;
+  const bObj = b as Record<string, unknown>;
+  const keys = Object.keys(aObj);
+  if (keys.length !== Object.keys(bObj).length) return false;
+  for (const key of keys) {
+    if (!Object.prototype.hasOwnProperty.call(bObj, key) || !Object.is(aObj[key], bObj[key])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sameContentKey(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (!isValidElement(a) || !isValidElement(b)) return false;
+  if (a.type !== b.type || a.key !== b.key) return false;
+  const aProps = a.props as Record<string, unknown>;
+  const bProps = b.props as Record<string, unknown>;
+  const keys = Object.keys(aProps);
+  if (keys.length !== Object.keys(bProps).length) return false;
+  for (const key of keys) {
+    if (
+      !Object.prototype.hasOwnProperty.call(bProps, key) ||
+      !sameShallowProp(aProps[key], bProps[key])
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function createPositionAnchor(anchor: HTMLElement) {
   let rect: DOMRect | undefined;
   let frozen = false;
@@ -331,9 +372,9 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
           pending.current = { ...pending.current, ...content };
         }
         const active = current.current;
-        if (!active || active.anchor !== anchor) return;
+        if (!active || !active.open || active.anchor !== anchor) return;
         if (
-          active.contentKey === content.contentKey &&
+          sameContentKey(active.contentKey, content.contentKey) &&
           active.side === content.side &&
           active.align === content.align &&
           active.sideOffset === content.sideOffset &&
@@ -396,9 +437,19 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
   });
 
   const activeAnchor = state?.open ? state.anchor : null;
+  const interactiveAnchor = state?.open && state.interactive ? state.anchor : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- links the active trigger DOM element to the shared tooltip popup via aria-describedby
   useEffect(() => {
     if (!activeAnchor) return;
+    setAriaDescribedBy(activeAnchor, popupId, true);
+    return () => {
+      setAriaDescribedBy(activeAnchor, popupId, false);
+      api.stopSafePolygon();
+    };
+  }, [activeAnchor, api, popupId]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- binds Alt+ArrowDown keyboard entry on the active trigger only while an interactive card is open
+  useEffect(() => {
+    if (!interactiveAnchor) return;
     const enterPopup = (event: KeyboardEvent) => {
       const target = event.target;
       if (!event.altKey || event.key !== "ArrowDown" || !(target instanceof HTMLElement)) return;
@@ -409,14 +460,11 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
       event.stopPropagation();
       action.focus();
     };
-    if (state?.interactive) activeAnchor.addEventListener("keydown", enterPopup);
-    setAriaDescribedBy(activeAnchor, popupId, true);
+    interactiveAnchor.addEventListener("keydown", enterPopup);
     return () => {
-      activeAnchor.removeEventListener("keydown", enterPopup);
-      setAriaDescribedBy(activeAnchor, popupId, false);
-      api.stopSafePolygon();
+      interactiveAnchor.removeEventListener("keydown", enterPopup);
     };
-  }, [activeAnchor, api, popupId, state?.interactive]);
+  }, [interactiveAnchor]);
 
   return (
     <SharedTooltipContext value={api}>
