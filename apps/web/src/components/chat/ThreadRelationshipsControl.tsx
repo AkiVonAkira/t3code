@@ -5,6 +5,7 @@ import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { SectionHeaderStatus } from "../ui/collapsible-section-header";
 import { SubagentTooltipContent } from "./SubagentTooltipContent";
+import { SubagentTimelineTooltip } from "./V2LifecycleRow";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -419,16 +420,34 @@ function RemoteSubagentRow(props: {
             </span>
           </span>
         </TooltipTrigger>
-        <TooltipPopup side="left">
-          <LineageTooltipContent
+        <ThreadHoverCardPopup side="left">
+          <SubagentTimelineTooltip
+            parentRef={props.parentRef}
+            remote={remoteChild}
+            threadId={null}
             title={title}
-            hint={
-              opener?.mode === "linked"
-                ? gt`Read the thread on ${{ label: remoteChild.label }}`
-                : gt`Open on ${{ label: remoteChild.label }}`
+            providerInstanceId={props.agent.providerInstanceId}
+            origin={props.agent.origin}
+            driver={props.agent.driver}
+            model={props.agent.executedModel ?? props.agent.model}
+            modelSelection={props.agent.modelSelection}
+            status={status}
+            result={props.agent.result}
+            progress={props.agent.progress}
+            elapsed={
+              showElapsed ? (
+                <AgentElapsed environmentId={props.parentRef.environmentId} agent={timing} />
+              ) : null
+            }
+            footer={
+              <div className="border-t border-border/60 pt-2 pl-0.5 text-xs text-muted-foreground">
+                {opener?.mode === "linked"
+                  ? gt`Read the thread on ${{ label: remoteChild.label }}`
+                  : gt`Open on ${{ label: remoteChild.label }}`}
+              </div>
             }
           />
-        </TooltipPopup>
+        </ThreadHoverCardPopup>
       </Tooltip>
     </li>
   );

@@ -785,12 +785,25 @@ function SubagentTimelineLink(props: {
   );
 }
 
-function SubagentTimelineTooltip(
-  props: Parameters<typeof SubagentTimelineLink>[0] & {
-    hideActivity: boolean;
+export function SubagentTimelineTooltip(
+  props: Pick<
+    Parameters<typeof SubagentTimelineLink>[0],
+    | "parentRef"
+    | "remote"
+    | "providerInstanceId"
+    | "origin"
+    | "driver"
+    | "title"
+    | "result"
+    | "progress"
+    | "status"
+    | "threadId"
+  > & {
+    hideActivity?: boolean;
     model: string | null;
     modelSelection: OrchestrationV2Subagent["modelSelection"];
     elapsed: ReactNode;
+    footer?: ReactNode;
   },
 ) {
   const environmentId = props.parentRef.environmentId;
@@ -834,6 +847,7 @@ function SubagentTimelineTooltip(
       childThread={child}
       parentProject={parentProject ?? undefined}
       childProject={childProject ?? undefined}
+      footer={props.footer}
     />
   );
 }

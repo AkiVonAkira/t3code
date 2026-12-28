@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   threadTitles: {} as Record<string, string>,
   threadTitlesLookup: "settled" as "settled" | "pending" | "failed",
   archivedThreads: [] as unknown[],
+  providersAtom: {},
 }));
 
 vi.mock(import("../../state/query"), async (original) => ({
@@ -57,7 +58,12 @@ vi.mock(import("../../state/orchestration"), async (original) => {
 
 vi.mock(import("@effect/atom-react"), async (original) => ({
   ...(await original()),
-  useAtomValue: (() => false) as never,
+  useAtomValue: ((atom: unknown) => (atom === state.providersAtom ? [] : false)) as never,
+}));
+
+vi.mock(import("../../state/server"), async (original) => ({
+  ...(await original()),
+  providersIgnoringCheckedAtAtom: (() => state.providersAtom) as never,
 }));
 
 vi.mock(import("../../state/entities"), () => ({
@@ -79,6 +85,8 @@ vi.mock(import("../../state/entities"), () => ({
       ? []
       : [(state.projection as { thread: unknown }).thread, ...state.relatedShells]) as never,
   useProjects: (() => []) as never,
+  useThreadShell: (() => null) as never,
+  useProject: (() => null) as never,
   useHiddenThreadKeys: (() => new Set()) as never,
   useAnyEnvironmentHiding: (() => false) as never,
   useExcludedSubagentIds: () => null,
@@ -377,6 +385,58 @@ it("shows a queued follow-up to a linked-environment thread in that thread's one
   await expect.element(screen.getByText("Lineage · 1 running")).toBeVisible();
   // Previous agents stays collapsed, so every visible row is in the active group.
   expect(screen.getByRole("button", { name: /Remote work/ }).all()).toHaveLength(1);
+});
+
+it("shows a linked-environment task's model in its Lineage hover card", async () => {
+  setup();
+  const projection = makeThreadProjectionFixture();
+  const startedAt = DateTime.makeUnsafe("2026-12-17T12:45:00.000Z");
+  state.remoteShells.set("linked/remote-thread", { title: "Remote work" });
+  state.projection = {
+    ...projection,
+    subagents: [
+      {
+        id: NodeId.make("delegate"),
+        threadId: projection.thread.id,
+        runId: null,
+        parentNodeId: NodeId.make("parent"),
+        origin: "app_owned",
+        createdBy: "agent",
+        driver: "codex",
+        providerInstanceId: projection.thread.providerInstanceId,
+        providerThreadId: null,
+        childThreadId: null,
+        remoteChild: {
+          environmentId: EnvironmentId.make("linked"),
+          threadId: ThreadId.make("remote-thread"),
+          label: "Linked machine",
+        },
+        nativeTaskRef: null,
+        prompt: "delegate",
+        title: "Remote work",
+        model: "gpt-remote-test",
+        status: "running",
+        result: null,
+        startedAt,
+        completedAt: null,
+        updatedAt: startedAt,
+      },
+    ],
+  };
+  await using screen = await render(
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={projection.thread.id}
+      showLineage
+      showSideChats
+    />,
+  );
+  await screen.getByRole("button", { name: /Remote work/ }).hover();
+  await vi.waitFor(() => {
+    const popup = document.querySelector("[data-slot='tooltip-popup']")?.textContent ?? "";
+    expect(popup).toContain("gpt-remote-test");
+    expect(popup).toContain("Read the thread on Linked machine");
+  });
 });
 
 it("formats subagent tooltip previews as plain text and hides completion placeholders", async () => {
