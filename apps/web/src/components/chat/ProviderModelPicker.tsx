@@ -1,5 +1,6 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ANTIGRAVITY_DEFAULT_MODEL } from "@t3tools/contracts/model";
 import type { ProviderInstanceId, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { RegistryContext } from "@effect/atom-react";
@@ -37,6 +38,9 @@ import { shortcutLabelForCommand } from "../../keybindings";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { Tooltip, TooltipTrigger } from "../ui/tooltip";
+import { ThreadHoverCardPopup } from "../ThreadHoverCard";
+import { ModelHoverCard, ModelPickerContext } from "../hoverCards/ModelHoverCard";
 import { BackgroundThreadContext } from "./backgroundThread";
 
 const preparedDocuments = new WeakSet<Document>();
@@ -108,7 +112,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   workspaceCwd?: string | null;
   activeInstanceId: ProviderInstanceId;
   model: string;
-  selectedModels?: ReadonlyArray<{ instanceId: ProviderInstanceId; model: string }>;
+  composerSelection?: ModelSelection;
+  selectedModels?: ReadonlyArray<ModelSelection>;
   onToggleModel?: (instanceId: ProviderInstanceId, model: string) => void;
   lockedProvider: ProviderDriverKind | null;
   lockedContinuationGroupKey?: string | null;
@@ -436,7 +441,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     />
   );
 
-  return (
+  const popover = (
     <Popover
       open={isMenuOpen}
       onOpenChange={(open) => {
@@ -500,6 +505,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         render={
           <ComposerControl
             ref={triggerRef}
+            {...(props.isComposerOwned ? { render: <TooltipTrigger /> } : {})}
             aria-label={[
               props.settingLabel
                 ? gt`${{ label: props.settingLabel }}: ${{ value: chosenLabel }}`
@@ -645,5 +651,16 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         ) : null}
       </PopoverPopup>
     </Popover>
+  );
+  if (!props.isComposerOwned) return popover;
+  return (
+    <Tooltip disabled={isMenuOpen || props.disabled}>
+      {popover}
+      <ThreadHoverCardPopup>
+        <ModelPickerContext value={props}>
+          <ModelHoverCard />
+        </ModelPickerContext>
+      </ThreadHoverCardPopup>
+    </Tooltip>
   );
 });

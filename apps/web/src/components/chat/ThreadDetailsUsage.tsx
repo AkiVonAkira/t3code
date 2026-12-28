@@ -8,7 +8,6 @@ import type {
 } from "@t3tools/contracts/providerUsageLimits";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import {
-  type LimitPace,
   type LimitPoolMember,
   type LimitPoolWindow,
   paceOf,
@@ -42,8 +41,9 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collaps
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
 import { useAccountPlans } from "../usage/accountPlans";
-import { AccountChip, accountInitials } from "../usage/UsageLimitsPooled";
-import { saveUsagePagePreferences } from "../usage/usagePagePreferences";
+import { accountInitials, PACE_LABEL } from "../usage/limitDisplay";
+import { AccountChip } from "../usage/UsageLimitsPooled";
+import { openUsageLimits } from "../usage/usagePagePreferences";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
@@ -63,12 +63,6 @@ const CollapsedLimitGroups = Schema.Union([
   Schema.Record(Schema.String, Schema.Boolean),
 ]);
 
-const PACE_LABEL: Record<LimitPace, string> = {
-  ahead: msg("Ahead of pace"),
-  on: msg("On pace"),
-  under: msg("Under pace"),
-};
-
 export interface ThreadDetailsUsageInput {
   readonly providerInstanceId: ProviderInstanceId | null;
   readonly model: string | null;
@@ -83,10 +77,6 @@ function limitTone(left: number, ahead: boolean): UsageTone {
   if (left <= 10) return "error";
   if (left <= 20 || ahead) return "warning";
   return null;
-}
-
-function openUsageLimits() {
-  saveUsagePagePreferences({ metric: "limits" });
 }
 
 export function ThreadDetailsUsage({

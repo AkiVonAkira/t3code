@@ -296,6 +296,7 @@ export function ComposerModelPicker({
   return (
     <ProviderModelPicker
       {...pickerProps}
+      composerSelection={selectedModelSelection}
       {...(multipleModelsEnabled
         ? {
             ...(multipleModelSelections !== null

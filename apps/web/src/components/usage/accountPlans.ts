@@ -127,6 +127,10 @@ function useHubPlanReads() {
 /** Hub-reported plans keyed by `limitAccountPlanKey`, read once per set of hubs. */
 export function useAccountPlans(): ReadonlyMap<string, LimitAccountPlan> {
   useHubPlanReads();
+  return useCachedAccountPlans();
+}
+
+export function useCachedAccountPlans() {
   return useSyncExternalStore(subscribe, () => plans);
 }
 

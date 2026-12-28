@@ -2,6 +2,7 @@ import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import type { ProviderOptionSelection } from "@t3tools/contracts/model";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProviderModel } from "@t3tools/contracts/server";
+import { compileResolvedKeybindingsConfig } from "@t3tools/shared/keybindings";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import { useState } from "react";
 import { createPortal } from "react-dom";
@@ -331,4 +332,82 @@ it.each([
   } finally {
     await page.viewport(viewport.width, viewport.height);
   }
+});
+
+it("shows the next turn's models, traits, quota and rebound picker shortcut on hover", async () => {
+  const snapshot = effortEntries[0]!.snapshot;
+  const secondId = ProviderInstanceId.make("codex_spare");
+  const models = [
+    { ...effortModels[0]!, name: "GPT-5.5" },
+    { ...effortModels[1]!, name: "GPT-5.4" },
+  ];
+  const entries = deriveProviderInstanceEntries([
+    {
+      ...snapshot,
+      displayName: "Work Codex",
+      models,
+      usageLimits: {
+        checkedAt: snapshot.checkedAt,
+        windows: [{ id: "primary", label: "5h window", kind: "session", usedPercent: 9 }],
+      },
+    },
+    {
+      ...snapshot,
+      instanceId: secondId,
+      displayName: "Spare Codex",
+      models,
+      availability: "unavailable",
+    },
+  ]);
+  await using screen = await render(
+    <div className="flex min-h-screen items-center justify-center">
+      <ProviderModelPicker
+        isComposerOwned
+        environmentId={null}
+        activeInstanceId={instanceId}
+        model="original"
+        triggerDetail="Medium"
+        selectedModels={[
+          { instanceId, model: "original" },
+          {
+            instanceId: secondId,
+            model: "target",
+            options: [
+              { id: "effort", value: "high" },
+              { id: "fastMode", value: true },
+            ],
+          },
+        ]}
+        lockedProvider={null}
+        instanceEntries={entries}
+        keybindings={compileResolvedKeybindingsConfig([
+          { key: "ctrl+j", command: "modelPicker.toggle" },
+        ])}
+        modelOptionsByInstance={
+          new Map([
+            [instanceId, models],
+            [secondId, models],
+          ])
+        }
+        triggerAriaLabel="Choose model"
+        onInstanceModelChange={() => {}}
+      />
+    </div>,
+  );
+  const trigger = screen.getByRole("button", { name: /Choose model/ });
+  await trigger.hover();
+  await expect.element(page.getByText("Next turn runs on")).toBeVisible();
+  await expect.element(page.getByText("GPT-5.5", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("GPT-5.4", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Work Codex")).toBeVisible();
+  await expect.element(page.getByText("Medium", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("High Fast")).toBeVisible();
+  await expect.element(page.getByText("Available", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Spare Codex")).toBeVisible();
+  await expect.element(page.getByText("Unavailable", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("91%")).toBeVisible();
+  await expect.element(page.getByText(/Ctrl\+J|⌃J/)).toBeVisible();
+  await trigger.click();
+  await expect.element(page.getByPlaceholder("Search models...")).toBeVisible();
+  await expect.element(page.getByText("Next turn runs on")).not.toBeInTheDocument();
 });

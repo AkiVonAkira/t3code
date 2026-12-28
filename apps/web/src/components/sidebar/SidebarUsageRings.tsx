@@ -1,24 +1,12 @@
-import { useAtomValue } from "@effect/atom-react";
-import {
-  collectLimitAccounts,
-  collectLimitPools,
-  displayLimitWindows,
-  type LimitPool,
-  type LimitPoolWindow,
-  withAccountPlans,
-} from "@t3tools/shared/usageLimits";
-import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT, useMessages } from "gt-react";
-import { memo, useEffect, useState } from "react";
+import { useGT } from "gt-react";
+import { memo } from "react";
 
-import { environmentPresentations } from "../../state/presentation";
-import { providerDriverOrder, sortByProviderOrder } from "../../providerOrder";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { UsageHoverCard, focusLimitsButton } from "../hoverCards/UsageHoverCard";
 import { ClaudeAI, OpenAI } from "../Icons";
-import { providerClients } from "../settings/providerDriverMeta";
-import { useAccountPlans } from "../usage/accountPlans";
-import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { ThreadHoverCardTrigger } from "../ThreadHoverCard";
+import type { UsageSummary } from "./useSidebarUsage";
 import { SidebarMenuButton, SidebarMenuItem, useSidebarMobile } from "../ui/sidebar";
 
 // Lucide's own grid and circle (24 units, r=10, stroke 2), drawn at the footer's icon size, so
@@ -31,68 +19,6 @@ const CENTER = SIZE / 2;
 /** Degrees left empty at 3 and 9 o'clock so the two halves read as separate meters. */
 const GAP_DEG = 14;
 const HALF = Math.PI * RADIUS * ((180 - GAP_DEG) / 180);
-
-interface UsageSummary {
-  readonly driver: LimitPool["driver"];
-  readonly label: string;
-  readonly displayName: string;
-  readonly accentColor: string | undefined;
-  readonly session: LimitPoolWindow | undefined;
-  readonly weekly: LimitPoolWindow | undefined;
-}
-
-/** Antigravity reports Gemini and third-party pools side by side; only Gemini's is its own. */
-function relevantWindows(pool: LimitPool): readonly LimitPoolWindow[] {
-  const windows = displayLimitWindows(pool);
-  if (pool.driver !== "antigravity") return windows;
-  const gemini = windows.filter(
-    (window) =>
-      window.id.toLowerCase().startsWith("gemini") ||
-      window.label.toLowerCase().startsWith("gemini"),
-  );
-  return gemini.length > 0 ? gemini : windows;
-}
-
-function summarize(pool: LimitPool): UsageSummary | null {
-  const windows = relevantWindows(pool);
-  const session = windows.find((window) => window.kind === "session");
-  const weekly = windows.find((window) => window.kind === "weekly");
-  if (!session && !weekly) return null;
-  const label = providerClients.get(pool.driver)?.label ?? String(pool.driver);
-  const account = pool.accounts[0];
-  return {
-    driver: pool.driver,
-    label,
-    displayName: account?.displayName ?? label,
-    accentColor: account?.accentColor,
-    session,
-    weekly,
-  };
-}
-
-/** Providers with a session or weekly limit, recomputed live; `now` ticks once a minute. */
-export function useSidebarUsage(): {
-  readonly summaries: readonly UsageSummary[];
-  readonly now: number;
-} {
-  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
-  const plans = useAccountPlans();
-  const [now, setNow] = useState(() => Date.now());
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a minute timer keeps reset countdowns current while mounted
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 60_000);
-    return () => window.clearInterval(id);
-  }, []);
-  const summaries = sortByProviderOrder(
-    collectLimitPools(withAccountPlans(collectLimitAccounts(presentations), plans), now),
-    providerDriverOrder(presentations),
-    (pool) => pool.driver,
-  ).flatMap((pool) => {
-    const summary = summarize(pool);
-    return summary ? [summary] : [];
-  });
-  return { summaries, now };
-}
 
 /** Half-circle arc starting at 9 o'clock, going over the top (`top`) or under the bottom. */
 function halfPath(top: boolean): string {
@@ -122,31 +48,6 @@ function Half({ d, remaining }: { readonly d: string; readonly remaining: number
         />
       ) : null}
     </>
-  );
-}
-
-function Row({
-  name,
-  window,
-  now,
-}: {
-  readonly name: string;
-  readonly window: LimitPoolWindow | undefined;
-  readonly now: number;
-}) {
-  const gt = useGT();
-  const m = useMessages();
-  if (!window) return null;
-  const reset = window.members
-    .map((member) => member.window)
-    .filter((candidate) => candidate.resetsAt !== undefined)
-    .sort((a, b) => Date.parse(a.resetsAt ?? "") - Date.parse(b.resetsAt ?? ""))[0];
-  const resetText = reset ? formatResetsIn(reset, now, m, "in") : null;
-  return (
-    <div className="tabular-nums">
-      {name} · {gt`${{ remaining: Math.round(window.remainingPercent) }}% left`}
-      {resetText ? <span className="text-muted-foreground"> · {resetText}</span> : null}
-    </div>
   );
 }
 
@@ -187,29 +88,24 @@ function ProviderMark({ summary }: { readonly summary: UsageSummary }) {
 
 const UsageRing = memo(function UsageRing({
   summary,
-  now,
   onOpen,
 }: {
   readonly summary: UsageSummary;
-  readonly now: number;
   readonly onOpen: () => void;
 }) {
   const gt = useGT();
   const { session, weekly } = summary;
   return (
-    <SharedTooltipTrigger
+    <ThreadHoverCardTrigger
       side="top"
-      label={
-        <div className="flex flex-col gap-0.5 text-left">
-          <div className="font-medium">{summary.label}</div>
-          <Row name={gt`Session`} window={session} now={now} />
-          <Row name={gt`Weekly`} window={weekly} now={now} />
-        </div>
-      }
+      align="center"
+      selectable
+      card={<UsageHoverCard driver={summary.driver} onOpen={onOpen} />}
       render={
         <SidebarMenuButton
           aria-label={gt`${{ provider: summary.label }} usage`}
           onClick={onOpen}
+          onKeyDown={focusLimitsButton}
           size="icon"
         />
       }
@@ -219,17 +115,15 @@ const UsageRing = memo(function UsageRing({
         <Half d={BOTTOM} remaining={weekly ? weekly.remainingPercent : null} />
         <ProviderMark summary={summary} />
       </svg>
-    </SharedTooltipTrigger>
+    </ThreadHoverCardTrigger>
   );
 });
 
 /** ChatGPT-style meters: the top half is the session window, the bottom half the weekly one. */
 export const SidebarUsageRings = memo(function SidebarUsageRings({
   summaries,
-  now,
 }: {
   readonly summaries: readonly UsageSummary[];
-  readonly now: number;
 }) {
   const navigate = useNavigate();
   const { isMobile, setOpenMobile } = useSidebarMobile();
@@ -242,7 +136,7 @@ export const SidebarUsageRings = memo(function SidebarUsageRings({
   return (
     <SidebarMenuItem data-sidebar-usage-rings="" className="ms-auto flex shrink-0 items-center">
       {summaries.map((summary) => (
-        <UsageRing key={summary.driver} summary={summary} now={now} onOpen={openUsage} />
+        <UsageRing key={summary.driver} summary={summary} onOpen={openUsage} />
       ))}
     </SidebarMenuItem>
   );

@@ -36,3 +36,7 @@ export function saveUsagePagePreferences(patch: Partial<UsagePagePreferences>): 
     { keepRejected: true },
   );
 }
+
+export function openUsageLimits() {
+  saveUsagePagePreferences({ metric: "limits" });
+}

@@ -47,7 +47,8 @@ import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { IssueGlyph } from "../issue/issuePresentation";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
-import { SidebarUsageRings, useSidebarUsage } from "./SidebarUsageRings";
+import { SidebarUsageRings } from "./SidebarUsageRings";
+import { useSidebarUsage } from "./useSidebarUsage";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
@@ -364,7 +365,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
         </>
       )}
       <SidebarThreadUndoNotice />
-      {isOnUtilityPage ? null : <SidebarUsageRings summaries={usage.summaries} now={usage.now} />}
+      {isOnUtilityPage ? null : <SidebarUsageRings summaries={usage.summaries} />}
       <SidebarHostPressureWarning />
       <SidebarUpdatePill />
     </SidebarMenu>

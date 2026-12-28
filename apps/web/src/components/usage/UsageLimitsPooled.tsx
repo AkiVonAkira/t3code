@@ -85,6 +85,7 @@ import {
   useUsagePromotions,
   type UsagePromotion,
 } from "./accountPlans";
+import { accountInitials, accountShortName, bankedResets } from "./limitDisplay";
 import type { LimitsLayout } from "./usagePagePreferences";
 import { useHubResets, withHubResetPresentations } from "./hubResets";
 import { PaceSlot, ResetCreditDialog, barColor, usePaceMark, useResetCredit } from "./UsageLimits";
@@ -96,15 +97,6 @@ import {
   formatResetsIn,
   resetCreditChoices,
 } from "@t3tools/shared/usageLimitsCopy";
-
-export function accountInitials(email: string): string {
-  const [local = "", domain = ""] = email.split("@");
-  return `${local[0] ?? ""}${domain[0] ?? ""}`.toUpperCase() || "?";
-}
-
-function accountShortName(account: LimitAccount): string {
-  return account.displayName ?? (account.email ? accountInitials(account.email) : account.driver);
-}
 
 function accountHue(email: string): number {
   let hash = 0;
@@ -620,10 +612,6 @@ function planCounts(accounts: readonly LimitAccount[]): [string, number][] {
   return [...counts]
     .map(([plan, count]): [string, number] => [plan.split(" ").slice(shared).join(" "), count])
     .toSorted((a, b) => b[1] - a[1]);
-}
-
-function bankedResets(account: LimitAccount): number {
-  return account.limits.resetCredits?.availableCount ?? 0;
 }
 
 function useBankedResetsLabel() {
