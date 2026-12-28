@@ -51,6 +51,7 @@ interface SharedTooltipContent {
   readonly className?: string;
   /** Its text is there to be copied: a press in the popup or a selection keeps it open. */
   readonly selectable?: boolean;
+  readonly interactive?: boolean;
 }
 
 interface SharedTooltipState extends SharedTooltipContent {
@@ -338,7 +339,8 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
           active.sideOffset === content.sideOffset &&
           active.collisionAvoidance === content.collisionAvoidance &&
           active.variant === content.variant &&
-          active.className === content.className
+          active.className === content.className &&
+          active.interactive === content.interactive
         ) {
           return;
         }
@@ -347,7 +349,7 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
       hide,
       blur(anchor, next) {
         const intoPopup = next instanceof Node && popupRef.current?.contains(next) === true;
-        if (intoPopup && current.current?.selectable) return;
+        if (intoPopup && (current.current?.selectable || current.current?.interactive)) return;
         // A menu moves focus to the item under the pointer, which blurs the trigger it just left.
         const guard = safePolygon.current;
         if (
@@ -394,6 +396,24 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
   });
 
   const activeAnchor = state?.open ? state.anchor : null;
+  const returnFocus = useRef<HTMLElement | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- links the focused trigger to the portaled action buttons while the card is open
+  useEffect(() => {
+    if (!activeAnchor || !state?.interactive) return;
+    const enter = (event: KeyboardEvent) => {
+      if (event.key !== "Tab" || event.shiftKey || event.defaultPrevented) return;
+      const button = popupRef.current?.querySelector<HTMLButtonElement>("button:enabled");
+      if (!button || !(event.target instanceof HTMLElement)) return;
+      returnFocus.current = event.target;
+      event.preventDefault();
+      button.focus();
+    };
+    activeAnchor.addEventListener("keydown", enter);
+    return () => {
+      activeAnchor.removeEventListener("keydown", enter);
+      returnFocus.current = null;
+    };
+  }, [activeAnchor, state?.interactive]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- links the active trigger DOM element to the shared tooltip popup via aria-describedby
   useEffect(() => {
     if (!activeAnchor) return;
@@ -419,6 +439,24 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
           <TooltipPopup
             ref={popupRef}
             id={popupId}
+            interactive={state.interactive ?? false}
+            onKeyDown={
+              state.interactive
+                ? (event) => {
+                    if (event.key !== "Escape" && event.key !== "Tab") return;
+                    const buttons = event.currentTarget.querySelectorAll("button:enabled");
+                    if (
+                      event.key === "Escape" ||
+                      (event.key === "Tab" &&
+                        event.target === buttons[event.shiftKey ? 0 : buttons.length - 1])
+                    ) {
+                      (returnFocus.current ?? state.anchor).focus();
+                      if (event.key === "Escape" || event.shiftKey) event.preventDefault();
+                      if (event.key === "Escape") api.dismiss(state.anchor);
+                    }
+                  }
+                : undefined
+            }
             anchor={state.positionAnchor ?? state.anchor}
             side={state.side ?? "top"}
             align={state.align ?? "center"}
@@ -600,6 +638,7 @@ export function SharedTooltipTrigger({
   variant,
   className,
   selectable = false,
+  interactive = false,
   disabled,
 }: {
   render: ReactElement;
@@ -613,6 +652,7 @@ export function SharedTooltipTrigger({
   variant?: SharedTooltipContent["variant"];
   className?: SharedTooltipContent["className"];
   selectable?: boolean;
+  interactive?: boolean;
   disabled?: boolean | undefined;
 }) {
   const inactive = disabled ?? renderedDisabled(render);
@@ -624,6 +664,7 @@ export function SharedTooltipTrigger({
       collisionAvoidance,
       holdPositionOnExit,
       selectable,
+      interactive,
       ...(align ? { align } : {}),
       ...(sideOffset === undefined ? {} : { sideOffset }),
       ...(variant ? { variant } : {}),
@@ -636,6 +677,7 @@ export function SharedTooltipTrigger({
     <Tooltip disabled={inactive}>
       <TooltipTrigger render={render}>{children}</TooltipTrigger>
       <TooltipPopup
+        interactive={interactive}
         side={side}
         collisionAvoidance={collisionAvoidance}
         {...(align ? { align } : {})}

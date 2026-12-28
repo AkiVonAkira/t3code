@@ -1,3 +1,5 @@
+import { MachineCard } from "./hoverCards/MachineCard";
+import { ThreadHoverCardTrigger } from "./ThreadHoverCard";
 import type { EnvironmentContextRecord } from "@t3tools/contracts/composerContext";
 
 import { useGT } from "gt-react";
@@ -5,7 +7,6 @@ import { useGT } from "gt-react";
 import { useEnvironmentLabel, useEnvironmentMachine } from "~/state/environments";
 import { ContextChip, ContextChipLabel } from "./ContextChip";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
-import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 /**
  * Inline chip for a mentioned machine, in the composer and in sent messages. Prefers the
@@ -20,7 +21,7 @@ export function EnvironmentContextChip(props: {
   const machineKind = useEnvironmentMachine(props.record.environmentId);
   const label = knownLabel?.trim() || props.record.label;
   return (
-    <SharedTooltipTrigger
+    <ThreadHoverCardTrigger
       render={
         <ContextChip
           kind="environment"
@@ -32,7 +33,9 @@ export function EnvironmentContextChip(props: {
           <ContextChipLabel>{label}</ContextChipLabel>
         </ContextChip>
       }
-      label={knownLabel !== null ? gt`T3 Code environment` : gt`Machine not in this app`}
+      side="top"
+      align="center"
+      card={<MachineCard environmentId={props.record.environmentId} label={label} />}
     />
   );
 }

@@ -1,5 +1,7 @@
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { workEntryIconName } from "@t3tools/client-runtime/work-log/entry-icon";
+import { ThreadHoverCardTrigger } from "../ThreadHoverCard";
+import { ToolPeekCard } from "../hoverCards/ToolPeekCard";
 import { WorkLogDetails, WorkLogRow } from "./WorkLog";
 import {
   getQuestionAnswerHistory,
@@ -740,7 +742,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       }
     : undefined;
 
-  return (
+  const row = (
     <WorkLogRow
       data-work-entry-id={workEntry.id}
       data-v2-item-type={workEntry.projectedItem?.item.type}
@@ -984,6 +986,29 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         </WorkLogDetails>
       ) : null}
     </WorkLogRow>
+  );
+  const isTool =
+    workEntry.toolTitle ||
+    workEntry.command ||
+    workEntry.rawCommand ||
+    item?.type === "dynamic_tool" ||
+    item?.type === "command_execution";
+  if (!canExpandProjectedItem || !isTool) return row;
+  return (
+    <ThreadHoverCardTrigger
+      render={row}
+      disabled={expanded}
+      side="bottom"
+      interactive
+      card={
+        <ToolPeekCard
+          key={workEntry.id}
+          entry={workEntry}
+          cwd={ctx.markdownCwd ?? workspaceRoot}
+          onInspect={toggleExpanded}
+        />
+      }
+    />
   );
 }
 

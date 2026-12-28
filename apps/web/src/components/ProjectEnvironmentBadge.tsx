@@ -1,10 +1,11 @@
+import { MachineCard } from "./hoverCards/MachineCard";
+import { ThreadHoverCardTrigger } from "./ThreadHoverCard";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import { T, useGT } from "gt-react";
 
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
-import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 export function ProjectOfflineLabel() {
   return (
@@ -36,7 +37,7 @@ export function ProjectEnvironmentBadge(props: {
   const alsoHere = remoteMembers.length < props.group.memberProjects.length;
   const description = alsoHere ? gt`Also on ${{ labels }}` : gt`On ${{ labels }}`;
   return (
-    <SharedTooltipTrigger
+    <ThreadHoverCardTrigger
       render={
         <span
           role="img"
@@ -44,13 +45,19 @@ export function ProjectEnvironmentBadge(props: {
           className="inline-flex shrink-0 items-center text-muted-foreground"
         />
       }
-      label={description}
+      card={
+        <MachineCard
+          environmentId={first.environmentId}
+          label={first.environmentLabel}
+          hint={alsoHere || remoteMembers.length > 1 ? description : undefined}
+        />
+      }
     >
       <EnvironmentMachineIcon
         aria-hidden
         kind={props.machineByEnvironmentId.get(first.environmentId) ?? "server"}
         className="size-3.5"
       />
-    </SharedTooltipTrigger>
+    </ThreadHoverCardTrigger>
   );
 }

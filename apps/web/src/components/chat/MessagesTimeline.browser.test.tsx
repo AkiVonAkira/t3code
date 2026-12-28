@@ -3931,3 +3931,46 @@ it("fills a secret request field that holds only whitespace from a composer past
   expect(filled).toBe(true);
   expect(input.value).toBe("sk-test-dummy-value");
 });
+
+it("peeks at a collapsed command and opens its inspector from the keyboard", async () => {
+  const command = "vp test run src/relay.test.ts";
+  const entry = work("peek", {
+    label: command,
+    command,
+    tone: "tool",
+    itemType: "command_execution",
+    projectedItem: v2Item("command_execution", {
+      input: command,
+      status: "failed",
+      exitCode: 1,
+      startedAt: DateTime.makeUnsafe(1000),
+      completedAt: DateTime.makeUnsafe(5200),
+      output:
+        "Earlier output\n✓ reconnects after close\n× resumes cursor\nError: Timed out\nTests  1 failed | 11 passed",
+    }),
+  });
+  await using screen = await render(
+    <SharedTooltipProvider>
+      <div className="flex h-96 flex-col">
+        <MessagesTimeline {...baseProps()} markdownCwd="/work/t3code" timelineEntries={[entry]} />
+      </div>
+    </SharedTooltipProvider>,
+  );
+  const row = screen.getByRole("button", { name: /relay.test/ });
+  await row.hover();
+  await expect.element(page.getByText("exit 1")).toBeVisible();
+  await expect.element(page.getByText("4.2s")).toBeVisible();
+  await expect.element(page.getByText("/work/t3code")).toBeVisible();
+  await expect.element(page.getByText(/1 failed .*11 passed/)).toBeVisible();
+  expect(page.getByText(/Earlier output/).all()).toHaveLength(0);
+  row.element().focus();
+  using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  await userEvent.tab();
+  await expect.element(page.getByRole("button", { name: "Copy command" })).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  expect(write).toHaveBeenCalledWith(command);
+  await userEvent.tab();
+  await expect.element(page.getByRole("button", { name: "Open inspector" })).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(row).toHaveAttribute("aria-expanded", "true");
+});

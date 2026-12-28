@@ -58,7 +58,7 @@ vi.mock(import("../../state/orchestration"), async (original) => {
 
 vi.mock(import("@effect/atom-react"), async (original) => ({
   ...(await original()),
-  useAtomValue: ((atom: unknown) => (atom === state.providersAtom ? [] : false)) as never,
+  useAtomValue: ((atom: unknown) => (atom === state.providersAtom ? [] : null)) as never,
 }));
 
 vi.mock(import("../../state/server"), async (original) => ({
@@ -86,7 +86,7 @@ vi.mock(import("../../state/entities"), () => ({
       : [(state.projection as { thread: unknown }).thread, ...state.relatedShells]) as never,
   useProjects: (() => []) as never,
   useThreadShell: (() => null) as never,
-  useProject: (() => null) as never,
+  useProject: ((ref: unknown) => (ref ? { title: "Workspace" } : null)) as never,
   useHiddenThreadKeys: (() => new Set()) as never,
   useAnyEnvironmentHiding: (() => false) as never,
   useExcludedSubagentIds: () => null,
@@ -499,4 +499,52 @@ it("formats subagent tooltip previews as plain text and hides completion placeho
   await screen.getByRole("button", { name: /Placeholder child/ }).hover();
   const placeholderTooltip = await waitForTooltip("Placeholder child");
   expect(placeholderTooltip).not.toContain("Child task ended with status completed");
+});
+
+it("shows the parent thread model, project, branch and opening hint on hover", async () => {
+  setup();
+  const { thread } = makeThreadProjectionFixture();
+  state.relatedShells = [
+    {
+      ...thread,
+      id: ThreadId.make("source"),
+      title: "Source",
+      branch: "main",
+      status: "idle",
+      modelSelection: {
+        ...thread.modelSelection,
+        model: "atlas",
+        options: [{ id: "reasoningEffort", value: "high" }],
+      },
+      pullRequests: [
+        {
+          host: "github.com",
+          repository: "example/workspace",
+          number: 88,
+          url: "https://github.com/example/workspace/pull/88",
+          source: "manual",
+          stack: null,
+          snapshot: null,
+          linkedAt: "2026-01-01T00:00:00Z",
+        },
+      ],
+    },
+  ];
+  await using screen = await render(
+    <div className="ms-auto w-64">
+      <ThreadRelationshipsPanel
+        environmentId={environmentId}
+        threadId={threadId}
+        showLineage
+        showSideChats
+      />
+    </div>,
+  );
+  await screen.getByText("Source", { exact: true }).hover();
+  await expect.element(page.getByText("Open parent thread in this chat")).toBeVisible();
+  await expect.element(page.getByText(/atlas/i)).toBeVisible();
+  await expect.element(page.getByText(/high/)).toBeVisible();
+  await expect.element(page.getByText("Workspace")).toBeVisible();
+  await expect.element(page.getByText("main")).toBeVisible();
+  await expect.element(page.getByText("#88")).toBeVisible();
 });

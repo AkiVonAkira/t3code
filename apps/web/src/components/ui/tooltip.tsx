@@ -191,6 +191,7 @@ function TooltipPopup({
   anchor,
   instantPosition = false,
   describesTrigger = true,
+  interactive = false,
   id,
   children,
   ...props
@@ -205,13 +206,17 @@ function TooltipPopup({
   instantPosition?: boolean;
   /** Turn off when the trigger's own name or description already has these details. */
   describesTrigger?: boolean;
+  interactive?: boolean;
 }) {
   const generatedId = useId();
   const popupId = id ?? generatedId;
   return (
     // Read through the trigger's aria-describedby. Hiding only the popup would leave this
     // container at the end of the page as an empty "clickable" in NVDA.
-    <TooltipPrimitive.Portal container={usePortalContainer()} aria-hidden="true">
+    <TooltipPrimitive.Portal
+      container={usePortalContainer()}
+      aria-hidden={interactive ? undefined : true}
+    >
       <TooltipPositioner
         align={align}
         collisionAvoidance={collisionAvoidance}

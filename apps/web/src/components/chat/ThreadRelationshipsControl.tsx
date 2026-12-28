@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
-import { HoverCardFooter, ThreadHoverCardPopup } from "../ThreadHoverCard";
+import { LineageCard } from "../hoverCards/LineageCard";
+import { HoverCardFooter, ThreadHoverCardTrigger } from "../ThreadHoverCard";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { SectionHeaderStatus } from "../ui/collapsible-section-header";
 import { SubagentTooltipContent } from "./SubagentTooltipContent";
@@ -110,7 +111,7 @@ import {
 } from "../../rightPanelStore";
 
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
-import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
+import { TooltipProvider } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
 import { Spinner } from "../ui/spinner";
@@ -281,18 +282,6 @@ function relationshipThreadTitle(input: {
   return formatSubagentDisplayTitle(input.title);
 }
 
-/** The full title, since the row truncates it, with what a click does. */
-function LineageTooltipContent(props: { readonly title: string; readonly hint: string }) {
-  return (
-    <>
-      <span className="block font-medium" dir={textDirection(props.title)}>
-        {props.title}
-      </span>
-      <span className="block text-muted-foreground">{props.hint}</span>
-    </>
-  );
-}
-
 function LineageSubagentTooltip({
   childRef,
   ...props
@@ -370,57 +359,9 @@ function RemoteSubagentRow(props: {
   const trigger = useSideThreadTrigger();
   return (
     <li className="group relative flex h-8 items-center rounded-lg">
-      <Tooltip>
-        <TooltipTrigger
-          delay={200}
-          render={
-            <ThreadDetailsControl
-              size="sm"
-              variant="ghost"
-              part="row"
-              {...(opener ? trigger(opener.open, { panel: opener.mode === "linked" }) : {})}
-            />
-          }
-        >
-          <ThreadRelationshipIcon
-            // The task's own driver here is only a "remote" label.
-            driver={props.provider?.driver}
-            provider={props.provider}
-            anyInstanceBadge={props.anyInstanceBadge}
-            fallbackIcon={BotIcon}
-            status={status}
-          />
-          <span className="min-w-0 flex-1">
-            <span
-              className="block truncate text-left text-sm font-medium leading-4 text-foreground/85"
-              dir={textDirection(title)}
-            >
-              {title}
-            </span>
-          </span>
-          <span
-            className={`flex max-w-1/2 shrink-0 gap-1 text-2xs ${failed ? "text-destructive" : "text-muted-foreground"}`}
-          >
-            <span className="truncate">
-              <T>
-                on <Var>{remoteChild.label}</Var>
-              </T>
-            </span>
-            <span className="shrink-0 tabular-nums">
-              ·{" "}
-              {showElapsed ? (
-                <AgentElapsed
-                  environmentId={props.parentRef.environmentId}
-                  agent={timing}
-                  compact
-                />
-              ) : (
-                threadRelationshipStatusLabel(status, m)
-              )}
-            </span>
-          </span>
-        </TooltipTrigger>
-        <ThreadHoverCardPopup side="left">
+      <ThreadHoverCardTrigger
+        side="left"
+        card={
           <SubagentTimelineTooltip
             parentRef={props.parentRef}
             remote={remoteChild}
@@ -447,8 +388,50 @@ function RemoteSubagentRow(props: {
               </HoverCardFooter>
             }
           />
-        </ThreadHoverCardPopup>
-      </Tooltip>
+        }
+        render={
+          <ThreadDetailsControl
+            size="sm"
+            variant="ghost"
+            part="row"
+            {...(opener ? trigger(opener.open, { panel: opener.mode === "linked" }) : {})}
+          />
+        }
+      >
+        <ThreadRelationshipIcon
+          // The task's own driver here is only a "remote" label.
+          driver={props.provider?.driver}
+          provider={props.provider}
+          anyInstanceBadge={props.anyInstanceBadge}
+          fallbackIcon={BotIcon}
+          status={status}
+        />
+        <span className="min-w-0 flex-1">
+          <span
+            className="block truncate text-left text-sm font-medium leading-4 text-foreground/85"
+            dir={textDirection(title)}
+          >
+            {title}
+          </span>
+        </span>
+        <span
+          className={`flex max-w-1/2 shrink-0 gap-1 text-2xs ${failed ? "text-destructive" : "text-muted-foreground"}`}
+        >
+          <span className="truncate">
+            <T>
+              on <Var>{remoteChild.label}</Var>
+            </T>
+          </span>
+          <span className="shrink-0 tabular-nums">
+            ·{" "}
+            {showElapsed ? (
+              <AgentElapsed environmentId={props.parentRef.environmentId} agent={timing} compact />
+            ) : (
+              threadRelationshipStatusLabel(status, m)
+            )}
+          </span>
+        </span>
+      </ThreadHoverCardTrigger>
     </li>
   );
 }
@@ -515,44 +498,11 @@ function DelegatedFromRow(props: {
   };
   return (
     <li className="group relative flex h-8 items-center rounded-lg">
-      <Tooltip>
-        <TooltipTrigger
-          delay={200}
-          render={
-            <ThreadDetailsControl
-              size="sm"
-              variant="ghost"
-              part="row"
-              onClick={() => {
-                if (opener?.mode === "linked") void openUnconnected();
-                else void openParent();
-              }}
-            />
-          }
-        >
-          <ThreadRelationshipIcon
-            anyInstanceBadge={props.anyInstanceBadge}
-            fallbackIcon={CornerLeftUpIcon}
-            status={null}
-          />
-          <span className="min-w-0 flex-1">
-            <span
-              className="block truncate text-left text-sm font-medium leading-4 text-foreground/85"
-              dir={textDirection(title)}
-            >
-              {title}
-            </span>
-          </span>
-          {label ? (
-            <span className="max-w-1/2 shrink-0 truncate text-2xs text-muted-foreground">
-              <T>
-                on <Var>{label}</Var>
-              </T>
-            </span>
-          ) : null}
-        </TooltipTrigger>
-        <TooltipPopup side="left">
-          <LineageTooltipContent
+      <ThreadHoverCardTrigger
+        side="left"
+        card={
+          <LineageCard
+            threadRef={parentRef}
             title={title}
             hint={
               label
@@ -560,8 +510,40 @@ function DelegatedFromRow(props: {
                 : gt`Open parent agent on a linked environment`
             }
           />
-        </TooltipPopup>
-      </Tooltip>
+        }
+        render={
+          <ThreadDetailsControl
+            size="sm"
+            variant="ghost"
+            part="row"
+            onClick={() => {
+              if (opener?.mode === "linked") void openUnconnected();
+              else void openParent();
+            }}
+          />
+        }
+      >
+        <ThreadRelationshipIcon
+          anyInstanceBadge={props.anyInstanceBadge}
+          fallbackIcon={CornerLeftUpIcon}
+          status={null}
+        />
+        <span className="min-w-0 flex-1">
+          <span
+            className="block truncate text-left text-sm font-medium leading-4 text-foreground/85"
+            dir={textDirection(title)}
+          >
+            {title}
+          </span>
+        </span>
+        {label ? (
+          <span className="max-w-1/2 shrink-0 truncate text-2xs text-muted-foreground">
+            <T>
+              on <Var>{label}</Var>
+            </T>
+          </span>
+        ) : null}
+      </ThreadHoverCardTrigger>
     </li>
   );
 }
@@ -1046,7 +1028,6 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
       isSideChat || (isSubagent && !isParent)
         ? trigger((intent) => openSideThreadRow(threadId, intent))
         : { onClick: () => openThread(threadId) };
-    const RelationshipPopup = agent ? ThreadHoverCardPopup : TooltipPopup;
     const relationshipTooltip = agent ? (
       <LineageSubagentTooltip
         childRef={scopeThreadRef(props.environmentId, threadId)}
@@ -1067,7 +1048,12 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
         childProject={project}
       />
     ) : (
-      <LineageTooltipContent title={threadTitle} hint={hint} />
+      <LineageCard
+        threadRef={scopeThreadRef(props.environmentId, threadId)}
+        fallback={childThread}
+        title={threadTitle}
+        hint={hint}
+      />
     );
     const relationshipContent = (
       <>
@@ -1112,22 +1098,20 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
       </>
     );
     const relationshipLink = (
-      <Tooltip>
-        <TooltipTrigger
-          delay={200}
-          render={
-            <ThreadDetailsControl
-              size="sm"
-              variant="ghost"
-              part={workflowGroup ? "primary" : "row"}
-              {...openProps}
-            />
-          }
-        >
-          {relationshipContent}
-        </TooltipTrigger>
-        <RelationshipPopup side="left">{relationshipTooltip}</RelationshipPopup>
-      </Tooltip>
+      <ThreadHoverCardTrigger
+        side="left"
+        card={relationshipTooltip}
+        render={
+          <ThreadDetailsControl
+            size="sm"
+            variant="ghost"
+            part={workflowGroup ? "primary" : "row"}
+            {...openProps}
+          />
+        }
+      >
+        {relationshipContent}
+      </ThreadHoverCardTrigger>
     );
     if (workflowGroup && agent) {
       return (
@@ -1154,23 +1138,21 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
       <li key={threadId} className="group relative flex h-8 items-center rounded-lg">
         {isMergeTarget ? (
           <div className={THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS}>
-            <Tooltip>
-              <TooltipTrigger
-                delay={200}
-                render={
-                  <ThreadDetailsControl
-                    size="sm"
-                    variant="ghost"
-                    part="primary"
-                    aria-label={`${threadTitle} ${threadRelationshipStatusLabel(rowStatus, m)}`}
-                    onClick={() => openThread(threadId)}
-                  />
-                }
-              >
-                {relationshipContent}
-              </TooltipTrigger>
-              <RelationshipPopup side="left">{relationshipTooltip}</RelationshipPopup>
-            </Tooltip>
+            <ThreadHoverCardTrigger
+              side="left"
+              card={relationshipTooltip}
+              render={
+                <ThreadDetailsControl
+                  size="sm"
+                  variant="ghost"
+                  part="primary"
+                  aria-label={`${threadTitle} ${threadRelationshipStatusLabel(rowStatus, m)}`}
+                  onClick={() => openThread(threadId)}
+                />
+              }
+            >
+              {relationshipContent}
+            </ThreadHoverCardTrigger>
             <span aria-hidden="true" className={THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS} />
             <SharedTooltipTrigger
               render={

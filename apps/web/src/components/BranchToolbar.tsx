@@ -1,3 +1,5 @@
+import { MachineCard } from "./hoverCards/MachineCard";
+import { ThreadHoverCardTrigger } from "./ThreadHoverCard";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import {
@@ -326,9 +328,23 @@ const RunContextSelector = memo(function RunContextSelector({
     </SharedTooltipTrigger>
   );
   const environmentIcon = (
-    <SharedTooltipTrigger
+    <ThreadHoverCardTrigger
+      side="top"
+      align="center"
       render={<span className="relative inline-flex shrink-0" />}
-      label={badgeWorkspaceMode ? `${machineLabel} · ${workspaceLabel}` : machineLabel}
+      card={
+        activeEnvironment && !autoEnvironmentLabel ? (
+          <MachineCard
+            environmentId={activeEnvironment.environmentId}
+            label={machineLabel}
+            hint={badgeWorkspaceMode ? workspaceLabel : undefined}
+          />
+        ) : badgeWorkspaceMode ? (
+          `${machineLabel} · ${workspaceLabel}`
+        ) : (
+          machineLabel
+        )
+      }
     >
       {autoEnvironmentLabel ? (
         <ScaleIcon
@@ -351,7 +367,7 @@ const RunContextSelector = memo(function RunContextSelector({
           aria-hidden="true"
         />
       ) : null}
-    </SharedTooltipTrigger>
+    </ThreadHoverCardTrigger>
   );
   const icon = showEnvironmentIndicator ? environmentIcon : workspaceIcon;
   const triggerContent = (
