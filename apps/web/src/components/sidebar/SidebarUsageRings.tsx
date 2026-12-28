@@ -3,7 +3,7 @@ import { useGT } from "gt-react";
 import { memo } from "react";
 
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
-import { UsageHoverCard, focusLimitsButton } from "../hoverCards/UsageHoverCard";
+import { UsageHoverCard } from "../hoverCards/UsageHoverCard";
 import { ClaudeAI, OpenAI } from "../Icons";
 import { ThreadHoverCardTrigger } from "../ThreadHoverCard";
 import type { UsageSummary } from "./useSidebarUsage";
@@ -99,13 +99,13 @@ const UsageRing = memo(function UsageRing({
     <ThreadHoverCardTrigger
       side="top"
       align="center"
-      selectable
+      interactive
       card={<UsageHoverCard driver={summary.driver} onOpen={onOpen} />}
       render={
         <SidebarMenuButton
           aria-label={gt`${{ provider: summary.label }} usage`}
           onClick={onOpen}
-          onKeyDown={focusLimitsButton}
+          aria-keyshortcuts="Alt+ArrowDown"
           size="icon"
         />
       }

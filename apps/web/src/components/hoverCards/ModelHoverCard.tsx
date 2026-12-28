@@ -5,7 +5,7 @@ import { withImplicitFastModeDefault } from "@t3tools/shared/model";
 import { remainingPercent, windowLimitsModel } from "@t3tools/shared/usageLimits";
 import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { T, Var, useGT, useMessages } from "gt-react";
-import { BoxIcon, ZapIcon } from "lucide-react";
+import { BoxIcon, TriangleAlertIcon, ZapIcon } from "lucide-react";
 import { createContext, use, type ComponentProps } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -66,7 +66,7 @@ export function ModelHoverCard() {
           <HoverCardFooter>
             <T>
               Switch with{" "}
-              <kbd className="font-mono text-foreground">
+              <kbd className="font-mono text-2xs text-foreground">
                 <Var>{shortcut}</Var>
               </kbd>
             </T>
@@ -149,18 +149,18 @@ export function ModelHoverCard() {
                   {option ? getDisplayModelName(option) : model || gt`Choose model`}
                 </span>
               </HoverCardRow>
-              <HoverCardRow
-                icon={detail ? ZapIcon : undefined}
-                trailing={
-                  <span className={available ? "text-success" : "text-warning"}>
-                    {available ? gt`Available` : gt`Unavailable`}
-                  </span>
-                }
-              >
-                {detail}
-                {traits?.fastModeDescriptor?.currentValue === false &&
-                  traits.descriptors.length > 1 && <> · {gt`Fast mode off`}</>}
-              </HoverCardRow>
+              {available ? null : (
+                <HoverCardRow icon={TriangleAlertIcon} tone="warning">
+                  {gt`Unavailable`}
+                </HoverCardRow>
+              )}
+              {detail ? (
+                <HoverCardRow icon={ZapIcon}>
+                  {detail}
+                  {traits?.fastModeDescriptor?.currentValue === false &&
+                    traits.descriptors.length > 1 && <> · {gt`Fast off`}</>}
+                </HoverCardRow>
+              ) : null}
               {windows
                 .filter(
                   (window) =>

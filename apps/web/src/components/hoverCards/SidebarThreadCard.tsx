@@ -38,17 +38,30 @@ import { formatWorktreePathForDisplay } from "~/worktreeCleanup";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { ProjectFavicon } from "../ProjectFavicon";
 import {
+  HoverCardAction,
   HoverCardCallout,
+  HoverCardCode,
+  HoverCardCopyAction,
   HoverCardFooter,
   HoverCardRow,
   ThreadHoverCard,
 } from "../ThreadHoverCard";
+import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { ThreadPullRequestsMiniList } from "../ThreadStatusIndicators";
 import { getTriggerDisplayModelName } from "../chat/providerIconUtils";
 import { SidebarThreadHostPressureLine } from "../sidebar/SidebarThreadHostPressure";
-import { Button } from "../ui/button";
-import { MiddleTruncate } from "../ui/middle-truncate";
 import { BranchMismatchRows, CopyBranchButton } from "./BranchMismatchCard";
+
+function isWaitingForAgents({
+  runtime,
+  blockedOnThreadWait,
+  runningSubagentCount = 0,
+}: SidebarThreadSummary) {
+  return (
+    runningSubagentCount > 0 &&
+    (blockedOnThreadWait || runtime?.status === "waiting" || runtime?.status === "idle")
+  );
+}
 
 function ThreadBlocker({
   thread,
@@ -62,9 +75,7 @@ function ThreadBlocker({
   const gt = useGT();
   const { runtime, runningSubagentCount: count = 0 } = thread;
   const request = resolveThreadRequest(thread);
-  const waiting =
-    count > 0 &&
-    (thread.blockedOnThreadWait || runtime?.status === "waiting" || runtime?.status === "idle");
+  const waiting = isWaitingForAgents(thread);
   const reason =
     request === "approval"
       ? gt`Needs approval`
@@ -172,7 +183,7 @@ export function SidebarThreadCard({
         ? gt`Fast`
         : gt`Fast off`
       : (speedDescriptorLabel ?? speed?.value);
-  const count = thread.runningSubagentCount ?? 0;
+  const count = isWaitingForAgents(thread) ? 0 : (thread.runningSubagentCount ?? 0);
   const pr = thread.linkedPullRequest ?? thread.branchPullRequest;
   return (
     <ThreadHoverCard
@@ -180,22 +191,25 @@ export function SidebarThreadCard({
       footer={
         <HoverCardFooter>
           {branch ? (
-            <CopyBranchButton branch={branch} />
+            <CopyBranchButton
+              branch={branch}
+              label={currentBranch ? gt`Copy thread branch` : gt`Copy branch`}
+            />
           ) : (
-            <Button size="xs" variant="outline" onClick={() => copyToClipboard(threadId)}>
-              {isCopied ? gt`Copied` : gt`Copy thread ID`}
-            </Button>
+            <HoverCardCopyAction
+              label={gt`Copy thread ID`}
+              isCopied={isCopied}
+              onCopy={() => copyToClipboard(threadId)}
+            />
           )}
-          <Button
-            size="xs"
-            variant="outline"
+          <HoverCardAction
             onClick={() =>
               void copyThreadReference(
                 threadChipCopyTarget(threadRef, thread.title, configuredHostedAppUrl(), m),
                 { notifySuccess: true },
               )
             }
-          >{gt`Copy thread`}</Button>
+          >{gt`Copy thread`}</HoverCardAction>
         </HoverCardFooter>
       }
     >
@@ -205,6 +219,12 @@ export function SidebarThreadCard({
         </div>
       ) : null}
       <ThreadBlocker now={now} thread={thread} formatTime={formatTime} />
+      <SidebarThreadHostPressureLine environmentId={environmentId} threadId={threadId} />
+      {thread.snoozedUntil && Date.parse(thread.snoozedUntil) > now ? (
+        <HoverCardRow
+          icon={MoonIcon}
+        >{gt`Snoozed until ${{ time: formatTime(thread.snoozedUntil) }}`}</HoverCardRow>
+      ) : null}
       <HoverCardRow icon={BoxIcon}>
         <span className="font-medium text-foreground">{modelLabel}</span>
         {effort ? ` · ${effort}` : null}
@@ -215,11 +235,21 @@ export function SidebarThreadCard({
           icon={TargetIcon}
         >{gt`Goal: ${{ goal: thread.goal.objective }}`}</HoverCardRow>
       ) : null}
+      {count > 0 ? (
+        <HoverCardRow
+          icon={BotIcon}
+        >{gt`${plural({ count }, { one: part`${{ count }} agent running`, other: part`${{ count }} agents running` })}`}</HoverCardRow>
+      ) : null}
+      {terminals ? (
+        <HoverCardRow
+          icon={TerminalIcon}
+        >{gt`${plural({ count: terminals }, { one: part`${{ count: terminals }} terminal process running`, other: part`${{ count: terminals }} terminal processes running` })}`}</HoverCardRow>
+      ) : null}
       {branch && currentBranch ? (
         <BranchMismatchRows threadBranch={branch} currentBranch={currentBranch} />
       ) : branch ? (
         <HoverCardRow icon={GitBranchIcon}>
-          <MiddleTruncate value={branch} className="flex" />
+          <HoverCardCode value={branch} />
         </HoverCardRow>
       ) : null}
       {thread.pullRequests.some((link) => link.source !== "stack-dismissed") ? (
@@ -229,19 +259,9 @@ export function SidebarThreadCard({
           pullRequests={thread.pullRequests}
         />
       ) : pr ? (
-        <HoverCardRow>
+        <HoverCardRow icon={PullRequestGlyph.pullRequest}>
           #{pr.number} · {pr.repository}
         </HoverCardRow>
-      ) : null}
-      {thread.snoozedUntil && Date.parse(thread.snoozedUntil) > now ? (
-        <HoverCardRow
-          icon={MoonIcon}
-        >{gt`Snoozed until ${{ time: formatTime(thread.snoozedUntil) }}`}</HoverCardRow>
-      ) : null}
-      {count > 0 ? (
-        <HoverCardRow
-          icon={BotIcon}
-        >{gt`${plural({ count }, { one: part`${{ count }} agent running`, other: part`${{ count }} agents running` })}`}</HoverCardRow>
       ) : null}
       {project ? (
         <div className="flex min-w-0 items-center gap-2">
@@ -261,19 +281,13 @@ export function SidebarThreadCard({
       ) : null}
       {worktreePath ? (
         <HoverCardRow icon={FolderGit2Icon}>
-          <MiddleTruncate value={formatWorktreePathForDisplay(worktreePath)} className="flex" />
+          <HoverCardCode value={formatWorktreePathForDisplay(worktreePath)} />
         </HoverCardRow>
       ) : null}
-      <SidebarThreadHostPressureLine environmentId={environmentId} threadId={threadId} />
       {previousNames ? (
         <HoverCardRow
           icon={ArrowRightLeftIcon}
         >{gt`Handed off from ${{ names: previousNames }}`}</HoverCardRow>
-      ) : null}
-      {terminals ? (
-        <HoverCardRow
-          icon={TerminalIcon}
-        >{gt`${plural({ count: terminals }, { one: part`${{ count: terminals }} terminal process running`, other: part`${{ count: terminals }} terminal processes running` })}`}</HoverCardRow>
       ) : null}
     </ThreadHoverCard>
   );

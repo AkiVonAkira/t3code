@@ -9,13 +9,14 @@ import { hostPressureTitle } from "@t3tools/client-runtime/host-pressure-dismiss
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { hostPressureWarningKinds } from "@t3tools/contracts/resourceTelemetry";
 import { useGT, useMessages } from "gt-react";
-import { ArrowLeftRightIcon, BoxesIcon, CircleIcon } from "lucide-react";
+import { ArrowLeftRightIcon, BoxesIcon, CircleCheckIcon, CircleDashedIcon } from "lucide-react";
 import { environmentCatalog } from "~/connection/catalog";
 import { environmentHostPressureAtom, environmentPresentations } from "~/state/presentation";
 import { environmentProvidersIgnoringCheckedAtAtom } from "~/state/server";
 import { usePreparedConnection } from "~/state/session";
 import {
   HoverCardCallout,
+  HoverCardCode,
   HoverCardFooter,
   HoverCardRow,
   ThreadHoverCard,
@@ -89,8 +90,13 @@ export function MachineCard({
       title={entry?.target.label ?? label}
       footer={hint && <HoverCardFooter>{hint}</HoverCardFooter>}
     >
+      {warnings.map((kind) => (
+        <HoverCardCallout key={kind} tone="warning">
+          {m(hostPressureTitle(kind, null))}
+        </HoverCardCallout>
+      ))}
       <HoverCardRow
-        icon={CircleIcon}
+        icon={connected ? CircleCheckIcon : CircleDashedIcon}
         tone={connected ? "success" : "muted"}
         trailing={target && transport}
       >
@@ -98,16 +104,9 @@ export function MachineCard({
       </HoverCardRow>
       {host && (
         <HoverCardRow icon={ArrowLeftRightIcon}>
-          <bdi dir="ltr" className="font-mono">
-            {host}
-          </bdi>
+          <HoverCardCode value={host} />
         </HoverCardRow>
       )}
-      {warnings.map((kind) => (
-        <HoverCardCallout key={kind} tone="warning">
-          {m(hostPressureTitle(kind, null))}
-        </HoverCardCallout>
-      ))}
       {counts && (
         <HoverCardRow
           icon={BoxesIcon}

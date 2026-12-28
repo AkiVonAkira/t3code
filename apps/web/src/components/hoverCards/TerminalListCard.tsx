@@ -8,7 +8,7 @@ import { revealThreadTerminal } from "~/lib/revealThreadTerminal";
 import { useKnownTerminalSessions } from "~/state/terminalSessions";
 import { threadPopoutWindow } from "~/threadPopoutStore";
 import { buildThreadRouteParams } from "~/threadRoutes";
-import { HoverCardRow, ThreadHoverCard } from "../ThreadHoverCard";
+import { HoverCardCode, HoverCardFooter, HoverCardRow, ThreadHoverCard } from "../ThreadHoverCard";
 
 export function openThreadTerminal(threadRef: ScopedThreadRef, terminalId: string) {
   revealThreadTerminal(threadRef, terminalId, {
@@ -34,13 +34,14 @@ export function TerminalListCard({
   return (
     <ThreadHoverCard
       title={gt`${plural({ count }, { one: part`${{ count }} terminal running`, other: part`${{ count }} terminals running` })}`}
+      footer={<HoverCardFooter>{gt`Click a terminal to open it`}</HoverCardFooter>}
     >
-      <div className="grid max-h-64 min-w-0 gap-1 overflow-y-auto overscroll-contain">
+      <div className="-mx-1 grid max-h-64 min-w-0 gap-0.5 overflow-y-auto overscroll-contain">
         {terminals.map((terminal) => (
           <button
             key={terminal.terminalId}
             type="button"
-            className="grid min-w-0 cursor-pointer gap-0.5 rounded px-1 py-1 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            className="grid min-w-0 cursor-pointer rounded-sm px-1 py-1 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             onClick={() => {
               openThreadTerminal(threadRef, terminal.terminalId);
               if (onThreadActivate) onThreadActivate(threadRef);
@@ -61,11 +62,11 @@ export function TerminalListCard({
                 {terminal.label || terminal.terminalId}
               </span>
             </HoverCardRow>
-            <span className="pl-5 text-xs wrap-anywhere">
-              <bdi className="font-mono" dir="ltr">
-                {terminal.cwd}
-              </bdi>{" "}
-              · {terminal.hasRunningSubprocess ? gt`Has children` : gt`No children`}
+            <span className="flex min-w-0 items-center gap-1 pl-5">
+              <HoverCardCode value={terminal.cwd} />
+              {terminal.hasRunningSubprocess ? (
+                <span className="shrink-0">· {gt`Running a command`}</span>
+              ) : null}
             </span>
           </button>
         ))}

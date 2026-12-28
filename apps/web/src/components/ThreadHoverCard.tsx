@@ -1,4 +1,7 @@
 import type { ComponentProps, ComponentType, ReactNode } from "react";
+import { useGT } from "gt-react";
+import { Button } from "./ui/button";
+import { MiddleTruncate } from "./ui/middle-truncate";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { TooltipPopup } from "./ui/tooltip";
 import { cn } from "~/lib/utils";
@@ -47,12 +50,12 @@ export function ThreadHoverCard({
   return (
     <div className="flex min-w-0 max-w-80 flex-col gap-2 px-1 py-2">
       <div
-        className="min-w-0 truncate text-xs leading-tight font-medium text-foreground"
+        className="line-clamp-2 min-w-0 text-xs leading-4 font-medium wrap-anywhere text-foreground"
         dir={textDirection(title)}
       >
         {title}
       </div>
-      <div className="grid gap-1.5 pl-0.5 text-xs text-muted-foreground">{children}</div>
+      <div className="grid gap-1.5 text-xs text-muted-foreground empty:hidden">{children}</div>
       {footer}
     </div>
   );
@@ -60,10 +63,10 @@ export function ThreadHoverCard({
 
 const HOVER_CARD_TONE_CLASS = {
   muted: "text-muted-foreground",
-  info: "text-info",
-  success: "text-success",
-  warning: "text-warning",
-  destructive: "text-destructive",
+  info: "text-info-foreground",
+  success: "text-success-foreground",
+  warning: "text-warning-foreground",
+  destructive: "text-destructive-foreground",
 } as const;
 
 export type HoverCardTone = keyof typeof HOVER_CARD_TONE_CLASS;
@@ -92,6 +95,15 @@ export function HoverCardRow(props: {
   );
 }
 
+/** A branch, path or host: monospace, cut in the middle so both ends stay readable. */
+export function HoverCardCode({ value }: { value: string }) {
+  return (
+    <span className="flex min-w-0 font-mono text-2xs">
+      <MiddleTruncate value={value} />
+    </span>
+  );
+}
+
 /** A short highlighted line at the top of a card, such as why a thread is stuck. */
 export function HoverCardCallout(props: {
   tone: Extract<HoverCardTone, "warning" | "destructive" | "info">;
@@ -100,10 +112,11 @@ export function HoverCardCallout(props: {
   return (
     <div
       className={cn(
-        "rounded-md px-2 py-1 text-xs leading-snug",
-        props.tone === "warning" && "bg-warning/12 text-warning",
-        props.tone === "destructive" && "bg-destructive/12 text-destructive",
-        props.tone === "info" && "bg-info/12 text-info",
+        "rounded-md px-2 py-1 text-xs leading-4",
+        HOVER_CARD_TONE_CLASS[props.tone],
+        props.tone === "warning" && "bg-warning-surface",
+        props.tone === "destructive" && "bg-error-surface",
+        props.tone === "info" && "bg-info/8 dark:bg-info/16",
       )}
     >
       {props.children}
@@ -114,8 +127,34 @@ export function HoverCardCallout(props: {
 /** The divider line under a card's rows: the click hint, or a few small actions. */
 export function HoverCardFooter(props: { children: ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1.5 border-t border-border/60 pt-2 pl-0.5 text-xs text-muted-foreground">
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5 border-t border-border/60 pt-2 text-xs text-muted-foreground">
       {props.children}
     </div>
+  );
+}
+
+/** A button in a card's footer. */
+export function HoverCardAction(props: { onClick: () => void; children: ReactNode }) {
+  return (
+    <Button size="micro" variant="outline" onClick={props.onClick}>
+      {props.children}
+    </Button>
+  );
+}
+
+/** A footer button that copies, and keeps its width while it reads "Copied". */
+export function HoverCardCopyAction(props: {
+  label: string;
+  isCopied: boolean;
+  onCopy: () => void;
+}) {
+  const gt = useGT();
+  return (
+    <HoverCardAction onClick={props.onCopy}>
+      <span className="grid *:[grid-area:1/1]">
+        <span className={cn(props.isCopied && "invisible")}>{props.label}</span>
+        <span className={cn(!props.isCopied && "invisible")}>{gt`Copied`}</span>
+      </span>
+    </HoverCardAction>
   );
 }

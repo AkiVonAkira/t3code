@@ -13,7 +13,7 @@ import { useEnvironmentConnected } from "~/state/environments";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { useEnvironmentQuery } from "~/state/query";
 import { providersIgnoringCheckedAtAtom } from "~/state/server";
-import { HoverCardFooter, HoverCardRow, ThreadHoverCard } from "../ThreadHoverCard";
+import { HoverCardCode, HoverCardFooter, HoverCardRow, ThreadHoverCard } from "../ThreadHoverCard";
 import { ThreadPullRequestsMiniList } from "../ThreadStatusIndicators";
 import { SubagentTooltipContent } from "../chat/SubagentTooltipContent";
 
@@ -73,22 +73,21 @@ export function LineageCard({
             ? "interrupted"
             : status
       }
-      footer={
-        <>
-          <div className="grid gap-1.5 pl-0.5 text-xs text-muted-foreground">
-            {project && <HoverCardRow icon={FolderIcon}>{project.title}</HoverCardRow>}
-            {thread.branch && <HoverCardRow icon={GitBranchIcon}>{thread.branch}</HoverCardRow>}
-            {pullRequests.length > 0 ? (
-              <ThreadPullRequestsMiniList
-                environmentId={environmentId}
-                projectId={thread.projectId}
-                pullRequests={pullRequests}
-              />
-            ) : null}
-          </div>
-          {footer}
-        </>
-      }
-    />
+      footer={footer}
+    >
+      {project && <HoverCardRow icon={FolderIcon}>{project.title}</HoverCardRow>}
+      {thread.branch && (
+        <HoverCardRow icon={GitBranchIcon}>
+          <HoverCardCode value={thread.branch} />
+        </HoverCardRow>
+      )}
+      {pullRequests.length > 0 ? (
+        <ThreadPullRequestsMiniList
+          environmentId={environmentId}
+          projectId={thread.projectId}
+          pullRequests={pullRequests}
+        />
+      ) : null}
+    </SubagentTooltipContent>
   );
 }

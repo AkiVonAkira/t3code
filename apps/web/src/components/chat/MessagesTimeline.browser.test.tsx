@@ -3958,7 +3958,7 @@ it("peeks at a collapsed command and opens its inspector from the keyboard", asy
   );
   const row = screen.getByRole("button", { name: /relay.test/ });
   await row.hover();
-  await expect.element(page.getByText("exit 1")).toBeVisible();
+  await expect.element(page.getByText("Exit 1")).toBeVisible();
   await expect.element(page.getByText("4.2s")).toBeVisible();
   await expect.element(page.getByText("/work/t3code")).toBeVisible();
   await expect.element(page.getByText(/1 failed .*11 passed/)).toBeVisible();
@@ -3970,7 +3970,7 @@ it("peeks at a collapsed command and opens its inspector from the keyboard", asy
   await userEvent.keyboard("{Enter}");
   expect(write).toHaveBeenCalledWith(command);
   await userEvent.tab();
-  await expect.element(page.getByRole("button", { name: "Open inspector" })).toHaveFocus();
+  await expect.element(page.getByRole("button", { name: "Show details" })).toHaveFocus();
   await userEvent.keyboard("{Enter}");
   await expect.element(row).toHaveAttribute("aria-expanded", "true");
 });

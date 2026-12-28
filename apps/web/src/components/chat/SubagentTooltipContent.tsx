@@ -52,6 +52,7 @@ export function SubagentTooltipContent(props: {
   result?: string | null | undefined;
   progress?: string | null | undefined;
   footer?: ReactNode;
+  children?: ReactNode;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -175,13 +176,13 @@ export function SubagentTooltipContent(props: {
         <div className="flex min-w-0 items-center justify-between gap-4">
           <span
             className={cn(
-              "inline-flex items-center gap-1 rounded-sm font-medium capitalize",
+              "inline-flex items-center gap-2 rounded-sm font-medium capitalize",
               working
-                ? "text-info"
+                ? "text-info-foreground"
                 : failed
-                  ? "text-error"
+                  ? "text-error-foreground"
                   : props.status === "completed"
-                    ? "text-success"
+                    ? "text-success-foreground"
                     : "text-muted-foreground",
             )}
           >
@@ -224,6 +225,7 @@ export function SubagentTooltipContent(props: {
           <MiddleTruncate value={preview} className="flex" showTitle={false} />
         </div>
       ) : null}
+      {props.children}
     </ThreadHoverCard>
   );
 }

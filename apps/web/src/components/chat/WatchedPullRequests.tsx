@@ -99,7 +99,7 @@ function WatchedPullRequest({
     <div className={THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS}>
       <ThreadHoverCardTrigger
         {...BACKGROUND_WORK_TOOLTIP}
-        card={<PullRequestReadinessCard threadRef={threadRef} url={link.url} />}
+        card={<PullRequestReadinessCard threadRef={threadRef} url={link.url} opensOnClick />}
         render={
           <ThreadDetailsControl
             part="inlinePrimary"

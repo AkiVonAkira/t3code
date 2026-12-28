@@ -402,7 +402,6 @@ it("shows the next turn's models, traits, quota and rebound picker shortcut on h
   await expect.element(page.getByText("Work Codex")).toBeVisible();
   await expect.element(page.getByText("Medium", { exact: true })).toBeVisible();
   await expect.element(page.getByText("High Fast")).toBeVisible();
-  await expect.element(page.getByText("Available", { exact: true })).toBeVisible();
   await expect.element(page.getByText("Spare Codex")).toBeVisible();
   await expect.element(page.getByText("Unavailable", { exact: true })).toBeVisible();
   await expect.element(page.getByText("91%")).toBeVisible();

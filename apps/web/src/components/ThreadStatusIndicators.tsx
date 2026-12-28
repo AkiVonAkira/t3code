@@ -658,7 +658,7 @@ function PullRequestBadge({
             className="block rounded-sm hover:bg-accent"
             onClick={onOpenPullRequest}
           >
-            <PullRequestReadinessCard threadRef={threadRef} url={url}>
+            <PullRequestReadinessCard threadRef={threadRef} url={url} opensOnClick>
               {status ? <PrStatusTooltipContent status={status} /> : null}
             </PullRequestReadinessCard>
           </a>

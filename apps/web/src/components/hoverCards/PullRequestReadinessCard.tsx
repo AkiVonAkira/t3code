@@ -2,11 +2,11 @@ import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { part, plural, useGT, useMessages } from "gt-react";
-import { FileDiffIcon, GitBranchIcon, CheckIcon } from "lucide-react";
+import { FileDiffIcon, GitBranchIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useQuietThreadShellSelector } from "~/state/entities";
 import { useLinkedThreadPullRequestSummary } from "~/state/pullRequests";
-import { HoverCardRow, ThreadHoverCard } from "../ThreadHoverCard";
+import { HoverCardCode, HoverCardFooter, HoverCardRow, ThreadHoverCard } from "../ThreadHoverCard";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { linkedPullRequestRowDetails } from "../pullRequest/pullRequestList.logic";
 import {
@@ -19,10 +19,12 @@ import {
 export function PullRequestReadinessCard({
   threadRef,
   url,
+  opensOnClick = false,
   children,
 }: {
   threadRef: ScopedThreadRef;
   url: string;
+  opensOnClick?: boolean;
   children?: ReactNode;
 }) {
   const gt = useGT();
@@ -56,18 +58,16 @@ export function PullRequestReadinessCard({
   const deletions = pr.deletions ?? snapshot?.deletions;
   const count = pr.changedFiles ?? snapshot?.changedFiles;
   return (
-    <ThreadHoverCard title={`#${ref.number} ${pr.title}`}>
-      <HoverCardRow icon={state.Icon} trailing={state.label}>
-        {ref.repository}
-        {author ? ` · @${author.login}` : null}
-      </HoverCardRow>
+    <ThreadHoverCard
+      title={`#${ref.number} ${pr.title}`}
+      footer={opensOnClick ? <HoverCardFooter>{gt`Click to open`}</HoverCardFooter> : null}
+    >
       <HoverCardRow
-        icon={GitBranchIcon}
+        icon={state.Icon}
         trailing={updatedAt ? formatCompactRelativeTime(updatedAt, m) : null}
       >
-        <bdi dir="ltr">
-          {pr.baseBranch} ← {pr.headBranch}
-        </bdi>
+        {state.label} · {ref.repository}
+        {author ? ` · @${author.login}` : null}
       </HoverCardRow>
       {checks ? (
         <HoverCardRow
@@ -96,8 +96,6 @@ export function PullRequestReadinessCard({
           icon={PullRequestGlyph.conflicting}
           tone="destructive"
         >{gt`Conflicts with ${{ baseBranch: pr.baseBranch }}`}</HoverCardRow>
-      ) : pr.state === "open" && mergeability === "mergeable" ? (
-        <HoverCardRow icon={CheckIcon} tone="success">{gt`No conflicts`}</HoverCardRow>
       ) : null}
       {count !== undefined || (additions !== undefined && deletions !== undefined) ? (
         <HoverCardRow
@@ -113,6 +111,9 @@ export function PullRequestReadinessCard({
           ) : null}
         </HoverCardRow>
       ) : null}
+      <HoverCardRow icon={GitBranchIcon}>
+        <HoverCardCode value={`${pr.baseBranch} ← ${pr.headBranch}`} />
+      </HoverCardRow>
     </ThreadHoverCard>
   );
 }

@@ -57,7 +57,7 @@ export function ThreadChipHoverCard(props: {
         supportsMultiplePullRequests &&
         shell &&
         shell.pullRequests.some((link) => link.source !== "stack-dismissed") ? (
-          <div className="border-t border-border/60 pt-2 pl-0.5 text-xs text-muted-foreground">
+          <div className="border-t border-border/60 pt-2 text-xs text-muted-foreground">
             <ThreadPullRequestsMiniList
               environmentId={shell.environmentId}
               projectId={shell.projectId}

@@ -1,12 +1,19 @@
+import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { terminalOutputPlainText } from "@t3tools/shared/terminalOutput";
 import { turnItemOutputText } from "@t3tools/client-runtime/work-log/item-detail";
 import * as DateTime from "effect/DateTime";
-import { useGT } from "gt-react";
-import { FolderIcon, TerminalIcon } from "lucide-react";
+import { useGT, useMessages } from "gt-react";
+import { CheckIcon, ClockIcon, FolderIcon, XIcon } from "lucide-react";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import type { WorkLogEntry } from "~/session-logic";
-import { HoverCardFooter, HoverCardRow, ThreadHoverCard } from "../ThreadHoverCard";
-import { Button } from "../ui/button";
+import {
+  HoverCardAction,
+  HoverCardCode,
+  HoverCardCopyAction,
+  HoverCardFooter,
+  HoverCardRow,
+  ThreadHoverCard,
+} from "../ThreadHoverCard";
 
 export function ToolPeekCard({
   entry,
@@ -18,6 +25,7 @@ export function ToolPeekCard({
   onInspect: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { copyToClipboard, isCopied } = useCopyToClipboard();
   const item = entry.projectedItem?.item ?? entry.structuredPayload;
   const command =
@@ -27,6 +35,7 @@ export function ToolPeekCard({
     item?.startedAt && item.completedAt
       ? DateTime.toEpochMillis(item.completedAt) - DateTime.toEpochMillis(item.startedAt)
       : null;
+  const time = duration !== null && duration >= 0 ? formatDuration(duration, m) : null;
   const output = item ? turnItemOutputText(item) : entry.detail;
   const tail = terminalOutputPlainText(output?.slice(-2048) ?? "")
     .trimEnd()
@@ -39,38 +48,36 @@ export function ToolPeekCard({
       footer={
         <HoverCardFooter>
           {command && (
-            <Button size="xs" variant="outline" onClick={() => copyToClipboard(command)}>
-              {isCopied ? gt`Copied` : gt`Copy command`}
-            </Button>
+            <HoverCardCopyAction
+              label={gt`Copy command`}
+              isCopied={isCopied}
+              onCopy={() => copyToClipboard(command)}
+            />
           )}
-          <Button size="xs" variant="outline" onClick={onInspect}>{gt`Open inspector`}</Button>
+          <HoverCardAction onClick={onInspect}>{gt`Show details`}</HoverCardAction>
         </HoverCardFooter>
       }
     >
-      {code !== undefined || duration !== null ? (
+      {code !== undefined ? (
         <HoverCardRow
-          icon={TerminalIcon}
-          tone={code === undefined ? "muted" : code === 0 ? "success" : "destructive"}
-          trailing={
-            duration !== null && duration >= 0
-              ? duration < 1000
-                ? gt`${{ duration }} ms`
-                : gt`${{ seconds: Math.round(duration / 100) / 10 }}s`
-              : null
-          }
+          icon={code === 0 ? CheckIcon : XIcon}
+          tone={code === 0 ? "success" : "destructive"}
+          trailing={time}
         >
-          {code !== undefined ? gt`exit ${{ code }}` : null}
+          {gt`Exit ${{ code }}`}
         </HoverCardRow>
+      ) : time ? (
+        <HoverCardRow icon={ClockIcon}>{time}</HoverCardRow>
       ) : null}
       {cwd && (
         <HoverCardRow icon={FolderIcon}>
-          <bdi dir="ltr">{cwd}</bdi>
+          <HoverCardCode value={cwd} />
         </HoverCardRow>
       )}
       {tail && (
         <pre
           dir="ltr"
-          className="min-w-0 overflow-hidden rounded-md bg-muted/60 p-2 text-2xs leading-4 text-foreground/85"
+          className="min-w-0 overflow-hidden rounded-md bg-muted/60 px-2 py-1.5 text-2xs text-ellipsis text-foreground/85"
         >
           {tail}
         </pre>

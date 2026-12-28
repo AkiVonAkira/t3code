@@ -2,26 +2,18 @@ import { remainingPercent, type LimitPoolWindow } from "@t3tools/shared/usageLim
 import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 import { part, plural, useGT, useMessages } from "gt-react";
 import { RotateCwIcon } from "lucide-react";
-import type { KeyboardEvent } from "react";
-
+import { cn } from "~/lib/utils";
 import { useSidebarUsage, type UsageSummary } from "../sidebar/useSidebarUsage";
-import { HoverCardFooter, HoverCardRow, ThreadHoverCard } from "../ThreadHoverCard";
-import { Button } from "../ui/button";
+import {
+  HoverCardAction,
+  HoverCardFooter,
+  HoverCardRow,
+  ThreadHoverCard,
+} from "../ThreadHoverCard";
 import { currentHubResets, isHubResetCredit } from "../usage/hubResets";
 import { accountShortName, bankedResets, PACE_LABEL } from "../usage/limitDisplay";
 import { openUsageLimits } from "../usage/usagePagePreferences";
 import { QuotaBar } from "./QuotaBar";
-
-export function focusLimitsButton(event: KeyboardEvent<HTMLButtonElement>) {
-  if (event.key !== "Tab" || event.shiftKey) return;
-  const trigger = event.currentTarget;
-  const id = trigger.getAttribute("aria-describedby");
-  const button = id && trigger.ownerDocument.getElementById(id)?.querySelector("button");
-  if (button) {
-    event.preventDefault();
-    button.focus();
-  }
-}
 
 function Forecast({ window, now }: { window: LimitPoolWindow; now: number }) {
   const gt = useGT();
@@ -32,32 +24,35 @@ function Forecast({ window, now }: { window: LimitPoolWindow; now: number }) {
   return (
     <section className="grid gap-1.5">
       <HoverCardRow
-        trailing={window.pace && m(PACE_LABEL[window.pace])}
-        tone={window.pace === "ahead" ? "warning" : "muted"}
+        trailing={
+          window.pace && (
+            <span className={cn(window.pace === "ahead" && "text-warning-foreground")}>
+              {m(PACE_LABEL[window.pace])}
+            </span>
+          )
+        }
       >
-        <span className="font-medium">
+        <span className="font-medium text-foreground">
           {window.label} · {gt`${{ remaining: window.remainingPercent }}% left`}
         </span>
       </HoverCardRow>
-      {refills.length > 0 && (
-        <span className="text-2xs font-medium text-foreground">{gt`Next refills`}</span>
-      )}
+      {window.members.length > 1 &&
+        window.members.map(({ account, window: reading }) => (
+          <QuotaBar
+            key={account.key}
+            label={accountShortName(account)}
+            remaining={remainingPercent(reading)}
+          />
+        ))}
+      {refills.length > 0 && <span className="text-2xs">{gt`Next refills`}</span>}
       {refills.map(({ member, restoresPercent }) => (
         <HoverCardRow
           key={member.account.key}
           icon={RotateCwIcon}
-          trailing={<span className="text-success">+{restoresPercent}%</span>}
+          trailing={<span className="text-success-foreground">+{restoresPercent}%</span>}
         >
           {formatResetsIn(member.window, now, m, "in")}
         </HoverCardRow>
-      ))}
-      <span className="text-2xs font-medium text-foreground">{gt`Accounts`}</span>
-      {window.members.map(({ account, window: reading }) => (
-        <QuotaBar
-          key={account.key}
-          label={accountShortName(account)}
-          remaining={remainingPercent(reading)}
-        />
       ))}
     </section>
   );
@@ -91,14 +86,12 @@ export function UsageHoverCard({
               ? gt`${plural({ count }, { one: part`${{ count }} banked reset on cpaxi`, other: part`${{ count }} banked resets on cpaxi` })}`
               : gt`${plural({ count }, { one: part`${{ count }} banked reset`, other: part`${{ count }} banked resets` })}`)}
           <span className="ms-auto">
-            <Button
-              size="xs"
-              variant="outline"
+            <HoverCardAction
               onClick={() => {
                 openUsageLimits();
                 onOpen();
               }}
-            >{gt`Open Limits`}</Button>
+            >{gt`Open limits`}</HoverCardAction>
           </span>
         </HoverCardFooter>
       }

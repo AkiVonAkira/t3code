@@ -1,11 +1,16 @@
 import { useGT } from "gt-react";
 import { GitBranchIcon } from "lucide-react";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
-import { HoverCardFooter, HoverCardRow, ThreadHoverCard } from "../ThreadHoverCard";
-import { Button } from "../ui/button";
+import {
+  HoverCardCode,
+  HoverCardCopyAction,
+  HoverCardFooter,
+  HoverCardRow,
+  ThreadHoverCard,
+} from "../ThreadHoverCard";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 
-export function CopyBranchButton({ branch }: { branch: string }) {
+export function CopyBranchButton({ branch, label }: { branch: string; label: string }) {
   const gt = useGT();
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     onError: () =>
@@ -14,9 +19,7 @@ export function CopyBranchButton({ branch }: { branch: string }) {
       ),
   });
   return (
-    <Button variant="outline" size="xs" onClick={() => copyToClipboard(branch)}>
-      {isCopied ? gt`Copied` : gt`Copy thread branch`}
-    </Button>
+    <HoverCardCopyAction label={label} isCopied={isCopied} onCopy={() => copyToClipboard(branch)} />
   );
 }
 
@@ -30,25 +33,11 @@ export function BranchMismatchRows({
   const gt = useGT();
   return (
     <div className="grid min-w-0 select-text gap-1.5">
-      <HoverCardRow
-        icon={GitBranchIcon}
-        trailing={
-          <bdi dir="ltr" className="block max-w-40 font-mono wrap-anywhere text-foreground">
-            {threadBranch}
-          </bdi>
-        }
-      >
-        {gt`Thread`}
+      <HoverCardRow icon={GitBranchIcon} trailing={gt`Thread`}>
+        <HoverCardCode value={threadBranch} />
       </HoverCardRow>
-      <HoverCardRow
-        icon={GitBranchIcon}
-        trailing={
-          <bdi dir="ltr" className="block max-w-40 font-mono wrap-anywhere text-warning">
-            {currentBranch}
-          </bdi>
-        }
-      >
-        {gt`Checked out`}
+      <HoverCardRow icon={GitBranchIcon} tone="warning" trailing={gt`Checked out`}>
+        <HoverCardCode value={currentBranch} />
       </HoverCardRow>
     </div>
   );
@@ -61,7 +50,7 @@ export function BranchMismatchCard(props: { threadBranch: string; currentBranch:
       title={gt`Branch differs`}
       footer={
         <HoverCardFooter>
-          <CopyBranchButton branch={props.threadBranch} />
+          <CopyBranchButton branch={props.threadBranch} label={gt`Copy thread branch`} />
         </HoverCardFooter>
       }
     >

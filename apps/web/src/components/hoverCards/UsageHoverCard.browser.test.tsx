@@ -112,8 +112,8 @@ it("forecasts both accounts' pooled refills and opens Limits from the usage ring
   await expect.element(page.getByText("4%", { exact: true })).toBeVisible();
   await expect.element(page.getByText("20%", { exact: true })).toBeVisible();
   await expect.element(page.getByText(/2 banked resets on cpaxi/)).toBeVisible();
-  await userEvent.keyboard("{Tab}{Tab}");
-  await expect.element(page.getByText("Open Limits")).toHaveFocus();
+  await userEvent.keyboard("{Tab}{Alt>}{ArrowDown}{/Alt}");
+  await expect.element(page.getByRole("button", { name: "Open limits" })).toHaveFocus();
   await userEvent.keyboard("{Enter}");
   await expect.poll(() => screen.router?.state.location.pathname).toBe("/usage");
   expect(readUsagePagePreferences().metric).toBe("limits");

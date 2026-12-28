@@ -1998,7 +1998,7 @@ describe("sidebar thread hover card", () => {
     const row = screen.getByTestId("sidebar-row-card");
     await act(() => row.element().focus());
     await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
-    await expect.element(page.getByRole("button", { name: "Copy thread branch" })).toHaveFocus();
+    await expect.element(page.getByRole("button", { name: "Copy branch" })).toHaveFocus();
     await userEvent.keyboard("{Tab}");
     await expect
       .element(page.getByRole("button", { name: "Copy thread", exact: true }))
@@ -2133,7 +2133,7 @@ describe("sidebar thread hover card", () => {
     await userEvent.hover(screen.getByTestId("sidebar-terminal-status-thread-0"));
     await expect.element(page.getByText("2 terminals running")).toBeVisible();
     await expect.element(page.getByText("PID 48211")).toBeVisible();
-    await expect.element(page.getByText(/Has children/)).toBeVisible();
+    await expect.element(page.getByText(/Running a command/)).toBeVisible();
     await expect.element(page.getByText("/relay/apps/web")).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: /bash/ }));
     expect(

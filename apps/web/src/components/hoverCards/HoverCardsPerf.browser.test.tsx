@@ -1132,7 +1132,7 @@ describe("hover cards performance", () => {
       </RegistryContext.Provider>,
     );
     await expect.element(screen.getByRole("button", { name: "Codex usage" })).toBeVisible();
-    expect(page.getByText("Open Limits").all()).toHaveLength(0);
+    expect(page.getByText("Open limits").all()).toHaveLength(0);
     expect(ringRenders).toBe(1);
   });
 });
