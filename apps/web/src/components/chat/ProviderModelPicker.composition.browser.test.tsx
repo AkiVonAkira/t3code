@@ -244,7 +244,7 @@ function EffortPicker() {
         instanceEntries={effortEntries}
         keybindings={[]}
         modelOptionsByInstance={new Map([[instanceId, effortModels]])}
-        triggerAriaLabel="Choose model"
+        settingLabel="Choose model"
         onInstanceModelChange={(_, selected) => {
           setModel(selected);
           setOptions(
@@ -267,7 +267,7 @@ it("sets a model's effort from its row and applies it when that model is picked"
       .getByRole("option", { name })
       .element()
       .querySelector<HTMLElement>(`[data-level="${level}"]`)!;
-  await page.getByRole("button", { name: "Choose model" }).click();
+  await page.getByRole("button", { name: /^Choose model:/ }).click();
   await expect.element(page.getByPlaceholder("Search models...")).toHaveFocus();
 
   await userEvent.keyboard("{ArrowDown}");
@@ -279,12 +279,12 @@ it("sets a model's effort from its row and applies it when that model is picked"
   await userEvent.keyboard("{Enter}");
   await expect.element(selected).toHaveTextContent("target effort=high fastMode=false");
 
-  await page.getByRole("button", { name: "Choose model" }).click();
+  await page.getByRole("button", { name: /^Choose model:/ }).click();
   await userEvent.hover(page.getByRole("option", { name: /Original model/ }));
   await userEvent.click(levelBar(/Original model/, "low"));
   await expect.element(selected).toHaveTextContent("original effort=low");
 
-  await page.getByRole("button", { name: "Choose model" }).click();
+  await page.getByRole("button", { name: /^Choose model:/ }).click();
   await userEvent.hover(page.getByRole("option", { name: /Original model/ }));
   await userEvent.click(levelBar(/Original model/, "high"));
   await expect.element(selected).toHaveTextContent("original effort=high");
@@ -307,14 +307,14 @@ it.each([
         instanceEntries={effortEntries}
         keybindings={[]}
         modelOptionsByInstance={new Map([[instanceId, effortModels]])}
-        triggerAriaLabel="Choose model"
+        settingLabel="Choose model"
         effortSection={<div>Effort</div>}
         onInstanceModelChange={() => {}}
       />
     </div>,
   );
   try {
-    const trigger = page.getByRole("button", { name: "Choose model" });
+    const trigger = page.getByRole("button", { name: /^Choose model:/ });
     await trigger.click();
     await expect.element(page.getByPlaceholder("Search models...")).toHaveFocus();
     const popup = page.getByRole("dialog", { name: "Choose model" }).element();
@@ -389,7 +389,7 @@ it("shows the next turn's models, traits, quota and rebound picker shortcut on h
             [secondId, models],
           ])
         }
-        triggerAriaLabel="Choose model"
+        settingLabel="Choose model"
         onInstanceModelChange={() => {}}
       />
     </div>,
