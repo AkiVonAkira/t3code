@@ -3965,7 +3965,7 @@ it("peeks at a collapsed command and opens its inspector from the keyboard", asy
   expect(page.getByText(/Earlier output/).all()).toHaveLength(0);
   row.element().focus();
   using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
-  await userEvent.tab();
+  await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
   await expect.element(page.getByRole("button", { name: "Copy command" })).toHaveFocus();
   await userEvent.keyboard("{Enter}");
   expect(write).toHaveBeenCalledWith(command);

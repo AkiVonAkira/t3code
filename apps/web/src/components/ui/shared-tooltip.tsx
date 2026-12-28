@@ -400,7 +400,9 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!activeAnchor) return;
     const enterPopup = (event: KeyboardEvent) => {
-      if (event.target !== activeAnchor || !event.altKey || event.key !== "ArrowDown") return;
+      const target = event.target;
+      if (!event.altKey || event.key !== "ArrowDown" || !(target instanceof HTMLElement)) return;
+      if (target.isContentEditable || target.matches("input, textarea, select")) return;
       const action = popupRef.current?.querySelector<HTMLElement>("button:enabled, a[href]");
       if (!action) return;
       event.preventDefault();
