@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
-import { ThreadHoverCardPopup } from "../ThreadHoverCard";
+import { HoverCardFooter, ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { SectionHeaderStatus } from "../ui/collapsible-section-header";
 import { SubagentTooltipContent } from "./SubagentTooltipContent";
@@ -440,11 +440,11 @@ function RemoteSubagentRow(props: {
               ) : null
             }
             footer={
-              <div className="border-t border-border/60 pt-2 pl-0.5 text-xs text-muted-foreground">
+              <HoverCardFooter>
                 {opener?.mode === "linked"
                   ? gt`Read the thread on ${{ label: remoteChild.label }}`
                   : gt`Open on ${{ label: remoteChild.label }}`}
-              </div>
+              </HoverCardFooter>
             }
           />
         </ThreadHoverCardPopup>
