@@ -136,7 +136,10 @@ export function ModelHoverCard() {
                 : [];
           const quotas = resolveThreadHttpQuotas(instanceId, sources);
           return (
-            <section key={`${instanceId}:${model}`} className="grid gap-1.5">
+            <section
+              key={`${instanceId}:${model}`}
+              className="grid grid-cols-[minmax(0,1fr)] gap-1.5"
+            >
               <HoverCardRow
                 icon={BoxIcon}
                 trailing={

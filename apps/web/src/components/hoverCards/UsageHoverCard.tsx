@@ -22,7 +22,7 @@ function Forecast({ window, now }: { window: LimitPoolWindow; now: number }) {
     .filter((reset) => reset.at > now && reset.restoresPercent > 0)
     .slice(0, 2);
   return (
-    <section className="grid gap-1.5">
+    <section className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
       <HoverCardRow
         trailing={
           window.pace && (

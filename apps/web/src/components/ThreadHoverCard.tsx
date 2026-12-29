@@ -55,7 +55,9 @@ export function ThreadHoverCard({
       >
         {title}
       </div>
-      <div className="grid gap-1.5 text-xs text-muted-foreground empty:hidden">{children}</div>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5 text-xs text-muted-foreground empty:hidden">
+        {children}
+      </div>
       {footer}
     </div>
   );
