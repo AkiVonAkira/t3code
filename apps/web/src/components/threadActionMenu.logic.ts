@@ -289,6 +289,7 @@ export function buildGroupMenuItems(
   const joinItem = (group: ThreadGroup) => ({
     id: `group:${group.id}` as const,
     label: group.name,
+    icon: "list-tree",
     ...lock,
   });
   return [
@@ -315,13 +316,19 @@ export function buildGroupMenuItems(
                         context: "heading over thread groups whose threads all settled",
                       })`Settled`,
                     ),
-                    header: true,
+                    header: true as const,
                     separatorBefore: groups.length > 0,
                   },
                   ...settledGroups.map(joinItem),
                 ]
               : []),
-            { id: "group", label: resolve(msg("New group…")), separatorBefore: true, ...lock },
+            {
+              id: "group",
+              label: resolve(msg("New group…")),
+              icon: "plus",
+              separatorBefore: true,
+              ...lock,
+            },
           ],
         },
     ...(grouped
@@ -370,11 +377,13 @@ function snoozeChildren(
     ...presets.map((preset) => ({
       id: `snooze:${preset.id}` as const,
       label: preset.label,
+      icon: "clock",
       detail: preset.whenLabel,
     })),
     {
       id: "snooze:custom" as const,
       label: resolve(msg("Custom…")),
+      icon: "calendar",
       separatorBefore: presets.length > 0,
     },
   ];

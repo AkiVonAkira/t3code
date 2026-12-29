@@ -73,7 +73,7 @@ describe("useFileContextMenu", () => {
         id: "open-with",
         label: "Open with",
         icon: "app-window",
-        children: [{ id: "editor:vscode", label: "VS Code" }],
+        children: [{ id: "editor:vscode", label: "VS Code", icon: "app-window" }],
       },
     ]);
     await menu.activate("open", BASE_TARGET);

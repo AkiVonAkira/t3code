@@ -98,6 +98,7 @@ function buildFileContextMenuItems(input: {
         return {
           id: `editor:${editorId}` as FileContextMenuAction,
           label: editorDisplayName(editorId, input.resolve),
+          icon: "app-window",
           ...(iconImage === undefined ? {} : { iconImage }),
         };
       }),

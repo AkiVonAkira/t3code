@@ -22,20 +22,27 @@ import type {
   DesktopAppActivationResponse,
 } from "./desktopAppActivation.ts";
 
-export interface ContextMenuItem<T extends string = string> {
+interface ContextMenuItemBase<T extends string> {
   id: T;
   label: string;
   detail?: string;
   destructive?: boolean;
   disabled?: boolean;
-  header?: boolean;
-  icon?: string;
-  /** PNG data URL; takes precedence over `icon`. */
-  iconImage?: string;
   separatorBefore?: boolean;
-  checked?: boolean;
   children?: readonly ContextMenuItem<T>[];
 }
+
+/**
+ * Every item draws something in its icon slot: a lucide name in `icon`, a PNG data URL in
+ * `iconImage` (which wins), or the checkmark of a `checked` item. Only a header goes without.
+ */
+export type ContextMenuItem<T extends string = string> = ContextMenuItemBase<T> &
+  (
+    | { header?: false; checked?: undefined; icon: string; iconImage?: string }
+    | { header?: false; checked?: undefined; icon?: string; iconImage: string }
+    | { header?: false; checked: boolean; icon?: undefined; iconImage?: undefined }
+    | { header: true; checked?: undefined; icon?: undefined; iconImage?: undefined }
+  );
 
 export type QuitShortcutHintEvent =
   | { readonly state: "down"; readonly mode: Exclude<QuitConfirmationMode, "direct"> }

@@ -30,7 +30,9 @@ export function useSideThreadTrigger() {
     open: (intent: SideThreadOpenIntent) => void,
     options?: {
       readonly panel?: boolean;
-      readonly extra?: { readonly label: string; readonly run: () => void } | undefined;
+      readonly extra?:
+        | { readonly label: string; readonly icon: string; readonly run: () => void }
+        | undefined;
     },
   ) => {
     if (!canOpen) return {};
@@ -59,10 +61,17 @@ export function useSideThreadTrigger() {
         const items = [
           ...(view !== window || options?.panel === false
             ? []
-            : ([{ id: "panel", label: gt`Open in side panel` }] as const)),
-          { id: "main", label: gt`Open in main view` },
+            : ([{ id: "panel", label: gt`Open in side panel`, icon: "panel-right" }] as const)),
+          { id: "main", label: gt`Open in main view`, icon: "maximize-2" },
           ...(options?.extra
-            ? ([{ id: "extra", label: options.extra.label, separatorBefore: true }] as const)
+            ? ([
+                {
+                  id: "extra",
+                  label: options.extra.label,
+                  icon: options.extra.icon,
+                  separatorBefore: true,
+                },
+              ] as const)
             : []),
         ] as const;
         void api.contextMenu

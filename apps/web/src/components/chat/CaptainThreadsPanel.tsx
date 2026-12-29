@@ -224,7 +224,9 @@ function CaptainThreadButton(props: {
             onShowRequest();
           } else openThread?.(intent);
         },
-        { extra: onRemove && { label: gt`Remove from captain`, run: onRemove } },
+        {
+          extra: onRemove && { label: gt`Remove from captain`, icon: "ship-wheel", run: onRemove },
+        },
       )}
       className={cn(
         "flex cursor-pointer items-center outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-default",

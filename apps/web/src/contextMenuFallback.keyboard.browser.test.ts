@@ -1,22 +1,24 @@
 import { expect, it } from "vite-plus/test";
+import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import {
   dismissContextMenu,
   isContextMenuOpen,
   showContextMenuFallback,
 } from "./contextMenuFallback";
 
-const items = [
+const items: ContextMenuItem[] = [
   { id: "heading", label: "Thread actions", header: true },
-  { id: "disabled", label: "Unavailable", disabled: true },
-  { id: "rename", label: "Rename" },
+  { id: "disabled", label: "Unavailable", icon: "pencil", disabled: true },
+  { id: "rename", label: "Rename", icon: "pencil" },
   { id: "pin", label: "Pinned", checked: true, separatorBefore: true },
   {
     id: "copy",
     label: "Copy",
+    icon: "copy",
     children: [
-      { id: "copy-unavailable", label: "Unavailable copy", disabled: true },
-      { id: "path", label: "Path" },
-      { id: "branch", label: "Branch" },
+      { id: "copy-unavailable", label: "Unavailable copy", icon: "copy", disabled: true },
+      { id: "path", label: "Path", icon: "folder" },
+      { id: "branch", label: "Branch", icon: "git-branch" },
     ],
   },
 ];
@@ -71,7 +73,10 @@ it("activates the focused action with Space or Enter", async () => {
   press("Enter");
   await expect(second).resolves.toBe("rename");
   // Chromium sends mouseenter without a mousemove when a menu opens under a still pointer.
-  const third = showContextMenuFallback([...items, { id: "delete", label: "Delete" }]);
+  const third = showContextMenuFallback([
+    ...items,
+    { id: "delete", label: "Delete", icon: "trash" },
+  ]);
   press("Home");
   [...document.querySelectorAll("button")]
     .find((button) => button.textContent === "Delete")!

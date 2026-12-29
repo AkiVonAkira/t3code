@@ -387,6 +387,16 @@ const ICON_PATHS: Record<string, ReadonlyArray<{ tag: string; attrs: Record<stri
     { tag: "path", attrs: { d: "M18 6 6 18" } },
     { tag: "path", attrs: { d: "m6 6 12 12" } },
   ],
+  calendar: [
+    { tag: "path", attrs: { d: "M8 2v4" } },
+    { tag: "path", attrs: { d: "M16 2v4" } },
+    { tag: "rect", attrs: { width: "18", height: "18", x: "3", y: "4", rx: "2" } },
+    { tag: "path", attrs: { d: "M3 10h18" } },
+  ],
+  "panel-right": [
+    { tag: "rect", attrs: { width: "18", height: "18", x: "3", y: "3", rx: "2" } },
+    { tag: "path", attrs: { d: "M15 3v18" } },
+  ],
   trash: [
     { tag: "path", attrs: { d: "M3 6h18" } },
     { tag: "path", attrs: { d: "M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" } },

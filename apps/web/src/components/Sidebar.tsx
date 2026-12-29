@@ -3319,12 +3319,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         ...snoozePresets.map((preset) => ({
                           id: `snooze:${preset.id}`,
                           label: preset.label,
+                          icon: "clock",
                           detail: preset.whenLabel,
                           disabled: !canOperateThreads(selectedThreads, true),
                         })),
                         {
                           id: "snooze:custom",
                           label: gt`Custom…`,
+                          icon: "calendar",
                           separatorBefore: snoozePresets.length > 0,
                           disabled: !canOperateThreads(selectedThreads, true),
                         },
