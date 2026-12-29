@@ -278,8 +278,12 @@ export default function FileBrowserPanel({
       void settlePromise(async () => {
         const clicked = await api.contextMenu.show(
           [
-            ...(isFile ? [{ id: "open-in-new-tab", label: gt`Open in new tab` }] : []),
-            ...(canOpenPreview ? [{ id: "open-preview", label: gt`Open preview` }] : []),
+            ...(isFile
+              ? [{ id: "open-in-new-tab", label: gt`Open in new tab`, icon: "plus" }]
+              : []),
+            ...(canOpenPreview
+              ? [{ id: "open-preview", label: gt`Open preview`, icon: "eye" }]
+              : []),
             ...fileMenuItems,
             ...(downloadFile && item.kind !== "directory"
               ? [
@@ -289,15 +293,16 @@ export default function FileBrowserPanel({
                       count > 1
                         ? gt`${plural({ count }, { one: part`Download ${{ count }} file`, other: part`Download ${{ count }} files` })}`
                         : gt({ context: "verb, saves a file" })`Download`,
+                    icon: "download",
                   },
                 ]
               : []),
             ...(copyFile && item.kind !== "directory"
-              ? [{ id: "copy-file", label: gt`Copy file` }]
+              ? [{ id: "copy-file", label: gt`Copy file`, icon: "file" }]
               : []),
-            { id: "copy-path", label: gt`Copy path` },
-            { id: "copy-mention", label: gt`Copy mention` },
-            { id: "add-to-chat", label: gt`Add to chat` },
+            { id: "copy-path", label: gt`Copy path`, icon: "folder" },
+            { id: "copy-mention", label: gt`Copy mention`, icon: "at-sign" },
+            { id: "add-to-chat", label: gt`Add to chat`, icon: "message-square-plus" },
           ],
           position,
           pointerIsFresh ? pointer.source : undefined,

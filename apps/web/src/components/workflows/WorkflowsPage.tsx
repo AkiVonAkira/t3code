@@ -173,8 +173,8 @@ export function WorkflowsPage() {
     void api.contextMenu
       .show(
         [
-          { id: COPY_PATH, label: gt`Copy path` },
-          ...(copyFile ? [{ id: COPY_FILE, label: gt`Copy file` }] : []),
+          { id: COPY_PATH, label: gt`Copy path`, icon: "folder" },
+          ...(copyFile ? [{ id: COPY_FILE, label: gt`Copy file`, icon: "file" }] : []),
           ...fileMenu.buildItems(target),
         ],
         { x: event.clientX, y: event.clientY },

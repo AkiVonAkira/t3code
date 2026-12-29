@@ -27,8 +27,8 @@ function pullRequestLinkContextMenuItems(
   m: M,
 ): readonly ContextMenuItem<PullRequestLinkContextMenuAction>[] {
   return [
-    { id: "copy-link", label: m(msg("Copy link")), icon: "copy" },
-    { id: "open-external", label: openLabel },
+    { id: "copy-link", label: m(msg("Copy link")), icon: "link" },
+    { id: "open-external", label: openLabel, icon: "external-link" },
   ];
 }
 

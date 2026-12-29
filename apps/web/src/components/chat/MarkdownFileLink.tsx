@@ -272,22 +272,40 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
       const openInDiff = resolveOpenInDiff?.() ?? null;
       const clicked = await api.contextMenu.show(
         [
-          ...(onOpenMedia ? ([{ id: "preview-media", label: gt`Preview media` }] as const) : []),
-          ...(openInDiff ? ([{ id: "open-in-diff", label: gt`Open diff` }] as const) : []),
-          ...(onOpen ? ([{ id: "open", label: openInEditorMenuLabel }] as const) : []),
-          ...(onOpenInBrowser
-            ? ([{ id: "open-in-browser", label: gt`Open in integrated browser` }] as const)
+          ...(onOpenMedia
+            ? ([{ id: "preview-media", label: gt`Preview media`, icon: "eye" }] as const)
             : []),
-          ...(onReveal && revealLabel ? ([{ id: "reveal", label: revealLabel }] as const) : []),
+          ...(openInDiff
+            ? ([{ id: "open-in-diff", label: gt`Open diff`, icon: "file-diff" }] as const)
+            : []),
+          ...(onOpen
+            ? ([{ id: "open", label: openInEditorMenuLabel, icon: "pencil" }] as const)
+            : []),
+          ...(onOpenInBrowser
+            ? ([
+                {
+                  id: "open-in-browser",
+                  label: gt`Open in integrated browser`,
+                  icon: "app-window",
+                },
+              ] as const)
+            : []),
+          ...(onReveal && revealLabel
+            ? ([{ id: "reveal", label: revealLabel, icon: "folder-tree" }] as const)
+            : []),
           ...(onDownload && !isDirectory
             ? ([
-                { id: "download", label: gt({ context: "verb, saves a file" })`Download` },
+                {
+                  id: "download",
+                  label: gt({ context: "verb, saves a file" })`Download`,
+                  icon: "download",
+                },
               ] as const)
             : []),
           ...(onCopyFile && !isDirectory
-            ? ([{ id: "copy-file", label: gt`Copy file` }] as const)
+            ? ([{ id: "copy-file", label: gt`Copy file`, icon: "file" }] as const)
             : []),
-          ...copyItems.map(({ id, label }) => ({ id, label })),
+          ...copyItems.map(({ id, label }) => ({ id, label, icon: "folder" })),
         ] as const,
         position,
         source,

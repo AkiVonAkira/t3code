@@ -92,6 +92,7 @@ function buildFileContextMenuItems(input: {
     items.push({
       id: "open-with",
       label: input.resolve(msg("Open with")),
+      icon: "app-window",
       children: editorIds.map((editorId) => {
         const iconImage = input.editorIcons.get(editorId);
         return {
@@ -211,7 +212,9 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
     const canCopy = copyFile !== null && absolutePath !== null && target.isDirectory !== true;
     const menu = [
       ...items,
-      ...(canCopy ? [{ id: "copy-file" as const, label: resolve(msg("Copy file")) }] : []),
+      ...(canCopy
+        ? [{ id: "copy-file" as const, label: resolve(msg("Copy file")), icon: "file" }]
+        : []),
     ];
     if (menu.length === 0 || api === undefined) return;
     const clicked = await api.contextMenu.show(menu, position, source);

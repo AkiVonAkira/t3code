@@ -477,7 +477,7 @@ export function BranchToolbarBranchSelector({
     event.preventDefault();
     event.stopPropagation();
     const items: ContextMenuItem<"copy-branch-name">[] = [
-      { id: "copy-branch-name", label: gt`Copy branch name`, icon: "copy" },
+      { id: "copy-branch-name", label: gt`Copy branch name`, icon: "git-branch" },
     ];
     void api.contextMenu
       .show(items, { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event))

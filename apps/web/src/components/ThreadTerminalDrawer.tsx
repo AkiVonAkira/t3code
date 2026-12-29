@@ -485,9 +485,9 @@ function terminalSelectionMenuItems(
     ...(options?.canAddToChat === false
       ? []
       : ([
-          { id: "add-to-chat", label: m(msg("Add to chat")) },
+          { id: "add-to-chat", label: m(msg("Add to chat")), icon: "message-square-plus" },
         ] satisfies ContextMenuItem<"add-to-chat">[])),
-    { id: "copy", label: m(msg("Copy")) },
+    { id: "copy", label: m(msg("Copy")), icon: "copy" },
   ];
 }
 
@@ -505,9 +505,18 @@ function terminalContextMenuItems(
       ...item,
       disabled: !hasSelection,
     })),
-    { id: "paste", label: m(msg("Paste")), ...(options.readOnly ? { disabled: true } : {}) },
-    { id: "select-all", label: m(msg({ context: "select all terminal text" })`Select all`) },
-    { id: "scroll-to-bottom", label: m(msg("Jump to latest")) },
+    {
+      id: "paste",
+      label: m(msg("Paste")),
+      icon: "clipboard-paste",
+      ...(options.readOnly ? { disabled: true } : {}),
+    },
+    {
+      id: "select-all",
+      label: m(msg({ context: "select all terminal text" })`Select all`),
+      icon: "text-select",
+    },
+    { id: "scroll-to-bottom", label: m(msg("Jump to latest")), icon: "arrow-down-to-line" },
   ];
 }
 

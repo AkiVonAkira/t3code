@@ -1491,8 +1491,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             [
-              { id: "new-thread", label: gt`New thread` },
-              { id: "copy-path", label: gt`Copy path` },
+              { id: "new-thread", label: gt`New thread`, icon: "message-square-plus" },
+              { id: "copy-path", label: gt`Copy path`, icon: "folder" },
               ...(canPinProject(group)
                 ? [
                     group.pinned
@@ -3313,6 +3313,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     {
                       id: "snooze",
                       label: gt`Snooze (${{ count }})`,
+                      icon: "clock",
                       disabled: !canOperateThreads(selectedThreads, true),
                       children: [
                         ...snoozePresets.map((preset) => ({
@@ -3334,6 +3335,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               {
                 id: "settle",
                 label: gt`Settle (${{ count: settlingThreads.length }})`,
+                icon: "circle-check",
                 disabled: settlingThreads.length === 0 || !canOperateThreads(settlingThreads, true),
               },
               ...(markUnreadThreads.length > 0
@@ -3341,6 +3343,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     {
                       id: "mark-unread",
                       label: gt`Mark unread (${{ count: markUnreadThreads.length }})`,
+                      icon: "mail-open",
                     },
                   ]
                 : []),
@@ -3375,6 +3378,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               {
                 id: "delete",
                 label: gt`Delete (${{ count }})`,
+                icon: "trash",
                 destructive: true,
                 disabled: !canOperateThreads(selectedThreads),
               },
