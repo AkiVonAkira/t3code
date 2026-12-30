@@ -14316,5 +14316,9 @@
   "6b66a40eb1b6de36": "Wytnij",
   "f1c4123bdda8f587": "Kopiuj",
   "0b59c01867047580": "Wklej",
-  "20f78b8c8e6317c4": "Zaznacz wszystko"
+  "20f78b8c8e6317c4": "Zaznacz wszystko",
+  "d6c607a0a786f88d": ["Wyczerpanie ", ["time"]],
+  "9f01b7647a61c6ee": [["label"], " · odnowienie ", ["time"]],
+  "15d5585470163fa0": ["Pozostało ", { "t": "strong", "i": 1, "c": [{ "i": 2, "v": "v" }, "%"] }],
+  "d19e0dda0828003c": "Teraz"
 }

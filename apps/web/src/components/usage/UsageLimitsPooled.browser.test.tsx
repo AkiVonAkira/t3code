@@ -633,3 +633,38 @@ it("rings layout heads windows that share a leading phrase and keeps their full 
   await expect.element(page.getByText("Claude and GPT Weekly")).toBeInTheDocument();
   expect(screen.container.textContent).not.toContain("Claude and GPT SessionClaude");
 });
+
+it.each([
+  [90, 20, true],
+  [30, 70, false],
+] as const)(
+  "weights weekly quota by plan and forecasts only until refill for Max at %i%% used",
+  async (used, left, runsOut) => {
+    const providers = ["Pro", "Max"].map((label, index) => {
+      const account = claude(
+        index ? "claudeAgent_2" : "claudeAgent",
+        index ? used : 30,
+        "2026-01-05T00:00:00.000Z",
+      );
+      return { ...account, auth: { ...account.auth, label } };
+    });
+    await using screen = await render(
+      <UsageLimitsPooled
+        layout="rings"
+        now={badgeNow}
+        presentations={
+          new Map([
+            [
+              EnvironmentId.make("primary"),
+              { entry: { target: { label: "Local" } }, serverConfig: { providers } },
+            ],
+          ])
+        }
+      />,
+    );
+    await expect.element(screen.getByText(`${left}%`, { exact: true }).first()).toBeVisible();
+    await expect.element(screen.getByText(/Weekly refill/)).toBeVisible();
+    await expect.element(screen.getByText("Now", { exact: true })).toBeVisible();
+    expect(document.body.textContent?.includes("Runs out")).toBe(runsOut);
+  },
+);

@@ -13392,5 +13392,9 @@
   "6b66a40eb1b6de36": "Recortar",
   "f1c4123bdda8f587": "Copiar",
   "0b59c01867047580": "Colar",
-  "20f78b8c8e6317c4": "Selecionar tudo"
+  "20f78b8c8e6317c4": "Selecionar tudo",
+  "d6c607a0a786f88d": ["Esgota em ", ["time"]],
+  "9f01b7647a61c6ee": [["label"], " · renova em ", ["time"]],
+  "15d5585470163fa0": ["Restam ", { "t": "strong", "i": 1, "c": [{ "i": 2, "v": "v" }, "%"] }],
+  "d19e0dda0828003c": "Agora"
 }

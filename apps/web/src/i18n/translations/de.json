@@ -13686,5 +13686,9 @@
   "6b66a40eb1b6de36": "Ausschneiden",
   "f1c4123bdda8f587": "Kopieren",
   "0b59c01867047580": "Einfügen",
-  "20f78b8c8e6317c4": "Alles auswählen"
+  "20f78b8c8e6317c4": "Alles auswählen",
+  "d6c607a0a786f88d": ["Aufgebraucht ", ["time"]],
+  "9f01b7647a61c6ee": [["label"], " · Erneuerung ", ["time"]],
+  "15d5585470163fa0": [{ "t": "strong", "i": 1, "c": [{ "i": 2, "v": "v" }, "%"] }, " übrig"],
+  "d19e0dda0828003c": "Jetzt"
 }

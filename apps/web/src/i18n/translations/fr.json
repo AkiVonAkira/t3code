@@ -13491,5 +13491,9 @@
   "6b66a40eb1b6de36": "Couper",
   "f1c4123bdda8f587": "Copier",
   "0b59c01867047580": "Coller",
-  "20f78b8c8e6317c4": "Tout sélectionner"
+  "20f78b8c8e6317c4": "Tout sélectionner",
+  "d6c607a0a786f88d": ["Épuisement prévu ", ["time"]],
+  "9f01b7647a61c6ee": [["label"], " · recharge ", ["time"]],
+  "15d5585470163fa0": [{ "t": "strong", "i": 1, "c": [{ "i": 2, "v": "v" }, "%"] }, " restants"],
+  "d19e0dda0828003c": "Maintenant"
 }

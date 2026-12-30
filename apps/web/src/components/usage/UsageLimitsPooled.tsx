@@ -85,6 +85,7 @@ import {
   useUsagePromotions,
   type UsagePromotion,
 } from "./accountPlans";
+import { PoolForecast } from "./PoolForecast";
 import { accountInitials, accountShortName, bankedResets } from "./limitDisplay";
 import type { LimitsLayout } from "./usagePagePreferences";
 import { useHubResets, withHubResetPresentations } from "./hubResets";
@@ -1639,6 +1640,7 @@ function PromotionChip({
 }
 
 type PoolSectionProps = {
+  readonly timestampFormat: import("@t3tools/contracts/settings").TimestampFormat;
   readonly pool: LimitPool;
   readonly now: number;
   readonly showOtherModels: boolean;
@@ -1733,6 +1735,7 @@ function sharedLabelPrefixes(labels: readonly string[]): readonly (string | unde
 }
 
 function PoolSection({
+  timestampFormat,
   pool,
   now,
   links,
@@ -1964,57 +1967,66 @@ function PoolSection({
   const totalBanked = accounts.reduce((sum, { account }) => sum + bankedResets(account), 0);
   const details = windows.map(windowDetails);
   const prefixes = sharedLabelPrefixes(details.map(({ label: windowLabel }) => windowLabel));
+  const primary = windows.find((window) => window.kind === "weekly") ?? windows[0];
   const header = (
-    <div className="col-span-full flex min-h-7 min-w-0 items-center gap-x-1.5">
-      {dragHandle}
-      <h2 className="flex min-w-0 items-center gap-2 text-sm font-semibold tracking-tight text-foreground @min-[54rem]/board:text-base">
-        <ProviderInstanceIcon
-          driverKind={pool.driver}
-          displayName={label}
-          indicatorBackground="var(--card)"
-          className="size-4 shrink-0"
-          iconClassName="size-4 text-foreground/80"
-        />
-        <span className="truncate">{label}</span>
-      </h2>
-      {links.map((link) => (
-        <ExternalUsageInfo key={link.driver + link.url} link={link} />
-      ))}
-      {promotions.map((promotion) => (
-        <PromotionChip
-          key={`${promotion.label} ${promotion.endsAt}`}
-          promotion={promotion}
-          now={now}
-        />
-      ))}
-      <span className="ms-auto flex shrink-0 items-center gap-2.5 text-2xs text-muted-foreground tabular-nums">
-        {totalBanked ? <BankedResets count={totalBanked} /> : null}
-        <span
-          className={cn("flex items-center gap-1.5", usable === 0 && "text-destructive-foreground")}
-        >
+    <div className="col-span-full min-w-0">
+      <div className="col-span-full flex min-h-7 min-w-0 items-center gap-x-1.5">
+        {dragHandle}
+        <h2 className="flex min-w-0 items-center gap-2 text-sm font-semibold tracking-tight text-foreground @min-[54rem]/board:text-base">
+          <ProviderInstanceIcon
+            driverKind={pool.driver}
+            displayName={label}
+            indicatorBackground="var(--card)"
+            className="size-4 shrink-0"
+            iconClassName="size-4 text-foreground/80"
+          />
+          <span className="truncate">{label}</span>
+        </h2>
+        {links.map((link) => (
+          <ExternalUsageInfo key={link.driver + link.url} link={link} />
+        ))}
+        {promotions.map((promotion) => (
+          <PromotionChip
+            key={`${promotion.label} ${promotion.endsAt}`}
+            promotion={promotion}
+            now={now}
+          />
+        ))}
+        <span className="ms-auto flex shrink-0 items-center gap-2.5 text-2xs text-muted-foreground tabular-nums">
+          {totalBanked ? <BankedResets count={totalBanked} /> : null}
           <span
             className={cn(
-              "size-1.5 rounded-full",
-              usable === accounts.length
-                ? "bg-success/80"
-                : usable
-                  ? "bg-warning/80"
-                  : "bg-destructive",
+              "flex items-center gap-1.5",
+              usable === 0 && "text-destructive-foreground",
             )}
-          />
-          <T context="accounts in a provider that still have usage left">
-            <Var>{usable}</Var>/<Var>{accounts.length}</Var> usable
-          </T>
+          >
+            <span
+              className={cn(
+                "size-1.5 rounded-full",
+                usable === accounts.length
+                  ? "bg-success/80"
+                  : usable
+                    ? "bg-warning/80"
+                    : "bg-destructive",
+              )}
+            />
+            <T context="accounts in a provider that still have usage left">
+              <Var>{usable}</Var>/<Var>{accounts.length}</Var> usable
+            </T>
+          </span>
         </span>
-      </span>
-      {hasOtherModels ? (
-        <OtherModelsMenu
-          label={label}
-          checked={showOtherModels}
-          onCheckedChange={onShowOtherModelsChange}
-          className="-my-0.5"
-        />
-      ) : null}
+        {hasOtherModels ? (
+          <OtherModelsMenu
+            label={label}
+            checked={showOtherModels}
+            onCheckedChange={onShowOtherModelsChange}
+            className="-my-0.5"
+          />
+        ) : null}
+      </div>
+      {layout === "rings" && primary && (
+        <PoolForecast window={primary} now={now} timestampFormat={timestampFormat} />
+      )}
     </div>
   );
   // Every account, wrapping as needed, so the header keeps room for the provider's name.
@@ -2285,8 +2297,10 @@ export function UsageLimitsPooled({
   );
   // A lone ring card takes the dense side-by-side shape, so its figures sit beside their labels.
   const dense = pools.length > 3 || (layout === "rings" && pools.length === 1);
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const poolSections = pools.map((pool) => {
     const props = {
+      timestampFormat,
       pool,
       now,
       showOtherModels,

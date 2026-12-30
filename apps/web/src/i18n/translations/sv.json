@@ -13164,5 +13164,9 @@
   "6b66a40eb1b6de36": "Klipp ut",
   "f1c4123bdda8f587": "Kopiera",
   "0b59c01867047580": "Klistra in",
-  "20f78b8c8e6317c4": "Markera allt"
+  "20f78b8c8e6317c4": "Markera allt",
+  "d6c607a0a786f88d": ["Tar slut ", ["time"]],
+  "9f01b7647a61c6ee": [["label"], " · fylls på ", ["time"]],
+  "15d5585470163fa0": [{ "t": "strong", "i": 1, "c": [{ "i": 2, "v": "v" }, "%"] }, " kvar"],
+  "d19e0dda0828003c": "Nu"
 }
