@@ -6,7 +6,7 @@ import { ditherArea } from "~/lib/dither";
 import { observeResize } from "~/lib/observeResize";
 import { formatShortTimestamp } from "~/timestampFormat";
 
-import { projectedSpend } from "./poolForecast.logic";
+import { forecastTicks, projectedSpend } from "./poolForecast.logic";
 
 interface ForecastProps {
   readonly window: LimitPoolWindow;
@@ -59,8 +59,16 @@ export function PoolForecastSummary({ window, now, timestampFormat }: ForecastPr
   );
 }
 
+// Average glyph advance of the 9px chart labels; a label is kept only where this much room is free.
+const LABEL_CHAR_WIDTH = 5.4;
+
 /** The pool draining at its current rate until the next refill, as wide as the space it gets. */
-export function PoolForecastChart({ window, now, timestampFormat }: ForecastProps) {
+export function PoolForecastChart({
+  window,
+  now,
+  timestampFormat,
+  color,
+}: ForecastProps & { readonly color: string }) {
   const { left, refill, spend } = forecast(window, now);
   const { weekday, time } = stamps(timestampFormat);
   const [chart, setChart] = useState<SVGSVGElement | null>(null);
@@ -73,8 +81,14 @@ export function PoolForecastChart({ window, now, timestampFormat }: ForecastProp
     return observeResize(chart, measure);
   }, [chart]);
   if (spend === null || !refill) return null;
-  const days = (refill - now) / 86_400_000;
-  const intervals = days < 2 ? 2 : Math.min(5, Math.floor(days));
+  const label = (at: number, daily: boolean) => (daily ? weekday.format(at) : time(at));
+  const { daily, ticks } = forecastTicks({
+    now,
+    until: refill,
+    width,
+    labelWidth: (at, isDaily) => label(at, isDaily).length * LABEL_CHAR_WIDTH,
+    timeZone: weekday.resolvedOptions().timeZone,
+  });
   return (
     <svg
       ref={setChart}
@@ -83,7 +97,7 @@ export function PoolForecastChart({ window, now, timestampFormat }: ForecastProp
       className="block h-25 w-full text-xs text-muted-foreground tabular-nums"
       fontSize="9"
     >
-      <ForecastArea left={left} spend={spend} columns={Math.floor(width / CELL)} />
+      <ForecastArea left={left} spend={spend} columns={Math.floor(width / CELL)} color={color} />
       <line
         x1=".5"
         x2=".5"
@@ -95,20 +109,11 @@ export function PoolForecastChart({ window, now, timestampFormat }: ForecastProp
       <text x="4" y="10" className="fill-foreground uppercase">
         <T>Now</T>
       </text>
-      {Array.from({ length: intervals + 1 }, (_, i) => {
-        const at = now + ((refill - now) * i) / intervals;
-        return (
-          <text
-            key={at}
-            x={(width * i) / intervals}
-            y="96"
-            textAnchor={i === 0 ? "start" : i === intervals ? "end" : "middle"}
-            className="fill-muted-foreground"
-          >
-            {days < 2 ? time(at) : weekday.format(at)}
-          </text>
-        );
-      })}
+      {ticks.map(({ at, x, anchor }) => (
+        <text key={at} x={x} y="96" textAnchor={anchor} className="fill-muted-foreground">
+          {label(at, daily)}
+        </text>
+      ))}
     </svg>
   );
 }
@@ -117,10 +122,12 @@ function ForecastArea({
   left,
   spend,
   columns,
+  color,
 }: {
   readonly left: number;
   readonly spend: number;
   readonly columns: number;
+  readonly color: string;
 }) {
   // oxlint-disable-next-line t3code/no-manual-memo -- Keep SVG paths stable across account hover updates even in builds without the React compiler.
   const paths = useMemo(
@@ -135,8 +142,8 @@ function ForecastArea({
   );
   return (
     <>
-      <path d={paths.future} className="fill-primary" opacity=".35" />
-      <path d={paths.edge} className="fill-primary" />
+      <path d={paths.future} style={{ fill: color }} opacity=".35" />
+      <path d={paths.edge} style={{ fill: color }} />
     </>
   );
 }

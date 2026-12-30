@@ -2176,7 +2176,12 @@ function PoolSection({
               )}
             >
               {layout === "rings" && primary ? (
-                <PoolForecastChart window={primary} now={now} timestampFormat={timestampFormat} />
+                <PoolForecastChart
+                  window={primary}
+                  now={now}
+                  timestampFormat={timestampFormat}
+                  color={ringColor(windows.indexOf(primary))}
+                />
               ) : null}
               {windows.map((window, index) => {
                 const prefix = prefixes[index];
