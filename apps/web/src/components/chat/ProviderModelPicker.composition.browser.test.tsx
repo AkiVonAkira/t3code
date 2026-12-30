@@ -425,3 +425,45 @@ it("shows the next turn's models, traits, quota and rebound picker shortcut on h
     .element(page.getByRole("option", { name: /GPT-5.4/ }).getByText("39% left"))
     .toBeVisible();
 });
+
+it.each([
+  ["antigravity", "gemini-4-carbon", "claude-opus-5-5", "3p-5h"],
+  ["opencode", "opencode/big-pickle", "opencode-go/big-pickle", "go_weekly"],
+] as const)("keeps %s limits on the models that spend them", async (driver, free, metered, id) => {
+  const snapshot = effortEntries[0]!.snapshot;
+  const instance = ProviderInstanceId.make(driver);
+  const models = [
+    { ...effortModels[0]!, slug: free },
+    { ...effortModels[1]!, slug: metered },
+  ];
+  await using screen = await render(
+    <ProviderModelPicker
+      environmentId={null}
+      activeInstanceId={instance}
+      model={free}
+      lockedProvider={null}
+      instanceEntries={deriveProviderInstanceEntries([
+        {
+          ...snapshot,
+          instanceId: instance,
+          driver: ProviderDriverKind.make(driver),
+          models,
+          usageLimits: {
+            checkedAt: snapshot.checkedAt,
+            windows: [{ id, label: "Allowance", kind: "weekly", usedPercent: 100 }],
+          },
+        },
+      ])}
+      modelOptionsByInstance={new Map([[instance, models]])}
+      settingLabel="Choose model"
+      onInstanceModelChange={() => {}}
+    />,
+  );
+  await screen.getByRole("button", { name: /Choose model/ }).click();
+  await expect
+    .element(page.getByRole("option", { name: /Target model/ }).getByText("0% left"))
+    .toBeVisible();
+  const original = page.getByRole("option", { name: /Original model/ });
+  await expect.element(original).toBeVisible();
+  await expect.element(original.getByText("0% left")).not.toBeInTheDocument();
+});

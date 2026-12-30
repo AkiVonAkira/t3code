@@ -33,7 +33,7 @@ import {
   limitsNotice,
   planUsageWindows,
   remainingPercent,
-  windowLimitsModel,
+  modelUsageWindowMatcher,
 } from "@t3tools/shared/usageLimits";
 import { ModelListRow, ModelReorderScope } from "./ModelListRow";
 import { ModelPickerSidebar } from "./ModelPickerSidebar";
@@ -102,15 +102,10 @@ export const ModelPickerEffortContext = createContext<{
 function modelLimitLeft(entry: ProviderInstanceEntry | undefined, slug: string) {
   const limits = entry?.snapshot.usageLimits;
   if (!limits || limitsNotice(limits)) return null;
+  const matches = modelUsageWindowMatcher(entry.snapshot, slug);
   let left: number | null = null;
   for (const window of planUsageWindows(entry.driverKind, limits.windows)) {
-    if (
-      (window.kind !== "session" && window.kind !== "weekly") ||
-      !windowLimitsModel(window, slug) ||
-      (window.modelIds && !window.modelIds.includes(slug)) ||
-      (window.providerIds && !window.providerIds.includes(slug.split("/")[0] ?? ""))
-    )
-      continue;
+    if ((window.kind !== "session" && window.kind !== "weekly") || !matches(window)) continue;
     left = Math.min(left ?? 100, remainingPercent(window));
   }
   return left;

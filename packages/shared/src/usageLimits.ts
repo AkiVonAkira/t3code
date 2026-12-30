@@ -54,12 +54,35 @@ export function windowLimitsModel(
   return model !== null && scopeToken(model).includes(window.id.slice(SCOPED_WINDOW_PREFIX.length));
 }
 
+export function modelUsageWindowMatcher(provider: ServerProvider, model: string) {
+  const slug =
+    provider.driver === "antigravity"
+      ? (provider.models.find((entry) => entry.aliases?.includes(model))?.slug ?? model)
+      : model;
+  const family =
+    provider.driver === "antigravity" ? slug.match(/^(gemini|claude|gpt)-/)?.[1] : undefined;
+  return (window: ServerProviderUsageWindow) => {
+    if (window.modelIds && !window.modelIds.includes(model)) return false;
+    if (window.providerIds && !window.providerIds.includes(model.split("/")[0] ?? "")) return false;
+    if (family) {
+      const pool = window.id.match(/^(gemini|3p)-/)?.[1];
+      return !pool || (pool === "gemini") === (family === "gemini");
+    }
+    if (provider.driver === "opencode" && window.id.startsWith("go_")) {
+      return model.startsWith("opencode-go/");
+    }
+    return provider.driver !== "claudeAgent" || windowLimitsModel(window, model);
+  };
+}
+
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
   now: number,
   model?: string | null,
 ) {
-  const windows = planUsageWindows(provider?.driver, provider?.usageLimits?.windows ?? []);
+  if (!provider) return undefined;
+  const matches = model == null ? undefined : modelUsageWindowMatcher(provider, model);
+  const windows = planUsageWindows(provider.driver, provider.usageLimits?.windows ?? []);
   // Claude's monthly spend cap covers extra usage when the account has plan windows.
   const hasClaudePlanWindows =
     provider?.driver === "claudeAgent" &&
@@ -69,10 +92,7 @@ export function exhaustedUsageWindow(
       !(hasClaudePlanWindows && window.id === "monthly_spend") &&
       window.overageAllowed !== true &&
       (window.usedPercent ?? 0) >= 100 &&
-      (model == null || window.modelIds === undefined || window.modelIds.includes(model)) &&
-      (model == null ||
-        window.providerIds === undefined ||
-        window.providerIds.includes(model.split("/")[0] ?? "")) &&
+      (!matches || matches(window)) &&
       (!window.resetsAt ||
         !Number.isFinite(Date.parse(window.resetsAt)) ||
         Date.parse(window.resetsAt) > now),
@@ -118,8 +138,6 @@ export function exhaustedUsageWindow(
     }
   }
   switch (provider?.driver) {
-    case "claudeAgent":
-      return exhausted.find((window) => windowLimitsModel(window, model));
     case "cursor": {
       const api = exhausted.find((window) => window.id === "apiPercentUsed");
       const auto = exhausted.find((window) => window.id === "autoPercentUsed");
@@ -130,24 +148,6 @@ export function exhaustedUsageWindow(
           : undefined;
       return total ?? (/^(auto|default|grok|composer)/.test(model) ? auto && api : api);
     }
-    case "antigravity": {
-      // `agy usage` meters Gemini and Claude/GPT ("3p-") models in separate buckets.
-      // A saved default is an alias of the model the instance advertises as its default.
-      const slug = provider.models.find((entry) => entry.aliases?.includes(model))?.slug ?? model;
-      const family = slug.match(/^(gemini|claude|gpt)-/)?.[1];
-      return exhausted.find((window) => {
-        const pool = window.id.match(/^(gemini|3p)-/)?.[1];
-        return (
-          pool === undefined ||
-          family === undefined ||
-          (pool === "gemini") === (family === "gemini")
-        );
-      });
-    }
-    case "opencode":
-      return exhausted.find(
-        (window) => !window.id.startsWith("go_") || model.startsWith("opencode-go/"),
-      );
     default:
       return exhausted[0];
   }
