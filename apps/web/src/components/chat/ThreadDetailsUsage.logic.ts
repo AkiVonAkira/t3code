@@ -137,3 +137,24 @@ export function poolSources(window: Pick<LimitPoolWindow, "members">) {
   const signedIn = window.members.some(({ account }) => account.environments.length > 0);
   return { hubs: [...new Set(hubs)], signedIn };
 }
+
+/**
+ * The rows a limit group always shows: its session limits and its general weekly one. The rest
+ * fold. A group without a weekly limit shows up to three rows, or the first two of more.
+ */
+export function splitLimitRows<Row>(
+  rows: readonly Row[],
+  isGeneralWeekly: (row: Row) => boolean,
+  isSession: (row: Row) => boolean,
+) {
+  const weekly = rows.find(isGeneralWeekly);
+  const shown =
+    weekly === undefined
+      ? rows.slice(0, rows.length > 3 ? 2 : rows.length)
+      : [...rows.filter(isSession), weekly];
+  return {
+    shown,
+    folded: rows.filter((row) => !shown.includes(row)),
+    hasWeekly: weekly !== undefined,
+  };
+}

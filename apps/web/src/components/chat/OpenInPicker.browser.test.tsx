@@ -329,3 +329,36 @@ describe("thread pop-out windows", () => {
     });
   });
 });
+
+describe("file manager button", () => {
+  it("opens the checkout without becoming the preferred editor", async () => {
+    await using fixture = await setup();
+    const { screen, renderPicker, click } = fixture;
+    state.allowed.add(selected);
+    await renderPicker(["vscode", "file-manager"], true);
+    await click(screen.getByRole("button", { name: "Files" }).element() as HTMLElement);
+    expect(state.run).toHaveBeenLastCalledWith({
+      environmentId: selected,
+      input: { cwd: "/work/project", editor: "file-manager", position: {} },
+    });
+    expect(state.setPreferred).not.toHaveBeenCalled();
+    await expect.element(screen.getByRole("button", { name: /^Open in VS Code/ })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Choose editor" })).toBeVisible();
+  });
+
+  it("stays visible but opens nothing for a folder on another machine", async () => {
+    await using fixture = await setup();
+    const { screen, renderPicker, click } = fixture;
+    state.allowed.add(selected);
+    state.remote = {
+      mode: "remote-links",
+      host: { user: null, host: "remote", port: null },
+    } as never;
+    await renderPicker(["vscode", "file-manager"], true);
+    const button = screen.getByRole("button", { name: "Files" });
+    await expect.element(button).toHaveAttribute("aria-disabled", "true");
+    await click(button.element() as HTMLElement);
+    expect(state.run).not.toHaveBeenCalled();
+    expect(state.openUrl).not.toHaveBeenCalled();
+  });
+});

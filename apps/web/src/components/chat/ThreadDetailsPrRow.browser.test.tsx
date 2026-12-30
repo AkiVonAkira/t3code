@@ -374,3 +374,40 @@ it("lays a right-to-left title out right to left in the row's card, so a long on
   expect(word.left).toBeGreaterThanOrEqual(box.left - 0.5);
   expect(word.right).toBeLessThanOrEqual(box.right + 0.5);
 });
+
+it.each([
+  { status: "success" as const, draft: false, line: "All checks passed", action: "Merge" },
+  { status: "failure" as const, draft: false, line: "1 of 1 failing", action: "Fix" },
+  { status: "success" as const, draft: true, line: "Draft", action: "Ready" },
+])("says '$line' under a one-line title, with $action beside both", async (shown) => {
+  await using screen = await setup();
+  state.status = shown.status;
+  state.isDraft = shown.draft;
+  state.title =
+    "A title long enough that it needs more than the one line the details card gives it";
+  await act(async () => {
+    await screen.rerender(
+      <div className="w-80">
+        <ThreadDetailsPrRow
+          environmentId={EnvironmentId.make("environment")}
+          pr={null}
+          number={1}
+          status={null}
+          project={repositoryProject}
+          label="Test PR"
+          onOpen={vi.fn()}
+        />
+      </div>,
+    );
+  });
+  const title = screen.getByText(state.title, { exact: true }).element();
+  expect(title.getBoundingClientRect().height).toBeLessThan(24);
+  const line = screen.getByText(shown.line, { exact: true }).element().getBoundingClientRect();
+  expect(line.top).toBeGreaterThanOrEqual(title.getBoundingClientRect().bottom - 1);
+  const action = screen
+    .getByRole("button", { name: shown.action, exact: true })
+    .element()
+    .getBoundingClientRect();
+  expect(action.left).toBeGreaterThan(line.right);
+  expect(action.top).toBeLessThan(line.top);
+});

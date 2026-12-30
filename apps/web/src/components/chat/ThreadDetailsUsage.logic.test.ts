@@ -7,7 +7,11 @@ import type { ServerProvider } from "@t3tools/contracts/server";
 import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import { describe, expect, it } from "vite-plus/test";
 
-import { poolSources, resolveThreadDetailsLimits } from "./ThreadDetailsUsage.logic";
+import {
+  poolSources,
+  resolveThreadDetailsLimits,
+  splitLimitRows,
+} from "./ThreadDetailsUsage.logic";
 
 const now = Date.parse("2026-10-30T12:00:00.000Z");
 const checkedAt = "2026-10-30T11:59:00.000Z";
@@ -143,5 +147,27 @@ describe("resolveThreadDetailsLimits", () => {
       kind: "pool",
       rows: [{ label: "Session", left: 70, accounts: 1, from: { hubs: ["Hub"], signedIn: false } }],
     });
+  });
+});
+
+describe("splitLimitRows", () => {
+  const split = (...rows: string[]) =>
+    splitLimitRows(
+      rows,
+      (row) => row === "weekly",
+      (row) => row === "session",
+    );
+
+  it("shows session before weekly whatever order they arrive in", () => {
+    expect(split("weekly", "opus", "session")).toEqual({
+      shown: ["session", "weekly"],
+      folded: ["opus"],
+      hasWeekly: true,
+    });
+  });
+
+  it("folds nothing without a weekly limit until there are more than three", () => {
+    expect(split("a", "b", "c")).toEqual({ shown: ["a", "b", "c"], folded: [], hasWeekly: false });
+    expect(split("a", "b", "c", "d")).toMatchObject({ shown: ["a", "b"], folded: ["c", "d"] });
   });
 });

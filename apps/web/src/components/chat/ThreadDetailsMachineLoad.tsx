@@ -6,22 +6,28 @@ import {
 } from "@t3tools/client-runtime/host-storage";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
+  HostPressure,
   HostPressureLevel,
   HostResourcesSnapshot,
 } from "@t3tools/contracts/resourceTelemetry";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { useGT, plural, part } from "gt-react";
-import { use, useState, useSyncExternalStore } from "react";
+import { CpuIcon, HardDriveIcon } from "lucide-react";
+import { Fragment, use, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { isPageInView, subscribePageInView } from "../../lib/documentActivity";
 import { formatBytes } from "../../lib/formatBytes";
 import { useOwnerWindow } from "../../lib/ownerWindow";
+import { cn } from "../../lib/utils";
 import { environmentHostPressureAtom, environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { HiddenThreadContext } from "./backgroundThread";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
-import { UsageRow, type UsageTone } from "./ThreadDetailsUsage";
+import { usageToneTextColor, type UsageTone } from "./ThreadDetailsMeter";
+import { UsageRow } from "./ThreadDetailsUsage";
+import { METER_ROW_CLASS, THREAD_DETAILS_PANEL_ICON_CLASS } from "./threadDetailsPanelStyles";
 
 const IDLE_HOST_RESOURCES_ATOM = Atom.make(
   AsyncResult.initial<HostResourcesSnapshot, never>(),
@@ -139,13 +145,22 @@ function DiskTooltip({
   );
 }
 
+interface MachineGauge {
+  readonly id: "cpu" | "memory" | "disk";
+  readonly label: string;
+  readonly summary: string | null;
+  readonly tone: UsageTone;
+  readonly amount: string;
+  readonly spokenAmount: string;
+  readonly detail: ReactNode;
+}
+
 /** CPU, memory and disk on the machine the thread runs on, colored by whether work there stalls. */
 export function ThreadDetailsMachineLoad({
   environmentId,
 }: {
   readonly environmentId: EnvironmentId;
 }) {
-  const gt = useGT();
   const hiddenThread = use(HiddenThreadContext);
   const view = useOwnerWindow();
   const inView = useSyncExternalStore(
@@ -171,79 +186,133 @@ export function ThreadDetailsMachineLoad({
   const [staleSample, setStaleSample] = useState<typeof sample>(null);
   if (!connected && sample !== null && sample !== staleSample) setStaleSample(sample);
   if (!connected || sample === null || sample === staleSample) return null;
-  const snapshot = sample;
+  return <MachineLoadSection snapshot={sample} pressure={pressure} />;
+}
+
+export function MachineLoadSection({
+  snapshot,
+  pressure,
+}: {
+  readonly snapshot: HostResourcesSnapshot;
+  readonly pressure: HostPressure | undefined;
+}) {
+  const gt = useGT();
   const usedMemory = snapshot.totalMemoryBytes - snapshot.availableMemoryBytes;
   const storage = summarizeHostStorage(snapshot);
   const cpuTone = toneOf(pressure?.cpu);
   const ioTone = toneOf(pressure?.io);
   const ioDetail = gt`Some tasks are waiting for disk reads or writes.`;
-  return (
-    <ThreadDetailsSection
-      headingId="thread-details-machine-load-heading"
-      title={gt`Machine load`}
-      showHeading={false}
-      data-thread-details-compact-rows
-    >
-      <div className="grid grid-cols-[auto_minmax(1.5rem,1fr)_auto] gap-x-3 text-xs">
-        <UsageRow
-          label={gt({ context: "machine load row label" })`CPU`}
-          fill={snapshot.cpuUtilization === null ? null : percentOf(snapshot.cpuUtilization)}
-          tone={cpuTone}
-          muted
-          value={
-            snapshot.cpuUtilization === null
-              ? gt`Unavailable`
-              : `${percentOf(snapshot.cpuUtilization)}%`
-          }
-          tooltip={
-            <span className="text-foreground">
-              {cpuTone === null
-                ? gt`${plural(
-                    { count: snapshot.cpuCount },
-                    {
-                      one: part`${{ count: snapshot.cpuCount }} CPU`,
-                      other: part`${{ count: snapshot.cpuCount }} CPUs`,
-                    },
-                  )}`
-                : gt`Some tasks are waiting for a free CPU.`}
-            </span>
-          }
-        />
-        <UsageRow
-          label={gt({ context: "machine load row label" })`Memory`}
-          fill={
-            snapshot.totalMemoryBytes > 0 ? percentOf(usedMemory / snapshot.totalMemoryBytes) : null
-          }
-          tone={toneOf(pressure?.memory)}
-          muted
-          value={`${formatBytes(usedMemory)} / ${formatBytes(snapshot.totalMemoryBytes)}`}
-          tooltip={
-            <span className="text-foreground">
-              {pressure?.memory === undefined || pressure.memory === "none"
-                ? gt`${{ available: formatBytes(snapshot.availableMemoryBytes) }} available`
-                : gt`Agents keep waiting while the system frees up memory.`}
-            </span>
-          }
-        />
-        {storage !== null ? (
-          <UsageRow
-            label={gt({ context: "machine load row label" })`Disk`}
-            fill={storage.primary.usedPercent}
-            tone={toneOf(pressure?.disk)}
-            muted
-            value={`${formatBytes(storage.primary.usedBytes)} / ${formatBytes(storage.primary.totalBytes)}`}
-            ariaValue={gt`${{ used: formatBytes(storage.primary.usedBytes) }} of ${{ total: formatBytes(storage.primary.totalBytes) }} used, ${{ free: formatBytes(storage.primary.freeBytes) }} free`}
-            tooltip={
+  const cpuPercent = snapshot.cpuUtilization === null ? null : percentOf(snapshot.cpuUtilization);
+  const memoryPercent =
+    snapshot.totalMemoryBytes > 0 ? percentOf(usedMemory / snapshot.totalMemoryBytes) : null;
+  const memoryAmount = `${formatBytes(usedMemory)} / ${formatBytes(snapshot.totalMemoryBytes)}`;
+  const memoryStalls = pressure?.memory !== undefined && pressure.memory !== "none";
+  const gauges: ReadonlyArray<MachineGauge> = [
+    {
+      id: "cpu",
+      label: gt({ context: "machine load row label" })`CPU`,
+      summary: cpuPercent === null ? null : gt`CPU ${{ percent: cpuPercent }}%`,
+      tone: cpuTone,
+      amount: cpuPercent === null ? gt`Unavailable` : `${cpuPercent}%`,
+      spokenAmount: cpuPercent === null ? gt`Unavailable` : `${cpuPercent}%`,
+      detail:
+        cpuTone === null
+          ? gt`${plural(
+              { count: snapshot.cpuCount },
+              {
+                one: part`${{ count: snapshot.cpuCount }} CPU`,
+                other: part`${{ count: snapshot.cpuCount }} CPUs`,
+              },
+            )}`
+          : gt`Some tasks are waiting for a free CPU.`,
+    },
+    {
+      id: "memory",
+      label: gt({ context: "machine load row label" })`Memory`,
+      summary: memoryPercent === null ? null : gt`Memory ${{ percent: memoryPercent }}%`,
+      tone: toneOf(pressure?.memory),
+      amount: memoryAmount,
+      spokenAmount: memoryAmount,
+      detail: memoryStalls
+        ? gt`Agents keep waiting while the system frees up memory.`
+        : gt`${{ available: formatBytes(snapshot.availableMemoryBytes) }} available`,
+    },
+    ...(storage === null
+      ? []
+      : [
+          {
+            id: "disk" as const,
+            label: gt({ context: "machine load row label" })`Disk`,
+            summary: gt`Disk ${{ percent: storage.primary.usedPercent }}%`,
+            tone: toneOf(pressure?.disk),
+            amount: `${formatBytes(storage.primary.usedBytes)} / ${formatBytes(storage.primary.totalBytes)}`,
+            spokenAmount: gt`${{ used: formatBytes(storage.primary.usedBytes) }} of ${{ total: formatBytes(storage.primary.totalBytes) }} used, ${{ free: formatBytes(storage.primary.freeBytes) }} free`,
+            detail: (
               <DiskTooltip
                 storage={storage}
                 diskPressure={pressure?.disk}
                 pressureFreeBytes={pressure?.diskFreeBytes}
               />
+            ),
+          },
+        ]),
+  ];
+  const summaries = gauges.filter((gauge) => gauge.summary !== null);
+  return (
+    <ThreadDetailsSection
+      headingId="thread-details-machine-load-heading"
+      title={gt`Machine load`}
+      showHeading={false}
+    >
+      <div className="flex flex-col">
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              // Without a role, NVDA browse mode ignores the label and reads the visible text.
+              <div
+                role="img"
+                tabIndex={0}
+                aria-label={gauges
+                  .map(({ label, spokenAmount }) => gt`${{ label }}: ${{ value: spokenAmount }}`)
+                  .join(". ")}
+                className={cn(METER_ROW_CLASS, "cursor-default")}
+              />
             }
-          />
-        ) : null}
+          >
+            <CpuIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+            <span className="min-w-0 flex-1 truncate text-xs font-normal text-muted-foreground tabular-nums">
+              {summaries.map(({ id, summary, tone }, index) => (
+                <Fragment key={id}>
+                  {index > 0 ? " · " : null}
+                  <span className={cn(usageToneTextColor(tone))}>{summary}</span>
+                </Fragment>
+              ))}
+            </span>
+          </TooltipTrigger>
+          <TooltipPopup side="left" sideOffset={16}>
+            <div className="flex flex-col gap-1.5">
+              {gauges.map(({ id, label, amount, tone, detail }) => (
+                <div
+                  key={id}
+                  className="flex flex-col gap-0.5 not-first:border-t not-first:border-border/60 not-first:pt-1.5"
+                >
+                  <span className="flex justify-between gap-4 text-foreground tabular-nums">
+                    <span>{label}</span>
+                    <span className={cn(usageToneTextColor(tone))}>{amount}</span>
+                  </span>
+                  {typeof detail === "string" ? (
+                    <span className="text-muted-foreground">{detail}</span>
+                  ) : (
+                    detail
+                  )}
+                </div>
+              ))}
+            </div>
+          </TooltipPopup>
+        </Tooltip>
         {ioTone !== null ? (
           <UsageRow
+            icon={<HardDriveIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />}
             label={gt({ context: "machine load row label" })`Disk I/O`}
             fill={null}
             tone={ioTone}

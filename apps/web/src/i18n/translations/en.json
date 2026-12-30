@@ -4757,10 +4757,8 @@
   "3e43ba38dc317506": ["Merge this conversation back into ", ["parentTitle"]],
   "74a75caba8d196d3": "Merge this conversation back into its source",
   "70072b424c800470": ["Stop subagent ", ["threadTitle"]],
-  "010274c4de338057": ["Lineage · ", ["runningCount"], " running"],
   "205aebd39280171b": "Lineage",
   "e9cc11706d0f04d4": "More thread actions",
-  "e570baebc968676c": ["Side chats · ", ["runningSideChats"], " running"],
   "f3867dc4375508d8": "Side chats",
   "89dbdb4e59a009c0": [{ "i": 1, "v": "v" }, " failed"],
   "df5fdc7a4d8c2be3": ["on ", { "i": 1, "v": "v" }],
@@ -12894,5 +12892,14 @@
   "d6c607a0a786f88d": ["Runs out ", ["time"]],
   "9f01b7647a61c6ee": [["label"], " refill ", ["time"]],
   "15d5585470163fa0": [{ "t": "strong", "i": 1, "c": [{ "i": 2, "v": "v" }, "%"] }, " ", "left"],
-  "d19e0dda0828003c": "Now"
+  "d19e0dda0828003c": "Now",
+  "688fccfdd45c7ea5": [["editor"], " opens only folders on this computer"],
+  "4a597557f4e2eb2c": ["CPU ", ["percent"], "%"],
+  "9d5e1d0c4b4b9289": ["Memory ", ["percent"], "%"],
+  "943e1832c6f5415e": ["Disk ", ["percent"], "%"],
+  "c138bae66b457582": ["Hide other ", ["provider"], " limits"],
+  "1303f1954922e965": ["Show all ", ["provider"], " limits"],
+  "025c75fcb9076e04": ["Subagents, ", ["runningCount"], " running"],
+  "3d55301bb58ddc48": "Subagents",
+  "100f72f261e6365c": ["Side chats, ", ["runningSideChats"], " running"]
 }

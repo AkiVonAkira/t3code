@@ -1,7 +1,7 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { T, Var } from "gt-react";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
@@ -11,6 +11,7 @@ import {
   THREAD_DETAILS_PANEL_INLINE_CLASS,
   THREAD_DETAILS_PANEL_SPLIT_PRIMARY_CLASS,
   THREAD_DETAILS_PANEL_SPLIT_SECONDARY_CLASS,
+  THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS,
   THREAD_DETAILS_PANEL_ICON_ACTION_CLASS,
   THREAD_DETAILS_PANEL_META_ACTION_CLASS,
   THREAD_DETAILS_PANEL_CHEVRON_CLASS,
@@ -30,12 +31,14 @@ const parts = {
   inlineMeta: cn(THREAD_DETAILS_PANEL_INLINE_CLASS, "w-8 justify-center"),
   title: cn(
     THREAD_DETAILS_PANEL_ROW_CLASS,
-    "h-auto min-h-8 items-start pt-1.5 pb-0 disabled:opacity-100 sm:h-auto [&>svg]:mt-px",
+    // The whole two-line row takes the hover fill, so its title adds none.
+    "h-6 hover:!bg-transparent data-pressed:!bg-transparent dark:hover:!bg-transparent dark:data-pressed:!bg-transparent",
   ),
   checks: cn(THREAD_DETAILS_PANEL_META_ACTION_CLASS, "min-w-0 shrink border-0 font-normal"),
   select: THREAD_DETAILS_PANEL_SELECT_ROW_CLASS,
   primary: THREAD_DETAILS_PANEL_SPLIT_PRIMARY_CLASS,
   secondary: THREAD_DETAILS_PANEL_SPLIT_SECONDARY_CLASS,
+  fileManager: cn(THREAD_DETAILS_PANEL_ROW_CLASS, "w-auto gap-1.5 px-2"),
   icon: THREAD_DETAILS_PANEL_ICON_ACTION_CLASS,
   meta: THREAD_DETAILS_PANEL_META_ACTION_CLASS,
 };
@@ -116,6 +119,29 @@ export function ThreadDetailsControl({
     );
   }
   return control;
+}
+
+/** A pull request or issue: its title over one small line, with an optional action beside both. */
+export function ThreadDetailsTwoLineRow({
+  title,
+  detail,
+  action,
+}: {
+  title: ReactNode;
+  detail: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <div className={cn(THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS, "pe-2.5")}>
+      <div className="min-w-0 flex-1 pt-0.5 pb-1.5">
+        {title}
+        <div className="flex h-4 min-w-0 items-center gap-1.5 ps-9 text-2xs text-muted-foreground pointer-coarse:h-8">
+          {detail}
+        </div>
+      </div>
+      {action}
+    </div>
+  );
 }
 
 export function ThreadDetailsMoreButton({

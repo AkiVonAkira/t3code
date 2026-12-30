@@ -5209,10 +5209,8 @@
   "3e43ba38dc317506": ["Mesclar esta conversa de volta em ", ["parentTitle"]],
   "74a75caba8d196d3": "Mesclar esta conversa de volta na origem",
   "70072b424c800470": ["Parar o subagente ", ["threadTitle"]],
-  "010274c4de338057": ["Linhagem · ", ["runningCount"], " em execução"],
   "205aebd39280171b": "Linhagem",
   "e9cc11706d0f04d4": "Mais ações da thread",
-  "e570baebc968676c": ["Chats paralelos · ", ["runningSideChats"], " em execução"],
   "f3867dc4375508d8": "Chats paralelos",
   "89dbdb4e59a009c0": [{ "i": 1, "v": "v" }, " falhou"],
   "df5fdc7a4d8c2be3": ["em ", { "i": 1, "v": "v" }],
@@ -13396,5 +13394,14 @@
   "d6c607a0a786f88d": ["Esgota em ", ["time"]],
   "9f01b7647a61c6ee": [["label"], " · renova em ", ["time"]],
   "15d5585470163fa0": ["Restam ", { "t": "strong", "i": 1, "c": [{ "i": 2, "v": "v" }, "%"] }],
-  "d19e0dda0828003c": "Agora"
+  "d19e0dda0828003c": "Agora",
+  "688fccfdd45c7ea5": [["editor"], " abre apenas pastas deste computador"],
+  "4a597557f4e2eb2c": ["CPU ", ["percent"], "%"],
+  "9d5e1d0c4b4b9289": ["Memória ", ["percent"], "%"],
+  "943e1832c6f5415e": ["Disco ", ["percent"], "%"],
+  "c138bae66b457582": ["Ocultar os outros limites de ", ["provider"]],
+  "1303f1954922e965": ["Mostrar todos os limites de ", ["provider"]],
+  "025c75fcb9076e04": ["Subagentes, ", ["runningCount"], " em execução"],
+  "3d55301bb58ddc48": "Subagentes",
+  "100f72f261e6365c": ["Chats paralelos, ", ["runningSideChats"], " em execução"]
 }

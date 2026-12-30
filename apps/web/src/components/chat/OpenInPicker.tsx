@@ -26,7 +26,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { type EditorIconOption, editorIconOptions } from "../editorIcons";
 import { useShiftHeld } from "~/shortcutModifierState";
 import { announce } from "~/lib/announce";
-import { cn } from "~/lib/utils";
+import { cn, getLocalFileManagerName } from "~/lib/utils";
 import { shellEnvironment } from "~/state/shell";
 import { useAtomCommand } from "~/state/use-atom-command";
 import {
@@ -101,10 +101,16 @@ export const OpenInPicker = memo(function OpenInPicker({
   // Remote editors run on the viewing machine; only desktop can probe that PATH.
   const effectiveEditors = remote.mode === "local-exec" ? availableEditors : remoteCapableEditors;
   const [preferredEditor, setPreferredEditor] = usePreferredEditor(effectiveEditors);
+  // A folder on another machine has no link that this computer's file manager can open.
+  const canOpenFileManager =
+    remote.mode === "local-exec" &&
+    canOpenEditor &&
+    openInCwd !== null &&
+    availableEditors.includes("file-manager");
   const isEditorUnavailable = (editor: EditorId | null) =>
     editor === "file-manager" && fileManagerAction === "unavailable";
 
-  const openInEditor = async (editorId: EditorId | null): Promise<boolean> => {
+  const openInEditor = async (editorId: EditorId | null, remember = true): Promise<boolean> => {
     if (!openInCwd) return false;
     const editor = editorId ?? preferredEditor;
     if (!editor || isEditorUnavailable(editor)) return false;
@@ -135,7 +141,7 @@ export const OpenInPicker = memo(function OpenInPicker({
         ...(fileManagerAction === "reveal" && editor === "file-manager" ? { reveal: true } : {}),
       },
     });
-    setPreferredEditor(editor);
+    if (remember) setPreferredEditor(editor);
     return (await result)._tag === "Success";
   };
 
@@ -198,6 +204,35 @@ export const OpenInPicker = memo(function OpenInPicker({
         </>
       )}
     </>
+  );
+
+  const fileManagerName = getLocalFileManagerName(navigator.platform, messages);
+  const FileManagerIcon = editorIconOptions(navigator.platform).find(
+    ({ value }) => value === "file-manager",
+  )!.Icon;
+  const fileManagerControl = (
+    <SharedTooltipTrigger
+      render={
+        <ThreadDetailsControl
+          part="fileManager"
+          aria-disabled={!canOpenFileManager || undefined}
+          onClick={() => {
+            if (!canOpenFileManager) return;
+            void openInEditor("file-manager", false).then((opened) => {
+              if (opened) announce(gt`Opened in ${{ editor: fileManagerName }}`);
+            });
+          }}
+        />
+      }
+      label={
+        canOpenFileManager || remote.mode === "local-exec"
+          ? gt`Open in ${{ editor: fileManagerName }}`
+          : gt`${{ editor: fileManagerName }} opens only folders on this computer`
+      }
+    >
+      <FileManagerIcon aria-hidden className="size-4 shrink-0" />
+      <span className={THREAD_DETAILS_PANEL_LABEL_CLASS}>{fileManagerName}</span>
+    </SharedTooltipTrigger>
   );
 
   const primaryControlLabel = compact ? gt`Open file in preferred editor` : primaryLabel;
@@ -304,6 +339,7 @@ export const OpenInPicker = memo(function OpenInPicker({
           {editorItems}
         </MenuPopup>
       </Menu>
+      {isPanel ? fileManagerControl : null}
     </ActionGroup>
   );
 });

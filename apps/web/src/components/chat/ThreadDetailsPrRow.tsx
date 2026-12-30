@@ -4,7 +4,7 @@ import { changeRequestTermKind } from "../pullRequest/changeRequestTerm";
 import { T, useGT, useMessages, Var, select, plural, part as gtPart } from "gt-react";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { PullRequestChangeBreakdownRows } from "../pullRequest/PullRequestChangeBreakdownStat";
-import { ThreadDetailsControl } from "./ThreadDetailsControl";
+import { ThreadDetailsControl, ThreadDetailsTwoLineRow } from "./ThreadDetailsControl";
 import { preloadPullRequestDetailPanel } from "./rightPanelSurfacePreload";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { selectEnvironmentQueryData } from "@t3tools/client-runtime/state/runtime";
@@ -20,7 +20,7 @@ import {
   TriangleAlertIcon,
 } from "lucide-react";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useState, type MouseEvent as ReactMouseEvent } from "react";
+import { useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 
 import type { ComposerThreadTarget } from "~/composerDraftStore";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
@@ -559,8 +559,7 @@ export function ThreadDetailsPrRow({
       </SharedTooltipTrigger>
     ) : null;
 
-  // The title row wraps to two lines; a conventional-commit prefix eats most of one line.
-  const openRow = (text: string, part: "row" | "primary", wrap = false) => (
+  const openRow = (text: ReactNode, part: "row" | "primary" | "title") => (
     <SharedTooltipTrigger
       {...rowTooltip}
       render={
@@ -568,7 +567,7 @@ export function ThreadDetailsPrRow({
           type="button"
           variant="ghost"
           size="sm"
-          part={wrap ? "title" : part}
+          part={part}
           aria-label={openAriaLabel}
           onPointerEnter={preloadPullRequestDetailPanel}
           onFocus={preloadPullRequestDetailPanel}
@@ -578,47 +577,63 @@ export function ThreadDetailsPrRow({
       }
     >
       {icon}
-      <span
-        className={cn(
-          "min-w-0 flex-1 text-left",
-          wrap
-            ? "line-clamp-2 wrap-anywhere whitespace-normal leading-4.5"
-            : cn("truncate", THREAD_DETAILS_PANEL_LABEL_CLASS),
-        )}
-        dir={wrap ? textDirection(text) : undefined}
-      >
-        {text}
-      </span>
+      {text}
     </SharedTooltipTrigger>
+  );
+  const labelText = (
+    <span className={cn("min-w-0 flex-1 truncate text-left", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+      {label}
+    </span>
   );
 
   const showChecks = detail !== null && checksRollup !== null && !conflicting && !detail.isDraft;
 
   return (
     <>
-      {detail !== null && (showChecks || trailingAction !== null || watching) ? (
-        <div className="pb-1.5">
-          {openRow(detail.title, "row", true)}
-          <div className="flex h-5 min-w-0 items-center gap-0.5 ps-9 pe-2.5 text-xs text-muted-foreground pointer-coarse:h-8">
-            <span aria-hidden className="me-1 shrink-0 tabular-nums">
-              #{number}
-            </span>
-            {showChecks && checksRollup !== null ? (
-              <PullRequestChecksPopover
-                checksState={checksRollup}
-                checks={detail.checks}
-                variant="count"
-                render={
-                  <ThreadDetailsControl
-                    part="checks"
-                    tone={checksRollup === "failing" ? "destructive" : "default"}
-                  />
-                }
-              />
-            ) : null}
-            {watchControl("icon")}
-            <span className="flex-1" />
-            {trailingAction ? (
+      {detail !== null && statePresentation !== null ? (
+        <ThreadDetailsTwoLineRow
+          title={openRow(
+            <>
+              <span className="shrink-0 tabular-nums">#{number}</span>
+              <span
+                className="-ms-1 min-w-0 flex-1 truncate text-start"
+                dir={textDirection(detail.title)}
+              >
+                {detail.title}
+              </span>
+            </>,
+            "title",
+          )}
+          detail={
+            <>
+              {showChecks && checksRollup !== null ? (
+                <PullRequestChecksPopover
+                  checksState={checksRollup}
+                  checks={detail.checks}
+                  variant="count"
+                  label={describePullRequestChecks(detail.checks, m)}
+                  render={
+                    <ThreadDetailsControl
+                      part="checks"
+                      className="-ms-1"
+                      tone={checksRollup === "failing" ? "destructive" : "default"}
+                    />
+                  }
+                />
+              ) : conflicting ? (
+                <span className="min-w-0 truncate text-destructive">
+                  <T>
+                    Merge conflicts with <Var>{detail.baseBranch}</Var>
+                  </T>
+                </span>
+              ) : (
+                <span className="min-w-0 truncate">{statePresentation.label}</span>
+              )}
+              {watchControl("icon")}
+            </>
+          }
+          action={
+            trailingAction ? (
               <SharedTooltipTrigger
                 render={
                   <ThreadDetailsControl
@@ -638,17 +653,17 @@ export function ThreadDetailsPrRow({
                 {trailingAction.pending ? trailingAction.pendingLabel : trailingAction.label}
                 {trailingAction.suffix}
               </SharedTooltipTrigger>
-            ) : null}
-          </div>
-        </div>
+            ) : null
+          }
+        />
       ) : watching ? (
         <div className={THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS}>
-          {openRow(label, "primary")}
+          {openRow(labelText, "primary")}
           <span aria-hidden="true" className={THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS} />
           {watchControl("secondary")}
         </div>
       ) : (
-        openRow(label, "row")
+        openRow(labelText, "row")
       )}
       {rowAction === "merge" ? (
         <AlertDialog

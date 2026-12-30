@@ -1835,7 +1835,7 @@ it("the context meter drops Claude's limit when Codex is picked, before any mess
   );
   const toggleDetails = page.getByRole("button", { name: "Toggle thread details panel" });
   await toggleDetails.click();
-  const claudeContext = page.getByText("250k / 1m", { exact: true });
+  const claudeContext = page.getByRole("img", { name: /^Context: 25% used. 250k of 1m tokens/ });
   await expect.element(claudeContext).toBeVisible();
 
   await page.getByRole("button", { name: "Claude Opus 4.6", exact: true }).click();

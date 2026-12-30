@@ -166,7 +166,7 @@ export function PullRequestChecksPopover({
   threadRef?: ScopedThreadRef | null;
   align?: "start" | "end";
   variant?: "icon" | "count";
-  /** Words beside the icon, for a list row that states its status instead of only showing it. */
+  /** Words beside the icon: a list row's status, or what the count variant says instead of a count. */
   label?: React.ReactNode;
   className?: string;
   render?: React.ReactElement;
@@ -179,7 +179,7 @@ export function PullRequestChecksPopover({
     checks === undefined || stale ? null : summarizePullRequestChecks(checks, resolve);
   const countLabel =
     variant === "count" && checks !== undefined
-      ? pullRequestChecksCountLabel(checks, resolve)
+      ? (label ?? pullRequestChecksCountLabel(checks, resolve))
       : null;
   return (
     <Popover

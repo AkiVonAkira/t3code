@@ -5803,10 +5803,8 @@
   "3e43ba38dc317506": ["Scal tę rozmowę z powrotem z ", ["parentTitle"]],
   "74a75caba8d196d3": "Scal tę rozmowę z powrotem z jej źródłem",
   "70072b424c800470": ["Zatrzymaj subagenta ", ["threadTitle"]],
-  "010274c4de338057": ["Pochodzenie · ", ["runningCount"], " w toku"],
   "205aebd39280171b": "Pochodzenie",
   "e9cc11706d0f04d4": "Więcej akcji wątku",
-  "e570baebc968676c": ["Czaty boczne · ", ["runningSideChats"], " w toku"],
   "f3867dc4375508d8": "Czaty boczne",
   "89dbdb4e59a009c0": [{ "i": 1, "v": "v" }, " zakończone niepowodzeniem"],
   "df5fdc7a4d8c2be3": ["na ", { "i": 1, "v": "v" }],
@@ -14320,5 +14318,14 @@
   "d6c607a0a786f88d": ["Wyczerpanie ", ["time"]],
   "9f01b7647a61c6ee": [["label"], " · odnowienie ", ["time"]],
   "15d5585470163fa0": ["Pozostało ", { "t": "strong", "i": 1, "c": [{ "i": 2, "v": "v" }, "%"] }],
-  "d19e0dda0828003c": "Teraz"
+  "d19e0dda0828003c": "Teraz",
+  "688fccfdd45c7ea5": [["editor"], " otwiera tylko foldery na tym komputerze"],
+  "4a597557f4e2eb2c": ["CPU ", ["percent"], "%"],
+  "9d5e1d0c4b4b9289": ["Pamięć ", ["percent"], "%"],
+  "943e1832c6f5415e": ["Dysk ", ["percent"], "%"],
+  "c138bae66b457582": ["Ukryj pozostałe limity ", ["provider"]],
+  "1303f1954922e965": ["Pokaż wszystkie limity ", ["provider"]],
+  "025c75fcb9076e04": ["Subagenty, ", ["runningCount"], " w toku"],
+  "3d55301bb58ddc48": "Subagenty",
+  "100f72f261e6365c": ["Czaty boczne, ", ["runningSideChats"], " w toku"]
 }

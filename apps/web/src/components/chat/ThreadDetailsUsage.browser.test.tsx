@@ -66,7 +66,6 @@ it("names an HTTP quota account by its initials, never its email", async () => {
   await expect.element(chip).toBeVisible();
   expect(document.body.innerHTML).not.toContain(email);
 
-  await page.getByRole("button", { expanded: false }).click();
   await expect.element(page.getByRole("link", { name: /Weekly/ })).toBeVisible();
   expect(
     page
@@ -75,4 +74,63 @@ it("names an HTTP quota account by its initials, never its email", async () => {
       .getAttribute("aria-label"),
   ).toContain("Account PE");
   expect(document.body.innerHTML).not.toContain(email);
+});
+
+it("shows the session and general weekly limits, and folds the others", async () => {
+  localStorage.clear();
+  const window = (id: string, kind: "session" | "weekly" | "other", label: string) => ({
+    id,
+    kind,
+    label,
+    usedPercent: 38,
+    resetsAt: "2099-01-01T00:00:00.000Z",
+  });
+  await using _screen = await render(
+    <div className="w-80">
+      <ThreadDetailsUsage
+        environmentId={EnvironmentId.make("primary")}
+        providerInstanceId={antigravity.instanceId}
+        model={null}
+        cwd={null}
+        sources={[
+          {
+            id: UsageLimitSourceId.make("hub"),
+            kind: "http",
+            label: "Hub",
+            checkedAt,
+            accounts: [],
+            quotaAccounts: [
+              {
+                id: "account",
+                label: "Work",
+                providerInstanceId: antigravity.instanceId,
+                windows: [
+                  window("session", "session", "Session"),
+                  window("images", "other", "Images"),
+                  window("weekly", "weekly", "Weekly"),
+                ],
+              },
+            ],
+          },
+        ]}
+      />
+    </div>,
+  );
+  const rows = page.getByRole("link");
+  await expect.element(rows.first()).toHaveAccessibleName(/^Session: 62% left/);
+  await expect.element(rows.nth(1)).toHaveAccessibleName(/^Weekly: 62% left/);
+  expect(rows.all()).toHaveLength(2);
+  // The unfold button sits on one row and must not shift its bar.
+  const barLefts = rows
+    .all()
+    .map(
+      (row) =>
+        row.element().querySelector("svg[viewBox='0 0 110 8']")!.getBoundingClientRect().left,
+    );
+  expect(new Set(barLefts).size).toBe(1);
+
+  await page.getByRole("button", { name: /^Show all/ }).click();
+  await expect.element(rows.nth(2)).toHaveAccessibleName(/^Images: 62% left/);
+  await page.getByRole("button", { name: /^Hide other/ }).click();
+  await expect.element(page.getByRole("link", { name: /^Images/ })).not.toBeInTheDocument();
 });

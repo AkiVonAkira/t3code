@@ -110,12 +110,15 @@ test(
 
     await t3.open(parent);
     await screen.getByRole("button", "Thread actions for Main work").waitFor();
-    const sideChats = browser.locator("[data-thread-side-chats-panel]");
+    const details = browser.locator("[data-thread-relationships-panel]");
+    const sideChats = details.getByRole("button", { name: /^Side chats/ });
     if (!(await sideChats.isVisible())) {
       await screen.getByRole("button", "Toggle thread details panel", { exact: true }).tap();
     }
-    await sideChats.waitFor();
+    await sideChats.tap();
     await app.screenshot("side-chats-after-retry");
-    await expect(sideChats.getByRole("listitem")).toHaveCount(1);
+    await expect(
+      details.getByRole("list", { name: /^Side chats/ }).getByRole("listitem"),
+    ).toHaveCount(1);
   },
 );

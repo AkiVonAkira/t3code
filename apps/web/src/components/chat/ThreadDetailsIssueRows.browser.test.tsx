@@ -7,7 +7,7 @@ import "~/index.css";
 import { render } from "../../../test/render";
 import { ThreadDetailsIssueRows } from "./ThreadDetailsIssueRows";
 
-it("lays a right-to-left linked issue title out right to left", async () => {
+it("lays a right-to-left linked issue title out right to left, with its key under it", async () => {
   const title = "إصلاح تحميل الصور في صفحة الإعدادات (v2)";
   const link = {
     tracker: IssueTrackerKind.make("github"),
@@ -30,5 +30,8 @@ it("lays a right-to-left linked issue title out right to left", async () => {
       }}
     />,
   );
-  await expect.element(screen.getByText(title, { exact: true })).toHaveAttribute("dir", "rtl");
+  const titleText = screen.getByText(title, { exact: true });
+  await expect.element(titleText).toHaveAttribute("dir", "rtl");
+  const key = screen.getByText("#7", { exact: true }).element().getBoundingClientRect();
+  expect(key.top).toBeGreaterThanOrEqual(titleText.element().getBoundingClientRect().bottom - 1);
 });

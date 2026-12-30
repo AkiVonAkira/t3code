@@ -382,7 +382,9 @@ it("shows a queued follow-up to a linked-environment thread in that thread's one
       showSideChats
     />,
   );
-  await expect.element(screen.getByText("Lineage · 1 running")).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Subagents, 1 running", exact: true }))
+    .toHaveAttribute("aria-expanded", "true");
   // Previous agents stays collapsed, so every visible row is in the active group.
   expect(screen.getByRole("button", { name: /Remote work/ }).all()).toHaveLength(1);
 });
@@ -547,4 +549,82 @@ it("shows the parent thread model, project, branch and opening hint on hover", a
   await expect.element(page.getByText("Workspace")).toBeVisible();
   await expect.element(page.getByText("main")).toBeVisible();
   await expect.element(page.getByText("#88")).toBeVisible();
+});
+
+const sideChat = (id: string, title: string, status: string) => {
+  const { thread } = makeThreadProjectionFixture();
+  return {
+    ...thread,
+    id: ThreadId.make(id),
+    title,
+    status,
+    activityRunStatus: null,
+    lineage: {
+      ...thread.lineage,
+      parentThreadId: threadId,
+      relationshipToParent: "fork",
+      sideChat: true,
+    },
+    forkedFrom: null,
+  };
+};
+
+it("folds side chats under one row that counts them", async () => {
+  setup();
+  state.relatedShells = [sideChat("quiet", "Which time zone wins?", "completed")];
+  await using screen = await render(
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={threadId}
+      showLineage={false}
+      showSideChats
+    />,
+  );
+  const fold = screen.getByRole("button", { name: "Side chats 1" });
+  await expect.element(fold).toHaveAttribute("aria-expanded", "false");
+  const chat = screen.getByRole("button", { name: /Which time zone wins/ });
+  await expect.element(chat).not.toBeInTheDocument();
+  await fold.click();
+  await expect.element(chat).toBeVisible();
+  await fold.click();
+  await expect.element(chat).not.toBeInTheDocument();
+});
+
+it("keeps Disconnect reachable when the only related threads are side chats the card hides", async () => {
+  setup();
+  const projection = state.projection as { thread: object };
+  state.projection = {
+    ...projection,
+    thread: { ...projection.thread, lineage: { parentThreadId: null, relationshipToParent: null } },
+  };
+  state.relatedShells = [sideChat("quiet", "Which time zone wins?", "completed")];
+  await using screen = await render(
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={threadId}
+      showLineage
+      showSideChats={false}
+    />,
+  );
+  await expect.element(screen.getByRole("button", { name: "More thread actions" })).toBeVisible();
+  await expect.element(screen.getByText(/Side chats/)).not.toBeInTheDocument();
+});
+
+it("opens the side chats row while one is running", async () => {
+  setup();
+  state.relatedShells = [sideChat("busy", "Should the chart start at midnight?", "running")];
+  await using screen = await render(
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={threadId}
+      showLineage={false}
+      showSideChats
+    />,
+  );
+  await expect
+    .element(screen.getByRole("button", { name: "Side chats, 1 running", exact: true }))
+    .toHaveAttribute("aria-expanded", "true");
+  await expect
+    .element(screen.getByRole("button", { name: /Should the chart start at midnight/ }))
+    .toBeVisible();
 });
