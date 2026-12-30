@@ -38,10 +38,10 @@ import {
   TerminalIcon,
   TriangleAlertIcon,
 } from "lucide-react";
-import { Fragment } from "react";
+import { Fragment, useState, type ComponentProps } from "react";
 import type { MessageResolver } from "~/i18n/messages";
 import { tickLiveDuration } from "~/lib/tickTextContent";
-import { isMacPlatform } from "~/lib/utils";
+import { cn, isMacPlatform } from "~/lib/utils";
 import {
   BackgroundWorkDetailsPanel,
   BackgroundWorkDetailsTrigger,
@@ -288,6 +288,29 @@ interface BackgroundWorkNowInput {
   ) => void;
 }
 
+function WaitingSummary({
+  count,
+  environmentId,
+  earliest,
+}: {
+  readonly count: number;
+  readonly environmentId: EnvironmentId;
+  readonly earliest: ComponentProps<typeof AgentElapsed>["agent"] | null;
+}) {
+  const m = useMessages();
+  return (
+    <span>
+      {waitingOnSubagentsLabel(count, m)}
+      {earliest ? (
+        <>
+          {" · "}
+          <AgentElapsed environmentId={environmentId} agent={earliest} compact />
+        </>
+      ) : null}
+    </span>
+  );
+}
+
 function BackgroundStop(
   input: Pick<BackgroundWorkNowInput, "stopDisabled" | "stopping" | "onStop">,
 ) {
@@ -298,11 +321,15 @@ function BackgroundStop(
   );
 }
 
+/** Folded while an approval or question is open: the line stays, and opening it shows the rows. */
 export function WaitingStrip(
-  input: Omit<BackgroundWorkNowInput, "threadId" | "locale" | "runIsLive">,
+  input: Omit<BackgroundWorkNowInput, "threadId" | "locale" | "runIsLive"> & {
+    readonly folded?: boolean;
+  },
 ) {
+  const [opened, setOpened] = useState(false);
+  const showRows = !input.folded || opened;
   const gt = useGT();
-  const m = useMessages();
   const trigger = useSideThreadTrigger();
   const tasks = input.tasks.filter(waitsOnSubagent);
   const rows = buildBackgroundSections(tasks, input.turnItems, false, undefined, gt).map((row) => ({
@@ -323,59 +350,77 @@ export function WaitingStrip(
   return (
     <ComposerBanner.Attachment>
       <ComposerBanner.Root>
-        <div
-          data-waiting-strip-rows
-          className="max-h-[25dvh] overflow-y-auto group-has-[[data-approval-dock]]/banners:max-h-[10dvh]"
-        >
-          {rows.map(({ task, agent, title, childThreadId, timing }) => {
-            const label = formatSubagentDisplayTitle(agent?.title || title);
-            const remote = agent?.remoteChild;
-            const id = childThreadId ?? remote?.threadId;
+        {showRows ? (
+          <div className="max-h-[25dvh] overflow-y-auto">
+            {rows.map(({ task, agent, title, childThreadId, timing }) => {
+              const label = formatSubagentDisplayTitle(agent?.title || title);
+              const remote = agent?.remoteChild;
+              const id = childThreadId ?? remote?.threadId;
 
-            return (
-              <ThreadDetailsControl
-                key={task.taskId}
-                part="backgroundAgent"
-                className="min-h-6.5"
-                aria-label={id ? `${gt`Open subagent`}: ${label}` : undefined}
-                {...(id
-                  ? trigger((intent) =>
-                      childThreadId
-                        ? input.onOpenThread(childThreadId, undefined, intent)
-                        : input.onOpenThread(id, remote?.environmentId),
-                    )
-                  : { render: <div /> })}
-              >
-                {agent?.driver ? (
-                  <ProviderInstanceIcon
-                    driverKind={agent.driver}
-                    displayName={agent.driver}
-                    size="compact"
-                    showBadge={false}
-                  />
-                ) : (
-                  <CircleDashedIcon />
-                )}
-                <span dir="auto" className="min-w-0 flex-1 truncate text-foreground">
-                  {label}
-                </span>
-                {timing ? (
-                  <AgentElapsed environmentId={input.environmentId} agent={timing} />
-                ) : null}
-              </ThreadDetailsControl>
-            );
-          })}
-        </div>
-        <div className="mx-1.5 mt-1 flex items-center gap-2 border-t border-border pt-1.5 pb-0.5 text-muted-foreground">
-          <span className="mx-auto">
-            {waitingOnSubagentsLabel(rows.length, m)}
-            {earliest ? (
-              <>
-                {" · "}
-                <AgentElapsed environmentId={input.environmentId} agent={earliest} compact />
-              </>
-            ) : null}
-          </span>
+              return (
+                <ThreadDetailsControl
+                  key={task.taskId}
+                  part="backgroundAgent"
+                  className="min-h-6.5"
+                  aria-label={id ? `${gt`Open subagent`}: ${label}` : undefined}
+                  {...(id
+                    ? trigger((intent) =>
+                        childThreadId
+                          ? input.onOpenThread(childThreadId, undefined, intent)
+                          : input.onOpenThread(id, remote?.environmentId),
+                      )
+                    : { render: <div /> })}
+                >
+                  {agent?.driver ? (
+                    <ProviderInstanceIcon
+                      driverKind={agent.driver}
+                      displayName={agent.driver}
+                      size="compact"
+                      showBadge={false}
+                    />
+                  ) : (
+                    <CircleDashedIcon />
+                  )}
+                  <span dir="auto" className="min-w-0 flex-1 truncate text-foreground">
+                    {label}
+                  </span>
+                  {timing ? (
+                    <AgentElapsed environmentId={input.environmentId} agent={timing} />
+                  ) : null}
+                </ThreadDetailsControl>
+              );
+            })}
+          </div>
+        ) : null}
+        <div
+          className={cn(
+            "mx-1.5 flex items-center gap-2 pb-0.5 text-muted-foreground",
+            showRows ? "mt-1 border-t border-border pt-1.5" : "pt-0.5",
+          )}
+        >
+          {input.folded ? (
+            <button
+              type="button"
+              aria-expanded={showRows}
+              onClick={() => setOpened((current) => !current)}
+              className="mx-auto flex min-w-0 items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            >
+              <WaitingSummary
+                count={rows.length}
+                environmentId={input.environmentId}
+                earliest={earliest}
+              />
+              <ComposerBanner.ToggleIcon expanded={showRows} />
+            </button>
+          ) : (
+            <span className="mx-auto">
+              <WaitingSummary
+                count={rows.length}
+                environmentId={input.environmentId}
+                earliest={earliest}
+              />
+            </span>
+          )}
           <BackgroundStop {...input} />
         </div>
       </ComposerBanner.Root>

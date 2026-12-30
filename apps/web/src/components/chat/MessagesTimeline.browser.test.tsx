@@ -3094,6 +3094,11 @@ it("shows an approval's characters that a screen would not draw, and the beginni
     ),
   ];
   await expect.element(named!).toBeVisible();
+  // Only the first approval starts open.
+  expect(long!.querySelector("[data-approval-detail]")).toBeNull();
+  for (const card of [long, plain, cut]) {
+    await page.elementLocator(card!.querySelector("button[aria-expanded]")!).click();
+  }
   const detail = (card: HTMLElement) => card.querySelector('[data-approval-detail="complete"]')!;
 
   expect(detail(named!).textContent).toBe(
@@ -3208,6 +3213,7 @@ it("shows T3 Code's push hooks approval as its own question and another server's
 
   // Any other server keeps the whole message in code style and its name beneath.
   const other = screen.getByRole("group", { name: "App access approval" });
+  await other.getByRole("button", { name: /^App access approval/ }).click();
   await expect
     .element(other.getByLabelText("App access request", { exact: true }))
     .toHaveTextContent("Deploy web to production?");
@@ -3327,6 +3333,10 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
     ).toBe("text");
   });
   await expect.element(screen.getByText("Safari", { exact: true })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Allow once", exact: true }))
+    .not.toBeInTheDocument();
+  await click(screen.button(/^App permission approval/));
   await click(screen.button("Why am I being asked this?"));
   await expect.element(page.getByText(/an ask rule in the agent's own settings/)).toBeVisible();
   await click(screen.button("Why am I being asked this?"));

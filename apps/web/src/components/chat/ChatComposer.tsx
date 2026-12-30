@@ -5292,14 +5292,28 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         // Zero height, so the composer and its banners keep their place under the floating meter.
         <div className="relative">{dictationPill}</div>
       )}
-      <ComposerBanner.Dock>
-        {/* The waiting strip and approval dock share one height budget so the chat keeps a third of the window. */}
-        <ComposerBanner.Column className="group/banners">
+      <ComposerBanner.Dock
+        onPointerDown={(event) => {
+          // Focus would expand the collapsed phone composer and move the button before the tap ends.
+          if (
+            isComposerCollapsedMobile &&
+            event.target instanceof Element &&
+            event.target.closest("button")
+          ) {
+            event.preventDefault();
+          }
+        }}
+      >
+        <ComposerBanner.Column>
           <ComposerBannerStack items={shelfItems} />
           <ReadAloudBar />
           {waitingTasks && waitingTurnItems ? (
             <WaitingStrip
               environmentId={environmentId}
+              folded={
+                showComposerTopDrawer ||
+                pendingApprovals.some((approval) => !heldRequestIds.has(approval.requestId))
+              }
               tasks={waitingTasks}
               turnItems={waitingTurnItems}
               stopping={stoppingBackgroundWork}

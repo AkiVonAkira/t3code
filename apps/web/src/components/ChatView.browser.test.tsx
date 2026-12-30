@@ -15,9 +15,12 @@ import {
   EnvironmentId,
   EventId,
   MessageId,
+  NodeId,
   ProjectId,
+  ProviderSessionId,
   ProviderThreadId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
@@ -56,6 +59,7 @@ import { cdp, commands, page, userEvent } from "vite-plus/test/browser";
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
 import "~/components/ChatView";
+import appCss from "~/index.css?inline";
 import { deriveTimelineWorking } from "~/components/ChatView.logic";
 import { environmentCatalog } from "~/connection/catalog";
 import {
@@ -98,6 +102,7 @@ import {
   rejectPendingCommand,
   threadWithHistory,
   type FakeDriver,
+  type FakeThread,
 } from "../../test/fakeEnvironment";
 import { openApp } from "../../test/openApp";
 import { trackPendingWorkspaceDefault } from "~/lib/draftWorkspaceDefaults";
@@ -2323,3 +2328,118 @@ it("attaches a desktop SnapShot to the chat in use, beside or over the main one"
   expect(imageNames(sideChatRef)).toEqual(["closed.png", "side.png", "maximized.png"]);
   expect(imageNames(parentRef)).toEqual(["main.png"]);
 });
+
+const COMMANDS = [
+  "bun run scripts/migrate.ts --from 2026-11 --to 2026-12 --dry-run=false && git add -A && git commit -m 'migrate tide tables' && git push origin HEAD:refs/heads/tides",
+  "rm -rf apps/web/dist && vp run build --filter web && rsync -a apps/web/dist/ deploy@host:/srv/www/",
+];
+const AGENTS = [
+  "Check tide tables",
+  "Write time zone tests",
+  "Look at small screens",
+  "Profile the forecast chart",
+];
+
+/** The app stylesheet, for a test that measures layout, until disposed; the rest of the file runs unstyled. */
+function appStyles(): Disposable {
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  return { [Symbol.dispose]: () => style.remove() };
+}
+
+/** A thread waiting on four subagents while two long commands wait for approval. */
+function waitingThread(): FakeThread {
+  const history = threadWithHistory("dock", 4);
+  const answer = history.items[1]!;
+  const at = answer.updatedAt;
+  return {
+    ...history,
+    items: [
+      ...history.items,
+      ...COMMANDS.map((prompt, index) => ({
+        ...answer,
+        id: TurnItemId.make(`approval-item-${index}`),
+        ordinal: 100 + index,
+        status: "waiting" as const,
+        type: "approval_request" as const,
+        requestId: RuntimeRequestId.make(`approval-${index}`),
+        requestKind: "command" as const,
+        prompt,
+        reason: "Needs network access and writes outside the workspace.",
+      })),
+    ] as FakeThread["items"],
+    runtimeRequests: COMMANDS.map((_, index) => ({
+      id: RuntimeRequestId.make(`approval-${index}`),
+      nodeId: NodeId.make(`approval-node-${index}`),
+      providerTurnId: null,
+      nativeRequestRef: null,
+      kind: "command" as const,
+      status: "pending" as const,
+      responseCapability: { type: "live" as const, providerSessionId: ProviderSessionId.make("s") },
+      createdAt: at,
+      resolvedAt: null,
+    })),
+    pendingBackgroundTasks: AGENTS.map((description, index) => ({
+      taskId: `agent-${index}`,
+      kind: "subagent" as const,
+      description,
+    })),
+  };
+}
+
+it.each([
+  [390, 844],
+  [900, 500],
+])(
+  "at %ix%i the first approval's answers stay in view above waiting subagents",
+  async (width, height) => {
+    using _styles = appStyles();
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    await page.viewport(width, height);
+    const thread = waitingThread();
+    using _environment = installFakeEnvironment([thread]);
+    await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+    const approve = page.getByRole("button", { name: "Approve", exact: true }).first();
+    await expect.element(approve).toBeInTheDocument();
+
+    const button = approve.element();
+    const dock = button.closest("[data-approval-dock]")!.getBoundingClientRect();
+    const box = button.getBoundingClientRect();
+    expect(box.top).toBeGreaterThanOrEqual(dock.top);
+    expect(box.bottom).toBeLessThanOrEqual(dock.bottom);
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    expect(hit?.closest("button")).toBe(button);
+
+    // Two lines of the command, at its 1.25rem line height, show without scrolling.
+    const text = button.closest('[role="group"]')!.querySelector("[data-approval-scroll]")!;
+    expect(text.clientHeight).toBeGreaterThanOrEqual(40);
+    // The second approval waits folded to its title row.
+    expect(page.getByRole("button", { name: "Approve", exact: true }).all()).toHaveLength(1);
+
+    const form = document.querySelector("[data-chat-composer-form]")!.getBoundingClientRect();
+    const header = Math.max(
+      ...Array.from(document.querySelectorAll("header"), (element) =>
+        element.getBoundingClientRect(),
+      )
+        .filter((rect) => rect.right > form.left && rect.left < form.right)
+        .map((rect) => rect.bottom),
+    );
+    expect(form.top).toBeGreaterThanOrEqual(header);
+
+    // The waiting subagents fold to their line while the approval waits, and open from it on the
+    // first tap: focus would expand a collapsed phone composer and move the line before the tap ends.
+    const collapsed = () =>
+      document
+        .querySelector("[data-chat-composer-mobile-collapsed]")
+        ?.getAttribute("data-chat-composer-mobile-collapsed");
+    const collapsedBefore = collapsed();
+    await expect.element(page.getByText(AGENTS[1]!, { exact: true })).not.toBeInTheDocument();
+    await page.getByRole("button", { name: /Waiting on 4 subagents/ }).click();
+    await expect.element(page.getByText(AGENTS[1]!, { exact: true })).toBeInTheDocument();
+    expect(collapsed()).toBe(collapsedBefore);
+  },
+);
