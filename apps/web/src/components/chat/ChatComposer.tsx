@@ -5293,7 +5293,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         <div className="relative">{dictationPill}</div>
       )}
       <ComposerBanner.Dock>
-        <ComposerBanner.Column>
+        {/* The waiting strip and approval dock share one height budget so the chat keeps a third of the window. */}
+        <ComposerBanner.Column className="group/banners">
           <ComposerBannerStack items={shelfItems} />
           <ReadAloudBar />
           {waitingTasks && waitingTurnItems ? (

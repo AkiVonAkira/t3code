@@ -323,7 +323,10 @@ export function WaitingStrip(
   return (
     <ComposerBanner.Attachment>
       <ComposerBanner.Root>
-        <div className="max-h-[25dvh] overflow-y-auto">
+        <div
+          data-waiting-strip-rows
+          className="max-h-[25dvh] overflow-y-auto group-has-[[data-approval-dock]]/banners:max-h-[10dvh]"
+        >
           {rows.map(({ task, agent, title, childThreadId, timing }) => {
             const label = formatSubagentDisplayTitle(agent?.title || title);
             const remote = agent?.remoteChild;

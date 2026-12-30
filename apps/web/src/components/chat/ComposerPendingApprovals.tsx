@@ -49,7 +49,10 @@ export function ComposerPendingApprovals({
   return (
     <ComposerBanner.Attachment>
       <ComposerBanner.Root>
-        <div className="max-h-[35dvh] divide-y divide-border overflow-y-auto">
+        <div
+          data-approval-dock
+          className="max-h-[35dvh] divide-y divide-border overflow-y-auto group-has-[[data-waiting-strip-rows]]/banners:max-h-[max(1.75rem,calc(25dvh-5rem))]"
+        >
           {visible.map((approval) => (
             <Approval key={approval.requestId} approval={approval} {...props} />
           ))}
