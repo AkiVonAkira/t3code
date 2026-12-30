@@ -13,8 +13,8 @@ import type {
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { useGT, plural, part } from "gt-react";
-import { CpuIcon, HardDriveIcon } from "lucide-react";
-import { Fragment, use, useState, useSyncExternalStore, type ReactNode } from "react";
+import { CpuIcon, HardDriveIcon, MemoryStickIcon } from "lucide-react";
+import { use, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { isPageInView, subscribePageInView } from "../../lib/documentActivity";
 import { formatBytes } from "../../lib/formatBytes";
@@ -22,12 +22,15 @@ import { useOwnerWindow } from "../../lib/ownerWindow";
 import { cn } from "../../lib/utils";
 import { environmentHostPressureAtom, environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { HiddenThreadContext } from "./backgroundThread";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { usageToneTextColor, type UsageTone } from "./ThreadDetailsMeter";
 import { UsageRow } from "./ThreadDetailsUsage";
-import { METER_ROW_CLASS, THREAD_DETAILS_PANEL_ICON_CLASS } from "./threadDetailsPanelStyles";
+import {
+  THREAD_DETAILS_PANEL_COLUMN_CLASS,
+  THREAD_DETAILS_PANEL_COLUMN_DIVIDER_CLASS,
+  THREAD_DETAILS_PANEL_ICON_CLASS,
+} from "./threadDetailsPanelStyles";
 
 const IDLE_HOST_RESOURCES_ATOM = Atom.make(
   AsyncResult.initial<HostResourcesSnapshot, never>(),
@@ -147,8 +150,9 @@ function DiskTooltip({
 
 interface MachineGauge {
   readonly id: "cpu" | "memory" | "disk";
+  readonly icon: ReactNode;
   readonly label: string;
-  readonly summary: string | null;
+  readonly percent: number | null;
   readonly tone: UsageTone;
   readonly amount: string;
   readonly spokenAmount: string;
@@ -210,8 +214,9 @@ export function MachineLoadSection({
   const gauges: ReadonlyArray<MachineGauge> = [
     {
       id: "cpu",
+      icon: <CpuIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />,
       label: gt({ context: "machine load row label" })`CPU`,
-      summary: cpuPercent === null ? null : gt`CPU ${{ percent: cpuPercent }}%`,
+      percent: cpuPercent,
       tone: cpuTone,
       amount: cpuPercent === null ? gt`Unavailable` : `${cpuPercent}%`,
       spokenAmount: cpuPercent === null ? gt`Unavailable` : `${cpuPercent}%`,
@@ -228,8 +233,9 @@ export function MachineLoadSection({
     },
     {
       id: "memory",
+      icon: <MemoryStickIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />,
       label: gt({ context: "machine load row label" })`Memory`,
-      summary: memoryPercent === null ? null : gt`Memory ${{ percent: memoryPercent }}%`,
+      percent: memoryPercent,
       tone: toneOf(pressure?.memory),
       amount: memoryAmount,
       spokenAmount: memoryAmount,
@@ -242,8 +248,9 @@ export function MachineLoadSection({
       : [
           {
             id: "disk" as const,
+            icon: <HardDriveIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />,
             label: gt({ context: "machine load row label" })`Disk`,
-            summary: gt`Disk ${{ percent: storage.primary.usedPercent }}%`,
+            percent: storage.primary.usedPercent,
             tone: toneOf(pressure?.disk),
             amount: `${formatBytes(storage.primary.usedBytes)} / ${formatBytes(storage.primary.totalBytes)}`,
             spokenAmount: gt`${{ used: formatBytes(storage.primary.usedBytes) }} of ${{ total: formatBytes(storage.primary.totalBytes) }} used, ${{ free: formatBytes(storage.primary.freeBytes) }} free`,
@@ -257,7 +264,6 @@ export function MachineLoadSection({
           },
         ]),
   ];
-  const summaries = gauges.filter((gauge) => gauge.summary !== null);
   return (
     <ThreadDetailsSection
       headingId="thread-details-machine-load-heading"
@@ -265,51 +271,45 @@ export function MachineLoadSection({
       showHeading={false}
     >
       <div className="flex flex-col">
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              // Without a role, NVDA browse mode ignores the label and reads the visible text.
-              <div
-                role="img"
-                tabIndex={0}
-                aria-label={gauges
-                  .map(({ label, spokenAmount }) => gt`${{ label }}: ${{ value: spokenAmount }}`)
-                  .join(". ")}
-                className={cn(METER_ROW_CLASS, "cursor-default")}
+        <div className="flex">
+          {gauges.map(({ id, icon, label, percent, tone, amount, spokenAmount, detail }) => {
+            const value = percent === null ? gt`Unavailable` : `${percent}%`;
+            return (
+              <UsageRow
+                key={id}
+                className={cn(
+                  THREAD_DETAILS_PANEL_COLUMN_CLASS,
+                  THREAD_DETAILS_PANEL_COLUMN_DIVIDER_CLASS,
+                  "flex-1",
+                )}
+                labelClassName="hidden"
+                icon={icon}
+                label={label}
+                fill={null}
+                tone={tone}
+                value={percent === null ? "–" : value}
+                ariaValue={value}
+                description={[
+                  ...(spokenAmount === value ? [] : [spokenAmount]),
+                  ...(typeof detail === "string" ? [detail] : []),
+                ]}
+                tooltip={
+                  <>
+                    <span className="flex justify-between gap-4 text-foreground tabular-nums">
+                      <span>{label}</span>
+                      <span className={cn(usageToneTextColor(tone))}>{amount}</span>
+                    </span>
+                    {typeof detail === "string" ? (
+                      <span className="text-muted-foreground">{detail}</span>
+                    ) : (
+                      detail
+                    )}
+                  </>
+                }
               />
-            }
-          >
-            <CpuIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-            <span className="min-w-0 flex-1 truncate text-xs font-normal text-muted-foreground tabular-nums">
-              {summaries.map(({ id, summary, tone }, index) => (
-                <Fragment key={id}>
-                  {index > 0 ? " · " : null}
-                  <span className={cn(usageToneTextColor(tone))}>{summary}</span>
-                </Fragment>
-              ))}
-            </span>
-          </TooltipTrigger>
-          <TooltipPopup side="left" sideOffset={16}>
-            <div className="flex flex-col gap-1.5">
-              {gauges.map(({ id, label, amount, tone, detail }) => (
-                <div
-                  key={id}
-                  className="flex flex-col gap-0.5 not-first:border-t not-first:border-border/60 not-first:pt-1.5"
-                >
-                  <span className="flex justify-between gap-4 text-foreground tabular-nums">
-                    <span>{label}</span>
-                    <span className={cn(usageToneTextColor(tone))}>{amount}</span>
-                  </span>
-                  {typeof detail === "string" ? (
-                    <span className="text-muted-foreground">{detail}</span>
-                  ) : (
-                    detail
-                  )}
-                </div>
-              ))}
-            </div>
-          </TooltipPopup>
-        </Tooltip>
+            );
+          })}
+        </div>
         {ioTone !== null ? (
           <UsageRow
             icon={<HardDriveIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />}

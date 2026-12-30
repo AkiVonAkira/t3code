@@ -7,7 +7,7 @@ import { page } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
-import { ThreadDetailsUsage } from "./ThreadDetailsUsage";
+import { ThreadDetailsContext, ThreadDetailsUsage } from "./ThreadDetailsUsage";
 
 const checkedAt = "2026-12-18T12:00:00.000Z";
 const email = "person@example.com";
@@ -133,4 +133,39 @@ it("shows the session and general weekly limits, and folds the others", async ()
   await expect.element(rows.nth(2)).toHaveAccessibleName(/^Images: 62% left/);
   await page.getByRole("button", { name: /^Hide other/ }).click();
   await expect.element(page.getByRole("link", { name: /^Images/ })).not.toBeInTheDocument();
+});
+
+it.each([
+  ["17.5rem", "stacks"],
+  ["24rem", "shares a row"],
+])("at %s speed and cache %s without cutting a label", async (width, layout) => {
+  await using screen = await render(
+    <div style={{ width }}>
+      <ThreadDetailsContext
+        usage={{
+          usedTokens: 184_000,
+          maxTokens: 200_000,
+          inputTokens: 180_000,
+          cachedInputTokens: 170_000,
+          outputTokens: 4_000,
+          autoCompactThreshold: 190_000,
+          remainingTokens: 16_000,
+          usedPercentage: 92,
+          remainingPercentage: 8,
+          updatedAt: checkedAt,
+        }}
+        stats={{ tokensPerSecond: 140, cacheHitPercent: 100 }}
+      />
+    </div>,
+  );
+  const speed = screen.getByRole("img", { name: /^Speed: 140 tok\/s/ });
+  const cache = screen.getByRole("img", { name: /^Cache: 100%/ });
+  await expect.element(speed).toHaveTextContent("Speed140 tok/s");
+  const [speedBox, cacheBox] = [speed, cache].map((row) => row.element().getBoundingClientRect());
+  if (layout === "stacks") expect(cacheBox!.top).toBeGreaterThan(speedBox!.top);
+  else expect(cacheBox!.top).toBe(speedBox!.top);
+  for (const row of [speed, cache]) {
+    const label = [...row.element().querySelectorAll(".truncate")].at(-1)!;
+    expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+  }
 });

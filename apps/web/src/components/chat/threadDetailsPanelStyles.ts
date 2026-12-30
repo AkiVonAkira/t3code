@@ -32,6 +32,12 @@ export const THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS = `h-8 w-full min-w-0 justify
 
 export const METER_ROW_CLASS = `flex items-center outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:data-popup-open:bg-white/[0.08] ${THREAD_DETAILS_PANEL_HALF_HOVER_SURFACE_CLASS} ${THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS}`;
 
+export const THREAD_DETAILS_PANEL_COLUMN_CLASS = "relative min-w-0 gap-1.5";
+
+/** A hairline before every column but the first. */
+export const THREAD_DETAILS_PANEL_COLUMN_DIVIDER_CLASS =
+  "not-first:before:absolute not-first:before:start-0 not-first:before:top-1/2 not-first:before:h-4 not-first:before:w-px not-first:before:-translate-y-1/2 not-first:before:bg-border/65";
+
 export const THREAD_DETAILS_PANEL_ICON_CLASS = "size-4 shrink-0 text-muted-foreground";
 
 export const THREAD_DETAILS_PANEL_CHEVRON_CLASS = "size-4 shrink-0 text-muted-foreground";

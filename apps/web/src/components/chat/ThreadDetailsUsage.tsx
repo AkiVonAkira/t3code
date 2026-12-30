@@ -49,6 +49,7 @@ import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { ThreadDetailsMeter, type UsageTone } from "./ThreadDetailsMeter";
 import {
   METER_ROW_CLASS,
+  THREAD_DETAILS_PANEL_COLUMN_CLASS,
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS,
 } from "./threadDetailsPanelStyles";
@@ -318,6 +319,9 @@ function UsageAccessRow({
   );
 }
 
+// Speed and cache share a row once both fit, measured in the panel font; stacked, they drop the divider.
+const STAT_COLUMN_CLASS = `${THREAD_DETAILS_PANEL_COLUMN_CLASS} @[calc(30ch+6rem)]/stats:not-first:before:absolute @[calc(30ch+6rem)]/stats:not-first:before:start-0 @[calc(30ch+6rem)]/stats:not-first:before:top-1/2 @[calc(30ch+6rem)]/stats:not-first:before:h-4 @[calc(30ch+6rem)]/stats:not-first:before:w-px @[calc(30ch+6rem)]/stats:not-first:before:-translate-y-1/2 @[calc(30ch+6rem)]/stats:not-first:before:bg-border/65`;
+
 /** The thread's context window. The bar fills as context is used; the tick marks auto-compaction. */
 export function ThreadDetailsContext({
   usage,
@@ -417,33 +421,41 @@ export function ThreadDetailsContext({
             </>
           }
         />
-        {stats?.tokensPerSecond != null ? (
-          <UsageRow
-            icon={<ZapIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />}
-            label={gt({ context: "model output speed row label" })`Speed`}
-            fill={null}
-            tone={null}
-            value={gt`${{ speed: Math.round(stats.tokensPerSecond) }} tok/s`}
-            tooltip={
-              <span className="text-foreground">
-                {gt`Output tokens per second over the last 5 model responses`}
-              </span>
-            }
-          />
-        ) : null}
-        {stats?.cacheHitPercent != null ? (
-          <UsageRow
-            icon={<DatabaseIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />}
-            label={gt({ context: "prompt cache hit rate row label" })`Cache`}
-            fill={null}
-            tone={null}
-            value={`${Math.round(stats.cacheHitPercent)}%`}
-            tooltip={
-              <span className="text-foreground">
-                {gt`Share of the latest request's input read from the prompt cache`}
-              </span>
-            }
-          />
+        {stats?.tokensPerSecond != null || stats?.cacheHitPercent != null ? (
+          <div className="@container/stats text-xs">
+            <div className="grid @[calc(30ch+6rem)]/stats:grid-cols-2">
+              {stats?.tokensPerSecond != null ? (
+                <UsageRow
+                  className={STAT_COLUMN_CLASS}
+                  icon={<ZapIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />}
+                  label={gt({ context: "model output speed row label" })`Speed`}
+                  fill={null}
+                  tone={null}
+                  value={gt`${{ speed: Math.round(stats.tokensPerSecond) }} tok/s`}
+                  tooltip={
+                    <span className="text-foreground">
+                      {gt`Output tokens per second over the last 5 model responses`}
+                    </span>
+                  }
+                />
+              ) : null}
+              {stats?.cacheHitPercent != null ? (
+                <UsageRow
+                  className={STAT_COLUMN_CLASS}
+                  icon={<DatabaseIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />}
+                  label={gt({ context: "prompt cache hit rate row label" })`Cache`}
+                  fill={null}
+                  tone={null}
+                  value={`${Math.round(stats.cacheHitPercent)}%`}
+                  tooltip={
+                    <span className="text-foreground">
+                      {gt`Share of the latest request's input read from the prompt cache`}
+                    </span>
+                  }
+                />
+              ) : null}
+            </div>
+          </div>
         ) : null}
       </div>
     </ThreadDetailsSection>
@@ -601,6 +613,8 @@ export function UsageRow({
   description = [],
   tooltip,
   opensUsage = false,
+  className,
+  labelClassName,
 }: {
   readonly icon: ReactNode;
   readonly label: string;
@@ -615,12 +629,15 @@ export function UsageRow({
   readonly description?: readonly string[];
   readonly tooltip: ReactNode;
   readonly opensUsage?: boolean;
+  readonly className?: string;
+  /** The label stays in the row's accessible name when this hides it. */
+  readonly labelClassName?: string;
 }) {
   const gt = useGT();
   // A description is only read on focus, so NVDA browse mode would skip these details.
   const rowProps = {
     "aria-label": [gt`${{ label }}: ${{ value: ariaValue }}`, ...description].join(". "),
-    className: cn(METER_ROW_CLASS, opensUsage ? "cursor-pointer" : "cursor-default"),
+    className: cn(METER_ROW_CLASS, opensUsage ? "cursor-pointer" : "cursor-default", className),
   };
   return (
     <Tooltip>
@@ -636,7 +653,7 @@ export function UsageRow({
       >
         <ThreadDetailsMeter
           icon={icon}
-          label={<span className="truncate">{label}</span>}
+          label={<span className={cn("truncate", labelClassName)}>{label}</span>}
           fill={fill}
           tone={tone}
           tick={tick}
