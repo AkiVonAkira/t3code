@@ -633,25 +633,28 @@ it("lists running work first and folds finished agents and chats under one line"
   expect(list("Finished, 2 agents and 1 chat").getByRole("listitem").all()).toHaveLength(3);
 });
 
-it("folds one finished side chat under a line that names only chats", async () => {
-  setup();
-  state.relatedShells = [sideChat("quiet", "Which time zone wins?", "completed")];
-  await using screen = await render(
-    <ThreadRelationshipsPanel
-      environmentId={environmentId}
-      threadId={threadId}
-      showLineage={false}
-      showSideChats
-    />,
-  );
-  const fold = screen.getByRole("button", { name: "Finished, 1 chat 1" });
-  await expect.element(fold).toHaveAttribute("aria-expanded", "false");
-  const chat = screen.getByRole("button", { name: /Which time zone wins/ });
-  await fold.click();
-  await expect.element(chat).toBeVisible();
-  await fold.click();
-  await expect.element(chat).not.toBeInTheDocument();
-});
+it.each(["completed", "rolled_back"] as const)(
+  "folds one %s side chat under a line that names only chats",
+  async (status) => {
+    setup();
+    state.relatedShells = [sideChat("quiet", "Which time zone wins?", status)];
+    await using screen = await render(
+      <ThreadRelationshipsPanel
+        environmentId={environmentId}
+        threadId={threadId}
+        showLineage={false}
+        showSideChats
+      />,
+    );
+    const fold = screen.getByRole("button", { name: "Finished, 1 chat 1" });
+    await expect.element(fold).toHaveAttribute("aria-expanded", "false");
+    const chat = screen.getByRole("button", { name: /Which time zone wins/ });
+    await fold.click();
+    await expect.element(chat).toBeVisible();
+    await fold.click();
+    await expect.element(chat).not.toBeInTheDocument();
+  },
+);
 
 it("keeps Disconnect reachable when the only related threads are side chats the card hides", async () => {
   setup();

@@ -185,7 +185,9 @@ const lineageRowStatus = (row: LineageRow) =>
   "remote" in row ? row.remote.status : row.edge.status;
 
 const isFinishedAgentStatus = (status: string | null | undefined) =>
-  ["completed", "failed", "error", "cancelled", "interrupted", "idle"].includes(status ?? "");
+  ["completed", "failed", "error", "cancelled", "interrupted", "rolled_back", "idle"].includes(
+    status ?? "",
+  );
 
 function runningFirst<Row>(
   rows: ReadonlyArray<Row>,
