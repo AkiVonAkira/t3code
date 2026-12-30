@@ -2,9 +2,11 @@ import { useAtomValue } from "@effect/atom-react";
 import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ThreadContextRecord } from "@t3tools/contracts/composerContext";
 import { Link, useNavigate } from "@tanstack/react-router";
+import * as Atom from "effect/reactivity/Atom";
 import { MessagesSquareIcon } from "lucide-react";
 import { useGT } from "gt-react";
 
@@ -17,7 +19,9 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 import { readThreadShell, useProject } from "~/state/entities";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { useEnvironmentQuery } from "~/state/query";
+import { EMPTY_SERVER_PROVIDERS, providersIgnoringCheckedAtAtom } from "~/state/server";
 import { environmentThreadShells } from "~/state/threads";
+import { ProviderInstanceIcon } from "./chat/ProviderInstanceIcon";
 import { ContextChip, ContextChipLabel } from "./ContextChip";
 import { ProjectFavicon } from "./ProjectFavicon";
 import { ThreadChipHoverCard } from "./ThreadChipHoverCard";
@@ -28,6 +32,13 @@ const selectShellTitle = (shell: EnvironmentThreadShell | null) =>
   shell === null ? null : shell.title.trim();
 const selectShellProjectId = (shell: EnvironmentThreadShell | null) =>
   shell === null ? null : shell.projectId;
+
+const selectShellInstanceId = (shell: EnvironmentThreadShell | null) =>
+  shell === null ? null : (shell.runtime?.providerInstanceId ?? shell.modelSelection.instanceId);
+
+const EMPTY_PROVIDERS_ATOM = Atom.make(EMPTY_SERVER_PROVIDERS).pipe(
+  Atom.withLabel("web-thread-context-chip-empty-providers"),
+);
 
 export function ThreadContextChip(props: {
   record: Pick<ThreadContextRecord, "environmentId" | "threadId" | "title">;
@@ -48,6 +59,12 @@ export function ThreadContextChip(props: {
           input: { threadIds: [threadId] },
         })
       : null,
+  );
+  const instanceId = useAtomValue(shellAtom, selectShellInstanceId);
+  const provider = useAtomValue(
+    instanceId ? providersIgnoringCheckedAtAtom(environmentId) : EMPTY_PROVIDERS_ATOM,
+    (providers) =>
+      instanceId ? (providers.find((entry) => entry.instanceId === instanceId) ?? null) : null,
   );
   const metadata = lookup.data?.[threadId];
   const projectId = shellProjectId ?? props.projectId ?? metadata?.projectId;
@@ -97,6 +114,15 @@ export function ThreadContextChip(props: {
             ) : (
               <MessagesSquareIcon />
             )}
+            {provider ? (
+              <ProviderInstanceIcon
+                driverKind={provider.driver}
+                displayName={resolveProviderInstanceDisplayName(provider)}
+                acpRegistryIconUrl={provider.iconUrl}
+                badgeContent="none"
+                iconClassName="size-[1em]"
+              />
+            ) : null}
             <ContextChipLabel dir={textDirection(title)}>{title}</ContextChipLabel>
           </ContextChip>
         }
