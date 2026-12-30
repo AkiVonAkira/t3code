@@ -713,6 +713,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
           environmentId,
           threadId: activeThread.id,
           tasks: activeBackgroundTasks,
+          runIsLive,
           turnItems,
           locale,
           // Interrupt stops the active run first, not this work; the composer owns that Stop.
@@ -869,6 +870,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         ? runStopNow
         : (backgroundWorkNow?.userAction ?? childInputNow),
     workNow: runStop?.state === "stopping" ? runStopNow : (backgroundWorkNow?.background ?? null),
+    waitingStrip: runStop ? null : backgroundWorkNow?.waitingStrip,
     childInputNow,
     goalNow,
     handleSwitchCheckoutToThread,

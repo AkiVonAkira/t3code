@@ -1,3 +1,5 @@
+import { ComposerSurface } from "./ComposerSurface";
+import { ComposerBanner } from "./ComposerBanner";
 import "~/index.css";
 import { EnvironmentId, NodeId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -37,61 +39,60 @@ import { ThreadNow } from "./ThreadNow";
 
 it("offers to open a subagent running in a linked environment", async () => {
   const remoteItemId = TurnItemId.make("subagent-item-1");
-  await using screen = await render(
-    <ThreadNow
-      attention={null}
-      goal={null}
-      work={
-        backgroundWorkNowItems({
-          environmentId: EnvironmentId.make("mac"),
+  const onStop = vi.fn(async () => undefined);
+  const onOpenThread = vi.fn();
+  const work = (runIsLive: boolean) =>
+    backgroundWorkNowItems({
+      runIsLive,
+      environmentId: EnvironmentId.make("mac"),
+      threadId: ThreadId.make("parent"),
+      locale: undefined,
+      tasks: [
+        {
+          taskId: "remote-task",
+          itemId: remoteItemId,
+          kind: "subagent",
+          description: "Implement Anzen",
+        },
+      ],
+      turnItems: [
+        {
+          id: remoteItemId,
           threadId: ThreadId.make("parent"),
-          locale: undefined,
-          tasks: [
-            {
-              taskId: "remote-task",
-              itemId: remoteItemId,
-              kind: "subagent",
-              description: "Implement Anzen",
-            },
-          ],
-          turnItems: [
-            {
-              id: remoteItemId,
-              threadId: ThreadId.make("parent"),
-              runId: null,
-              nodeId: null,
-              providerThreadId: null,
-              providerTurnId: null,
-              nativeItemRef: null,
-              parentItemId: null,
-              ordinal: 1,
-              status: "running",
-              title: "Implement Anzen",
-              startedAt: DateTime.makeUnsafe("2026-11-09T00:00:00Z"),
-              completedAt: null,
-              updatedAt: DateTime.makeUnsafe("2026-11-09T00:00:00Z"),
-              type: "subagent",
-              subagentId: NodeId.make("subagent-1"),
-              origin: "app_owned",
-              driver: ProviderDriverKind.make("remote"),
-              providerInstanceId: ProviderInstanceId.make("remote"),
-              childThreadId: null,
-              remoteChild: {
-                environmentId: EnvironmentId.make("boat"),
-                threadId: ThreadId.make("remote-child"),
-                label: "Boat",
-              },
-              prompt: "",
-              result: null,
-            },
-          ],
-          stopDisabled: false,
-          stopping: false,
-          onStop: async () => undefined,
-          onOpenThread: () => undefined,
-        }).background
-      }
-    />,
+          runId: null,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status: "running",
+          title: "Implement Anzen",
+          startedAt: DateTime.makeUnsafe("2026-11-09T00:00:00Z"),
+          completedAt: null,
+          updatedAt: DateTime.makeUnsafe("2026-11-09T00:00:00Z"),
+          type: "subagent",
+          subagentId: NodeId.make("subagent-1"),
+          origin: "app_owned",
+          driver: ProviderDriverKind.make("remote"),
+          providerInstanceId: ProviderInstanceId.make("remote"),
+          childThreadId: null,
+          remoteChild: {
+            environmentId: EnvironmentId.make("boat"),
+            threadId: ThreadId.make("remote-child"),
+            label: "Boat",
+          },
+          prompt: "",
+          result: null,
+        },
+      ],
+      stopDisabled: false,
+      stopping: false,
+      onStop,
+      onOpenThread,
+    });
+  await using screen = await render(
+    <ThreadNow attention={null} goal={null} work={work(true).background} />,
   );
   await screen.getByRole("button", { name: "Details", exact: true }).click();
   const details = page.getByRole("region", { name: "Background work" });
@@ -100,6 +101,21 @@ it("offers to open a subagent running in a linked environment", async () => {
   await expect.element(agent.getByText("Running")).toBeVisible();
   await screen.getByRole("button", { name: "Hide", exact: true }).click();
   await expect.element(details).not.toBeInTheDocument();
+  const waiting = work(false);
+  expect(waiting.background).toBeNull();
+  expect(waiting.userAction).toBeNull();
+  await screen.rerender(
+    <ComposerSurface.Shell>
+      <ComposerBanner.Dock>
+        <ComposerBanner.Column>{waiting.waitingStrip}</ComposerBanner.Column>
+      </ComposerBanner.Dock>
+    </ComposerSurface.Shell>,
+  );
+  await expect.element(screen.getByText(/Waiting on a subagent · /)).toBeVisible();
+  await screen.getByRole("button", { name: "Open subagent: Implement Anzen" }).click();
+  expect(onOpenThread).toHaveBeenCalledWith("remote-child", "boat");
+  await screen.getByRole("button", { name: "Stop", exact: true }).click();
+  expect(onStop).toHaveBeenCalledTimes(1);
 });
 
 it("offers Details for a task the line already shows only when the line is cut off", async () => {
@@ -110,6 +126,7 @@ it("offers Details for a task the line already shows only when the line is cut o
         goal={null}
         work={
           backgroundWorkNowItems({
+            runIsLive: true,
             environmentId: EnvironmentId.make("test"),
             threadId: ThreadId.make("thread"),
             locale: undefined,
@@ -183,6 +200,7 @@ it("keeps the ticking timer out of the alert that says a task waits on you", asy
       goal={null}
       attention={
         backgroundWorkNowItems({
+          runIsLive: true,
           environmentId: EnvironmentId.make("test"),
           threadId: ThreadId.make("thread"),
           locale: "en",
@@ -235,4 +253,45 @@ it("keeps the ticking timer out of the alert that says a task waits on you", asy
   await expect.element(timer).toBeVisible();
   // Every tick inside an alert is announced again.
   expect(timer.element().closest("[aria-live], [role]")?.getAttribute("role")).not.toBe("alert");
+});
+
+it("keeps a single Stop for subagents and commands awaiting input", async () => {
+  const onStop = vi.fn(async () => undefined);
+  const { waitingStrip, userAction, background } = backgroundWorkNowItems({
+    environmentId: EnvironmentId.make("local"),
+    threadId: ThreadId.make("parent"),
+    runIsLive: false,
+    locale: "en",
+    tasks: [
+      {
+        taskId: "first",
+        kind: "subagent",
+        description: "Check tide tables",
+        needsUserAction: true,
+      },
+      { taskId: "second", kind: "subagent", description: "Write time zone tests" },
+      { taskId: "command", kind: "command", description: "Sign in", needsUserAction: true },
+    ],
+    turnItems: [],
+    stopDisabled: false,
+    stopping: false,
+    onStop,
+    onOpenThread: () => undefined,
+  });
+  await using screen = await render(
+    <>
+      <ThreadNow attention={userAction} work={background} goal={null} />
+      <ComposerSurface.Shell>
+        <ComposerBanner.Dock>
+          <ComposerBanner.Column>{waitingStrip}</ComposerBanner.Column>
+        </ComposerBanner.Dock>
+      </ComposerSurface.Shell>
+    </>,
+  );
+  await expect.element(screen.getByText("Sign in", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Waiting on 2 subagents", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Check tide tables", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Write time zone tests", { exact: true })).toBeVisible();
+  await screen.getByRole("button", { name: "Stop", exact: true }).click();
+  expect(onStop).toHaveBeenCalledTimes(1);
 });

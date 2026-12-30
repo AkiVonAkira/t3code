@@ -307,7 +307,7 @@ import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
 import { FileLinkOpenerContext } from "../files/fileLinkOpener";
 import { openFileLinkFromChat } from "../files/FilePreviewDialog";
 import { ComposerPendingApprovals } from "./ComposerPendingApprovals";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import {
   type ComposerMenuHighlight,
@@ -597,6 +597,7 @@ export interface ChatComposerProps {
 
   activePendingApproval: PendingApproval | null;
   pendingApprovals: PendingApproval[];
+  waitingStrip: ReactNode;
   onRespondToApproval: ComponentProps<typeof ComposerPendingApprovals>["onRespondToApproval"];
   pendingUserInputs: PendingUserInput[];
   activePendingIsResponding: boolean;
@@ -842,6 +843,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     environmentUnavailable,
     activePendingApproval: incomingPendingApproval,
     pendingApprovals,
+    waitingStrip,
     onRespondToApproval,
     pendingUserInputs: incomingPendingUserInputs,
     activePendingIsResponding: incomingPendingIsResponding,
@@ -5285,6 +5287,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         <ComposerBanner.Column>
           <ComposerBannerStack items={shelfItems} />
           <ReadAloudBar />
+          {waitingStrip}
           <ComposerPendingApprovals
             environmentId={environmentId}
             pendingApprovals={pendingApprovals}

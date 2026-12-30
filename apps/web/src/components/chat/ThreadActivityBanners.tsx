@@ -1,3 +1,12 @@
+import { toServerClock } from "@t3tools/client-runtime/clock";
+import { waitingOnSubagentsLabel } from "@t3tools/client-runtime/state/subagentRuntime";
+import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
+import { useNowSecond } from "../../hooks/useNowSecond";
+import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
+import { formatElapsedSeconds, formatCompactElapsedSeconds } from "./AgentElapsed";
+import { ComposerBanner } from "./ComposerBanner";
+import { ThreadDetailsControl } from "./ThreadDetailsControl";
+import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2PendingBackgroundTask,
@@ -20,7 +29,7 @@ import {
 import { childThreadInputsTitle } from "@t3tools/client-runtime/state/threads";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
 import * as DateTime from "effect/DateTime";
-import { mSource, msg, T, Var } from "gt-react";
+import { mSource, msg, T, Var, useGT, useMessages } from "gt-react";
 import {
   CircleDashedIcon,
   CircleStopIcon,
@@ -31,11 +40,15 @@ import {
   TerminalIcon,
   TriangleAlertIcon,
 } from "lucide-react";
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import type { MessageResolver } from "~/i18n/messages";
 import { tickLiveDuration } from "~/lib/tickTextContent";
 import { isMacPlatform } from "~/lib/utils";
-import { BackgroundWorkDetailsPanel, BackgroundWorkDetailsTrigger } from "./BackgroundWorkDetails";
+import {
+  BackgroundWorkDetailsPanel,
+  BackgroundWorkDetailsTrigger,
+  buildBackgroundSections,
+} from "./BackgroundWorkDetails";
 import { UserExclamationIcon } from "../UserExclamationIcon";
 import { Button, InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -229,25 +242,29 @@ export function runStopNowItem(input: {
   };
 }
 
-/**
- * Background commands and subagents, for the end of the timeline. Work only the user can finish
- * gets its own line, so it never hides among dev servers and watchers.
- */
 export function backgroundWorkNowItems(
   input: BackgroundWorkNowInput,
   resolve: MessageResolver = mSource,
-): { readonly userAction: ThreadNowItem | null; readonly background: ThreadNowItem | null } {
-  const forUser = input.tasks.filter((task) => task.needsUserAction === true);
-  const background = input.tasks.filter((task) => task.needsUserAction !== true);
+): {
+  readonly userAction: ThreadNowItem | null;
+  readonly background: ThreadNowItem | null;
+  readonly waitingStrip: ReactNode;
+} {
+  const agents = input.runIsLive ? [] : input.tasks.filter((task) => task.kind === "subagent");
+  const other = agents.length
+    ? input.tasks.filter((task) => task.kind !== "subagent")
+    : input.tasks;
+  const forUser = other.filter((task) => task.needsUserAction === true);
+  const background = other.filter((task) => task.needsUserAction !== true);
   return {
-    // One Stop interrupts the whole run, so it goes on one line only.
+    waitingStrip: agents.length ? <WaitingStrip {...input} tasks={agents} /> : null,
     userAction: backgroundWorkNowItem(
-      { ...input, tasks: forUser, showStop: background.length === 0 },
+      { ...input, tasks: forUser, showStop: agents.length === 0 && background.length === 0 },
       true,
       resolve,
     ),
     background: backgroundWorkNowItem(
-      { ...input, tasks: background, showStop: true },
+      { ...input, tasks: background, showStop: agents.length === 0 },
       false,
       resolve,
     ),
@@ -255,6 +272,7 @@ export function backgroundWorkNowItems(
 }
 
 interface BackgroundWorkNowInput {
+  readonly runIsLive: boolean;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>;
@@ -268,6 +286,81 @@ interface BackgroundWorkNowInput {
     environmentId?: EnvironmentId,
     intent?: SideThreadOpenIntent,
   ) => void;
+}
+
+function BackgroundStop(input: BackgroundWorkNowInput) {
+  return (
+    <InlineButton disabled={input.stopDisabled} onClick={() => void input.onStop()}>
+      {input.stopping ? <T>Stopping...</T> : <T context="verb, stops background work">Stop</T>}
+    </InlineButton>
+  );
+}
+
+function WaitingStrip(input: BackgroundWorkNowInput) {
+  const gt = useGT();
+  const m = useMessages();
+  const trigger = useSideThreadTrigger();
+  const rows = buildBackgroundSections(input.tasks, input.turnItems, false, undefined, gt);
+  const now = toServerClock(input.environmentId, useNowSecond());
+  const starts = rows.flatMap(({ agent }) =>
+    agent?.startedAt ? [DateTime.toEpochMillis(agent.startedAt)] : [],
+  );
+  const longest = starts.length ? (now - Math.min(...starts)) / 1000 : null;
+  return (
+    <ComposerBanner.Attachment>
+      <ComposerBanner.Root>
+        <div className="max-h-[25dvh] overflow-y-auto">
+          {rows.map(({ task, agent, title, childThreadId }) => {
+            const label = formatSubagentDisplayTitle(agent?.title || title);
+            const remote = agent?.remoteChild;
+            const id = childThreadId ?? remote?.threadId;
+            const elapsed = agent?.startedAt
+              ? (now - DateTime.toEpochMillis(agent.startedAt)) / 1000
+              : null;
+            return (
+              <ThreadDetailsControl
+                key={task.taskId}
+                part="backgroundAgent"
+                className="min-h-6.5"
+                aria-label={id ? `${gt`Open subagent`}: ${label}` : undefined}
+                {...(id
+                  ? trigger((intent) =>
+                      childThreadId
+                        ? input.onOpenThread(childThreadId, undefined, intent)
+                        : input.onOpenThread(id, remote?.environmentId),
+                    )
+                  : { render: <div /> })}
+              >
+                {agent?.driver ? (
+                  <ProviderInstanceIcon
+                    driverKind={agent.driver}
+                    displayName={agent.driver}
+                    size="compact"
+                    showBadge={false}
+                  />
+                ) : (
+                  <CircleDashedIcon />
+                )}
+                <span dir="auto" className="min-w-0 flex-1 truncate text-foreground">
+                  {label}
+                </span>
+                {elapsed !== null ? (
+                  <span className="tabular-nums">{formatElapsedSeconds(elapsed, m)}</span>
+                ) : null}
+              </ThreadDetailsControl>
+            );
+          })}
+        </div>
+        <div className="mx-1.5 mt-1 flex items-center gap-2 border-t border-border pt-1.5 pb-0.5 text-muted-foreground">
+          <span className="mx-auto">
+            {waitingOnSubagentsLabel(rows.length, m)}
+            {longest !== null ? ` · ${formatCompactElapsedSeconds(longest, m)}` : null}
+          </span>
+          <BackgroundStop {...input} />
+        </div>
+      </ComposerBanner.Root>
+    </ComposerBanner.Attachment>
+  );
 }
 
 function backgroundWorkNowItem(
@@ -373,15 +466,7 @@ function backgroundWorkNowItem(
           turnItems={input.turnItems}
           lineLabel={forUser ? undefined : only?.task.label}
         />
-        {input.showStop ? (
-          <InlineButton disabled={input.stopDisabled} onClick={() => void input.onStop()}>
-            {input.stopping ? (
-              <T>Stopping...</T>
-            ) : (
-              <T context="verb, stops background work">Stop</T>
-            )}
-          </InlineButton>
-        ) : null}
+        {input.showStop ? <BackgroundStop {...input} /> : null}
       </>
     ),
     details: (

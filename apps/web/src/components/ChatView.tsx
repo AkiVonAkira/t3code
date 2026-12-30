@@ -3033,6 +3033,7 @@ export default function ChatView(props: ChatViewProps) {
     activeBranchMismatchKey,
     attentionNow,
     workNow,
+    waitingStrip,
     childInputNow,
     goalNow,
     handleSwitchCheckoutToThread,
@@ -4850,6 +4851,7 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                                 environmentUnavailable={activeEnvironmentUnavailableState}
                                 activePendingApproval={activePendingApproval}
+                                waitingStrip={waitingStrip}
                                 pendingApprovals={pendingApprovals}
                                 onRespondToApproval={onRespondToApprovalStable}
                                 pendingUserInputs={pendingUserInputs}
