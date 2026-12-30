@@ -5792,7 +5792,6 @@
   "7e2cba596d81ca14": "Wątek nadrzędny został usunięty",
   "a11ac76703e592b9": ["Otwórz agenta nadrzędnego na ", ["label"]],
   "d888e308d64709c6": "Otwórz agenta nadrzędnego w powiązanym środowisku",
-  "2f1833ad03b2c8e2": "Poprzedni agenci",
   "a5e8accd9ab1ecdd": "Nie udało się scalić z powrotem",
   "23d9cb78e50a71b5": "Nie udało się rozłączyć sesji agenta",
   "4366cec76d6e7174": "Nie udało się zatrzymać subagenta",
@@ -14327,5 +14326,8 @@
   "1303f1954922e965": ["Pokaż wszystkie limity ", ["provider"]],
   "025c75fcb9076e04": ["Subagenty, ", ["runningCount"], " w toku"],
   "3d55301bb58ddc48": "Subagenty",
-  "100f72f261e6365c": ["Czaty boczne, ", ["runningSideChats"], " w toku"]
+  "100f72f261e6365c": ["Czaty boczne, ", ["runningSideChats"], " w toku"],
+  "8c9b0f11ce5166d6": ["Zakończone, ", ["agents", "plural", { "few": [["agents"], " agentów"], "many": [["agents"], " agentów"], "one": [["agents"], " agent"], "other": [["agents"], " agenta"] }]],
+  "efa17725710dbf61": ["Zakończone, ", ["chats", "plural", { "few": [["chats"], " czaty"], "many": [["chats"], " czatów"], "one": [["chats"], " czat"], "other": [["chats"], " czatu"] }]],
+  "9c05d01de478c472": ["Zakończone, ", ["agents", "plural", { "few": [["agents"], " agentów"], "many": [["agents"], " agentów"], "one": [["agents"], " agent"], "other": [["agents"], " agenta"] }], " i ", ["chats", "plural", { "few": [["chats"], " czaty"], "many": [["chats"], " czatów"], "one": [["chats"], " czat"], "other": [["chats"], " czatu"] }]]
 }

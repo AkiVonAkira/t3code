@@ -4746,7 +4746,6 @@
   "7e2cba596d81ca14": "The parent thread was deleted",
   "a11ac76703e592b9": ["Open parent agent on ", ["label"]],
   "d888e308d64709c6": "Open parent agent on a linked environment",
-  "2f1833ad03b2c8e2": "Previous agents",
   "a5e8accd9ab1ecdd": "Could not merge back",
   "23d9cb78e50a71b5": "Could not disconnect agent session",
   "4366cec76d6e7174": "Could not stop subagent",
@@ -12901,5 +12900,8 @@
   "1303f1954922e965": ["Show all ", ["provider"], " limits"],
   "025c75fcb9076e04": ["Subagents, ", ["runningCount"], " running"],
   "3d55301bb58ddc48": "Subagents",
-  "100f72f261e6365c": ["Side chats, ", ["runningSideChats"], " running"]
+  "100f72f261e6365c": ["Side chats, ", ["runningSideChats"], " running"],
+  "8c9b0f11ce5166d6": ["Finished, ", ["agents", "plural", { "one": [["agents"], " agent"], "other": [["agents"], " agents"] }]],
+  "efa17725710dbf61": ["Finished, ", ["chats", "plural", { "one": [["chats"], " chat"], "other": [["chats"], " chats"] }]],
+  "9c05d01de478c472": ["Finished, ", ["agents", "plural", { "one": [["agents"], " agent"], "other": [["agents"], " agents"] }], " and ", ["chats", "plural", { "one": [["chats"], " chat"], "other": [["chats"], " chats"] }]]
 }

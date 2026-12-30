@@ -4998,7 +4998,6 @@
   "7e2cba596d81ca14": "Den överordnade tråden togs bort",
   "a11ac76703e592b9": ["Öppna den överordnade agenten på ", ["label"]],
   "d888e308d64709c6": "Öppna den överordnade agenten i en länkad miljö",
-  "2f1833ad03b2c8e2": "Tidigare agenter",
   "a5e8accd9ab1ecdd": "Kunde inte merga tillbaka",
   "23d9cb78e50a71b5": "Kunde inte koppla från agentsessionen",
   "4366cec76d6e7174": "Kunde inte stoppa subagenten",
@@ -13175,5 +13174,8 @@
   "1303f1954922e965": ["Visa alla gränser för ", ["provider"]],
   "025c75fcb9076e04": ["Subagenter, ", ["runningCount"], " körs"],
   "3d55301bb58ddc48": "Subagenter",
-  "100f72f261e6365c": ["Sidochattar, ", ["runningSideChats"], " körs"]
+  "100f72f261e6365c": ["Sidochattar, ", ["runningSideChats"], " körs"],
+  "8c9b0f11ce5166d6": ["Klart, ", ["agents", "plural", { "one": [["agents"], " agent"], "other": [["agents"], " agenter"] }]],
+  "efa17725710dbf61": ["Klart, ", ["chats", "plural", { "one": [["chats"], " chatt"], "other": [["chats"], " chattar"] }]],
+  "9c05d01de478c472": ["Klart, ", ["agents", "plural", { "one": [["agents"], " agent"], "other": [["agents"], " agenter"] }], " och ", ["chats", "plural", { "one": [["chats"], " chatt"], "other": [["chats"], " chattar"] }]]
 }

@@ -60,7 +60,7 @@ import {
   SquareIcon,
   UnplugIcon,
 } from "lucide-react";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { memo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { MessageResolver } from "~/i18n/messages";
 
@@ -187,6 +187,14 @@ const lineageRowStatus = (row: LineageRow) =>
 const isFinishedAgentStatus = (status: string | null | undefined) =>
   ["completed", "failed", "error", "cancelled", "interrupted", "idle"].includes(status ?? "");
 
+function runningFirst<Row>(
+  rows: ReadonlyArray<Row>,
+  statusOf: (row: Row) => string | null | undefined,
+): ReadonlyArray<Row> {
+  const isRunning = (row: Row) => statusOf(row) === "running";
+  return [...rows.filter(isRunning), ...rows.filter((row) => !isRunning(row))];
+}
+
 function ThreadLineageRows(props: {
   readonly label: string;
   readonly rows: ReadonlyArray<LineageRow>;
@@ -210,6 +218,7 @@ function ThreadLineageRows(props: {
 function ThreadLineageFold(props: {
   readonly icon: ReactNode;
   readonly label: string;
+  readonly muted?: boolean;
   /** Null when the label already says it. */
   readonly count: number | null;
   readonly rows: ReadonlyArray<LineageRow>;
@@ -230,6 +239,7 @@ function ThreadLineageFold(props: {
       <div className="flex min-w-0 items-center gap-0.5">
         <ThreadDetailsControl
           className="w-auto flex-1"
+          tone={props.muted ? "muted" : "default"}
           aria-expanded={foldable ? props.expanded : undefined}
           onClick={() =>
             foldable ? props.onExpandedChange(!props.expanded) : props.onOpenEmpty?.()
@@ -646,7 +656,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
   const [stoppingId, setStoppingId] = useState<string | null>(null);
   const threadScopeKey = scopedThreadKey(ref);
   const [folds, setFolds] = useState<Readonly<Record<string, boolean>>>({});
-  const foldOf = (id: "agents" | "previous" | "sideChats", initial: boolean) => {
+  const foldOf = (id: "agents" | "sideChats" | "finished", initial: boolean) => {
     const key = `${threadScopeKey}:${id}`;
     return {
       expanded: folds[key] ?? initial,
@@ -654,7 +664,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
         setFolds((current) => ({ ...current, [key]: expanded })),
     };
   };
-  const previousFold = foldOf("previous", false);
+  const finishedFold = foldOf("finished", false);
   // Derive graphs after hooks to preserve their compiler cache.
   const providers = providersByEnvironment.get(props.environmentId);
   const derivedProviderEntries = deriveProviderInstanceEntries(providers ?? []);
@@ -772,17 +782,26 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
   });
   const canDetach = projection ? canDetachThreadProviderSession(projection) : false;
 
+  // Its edge can be a context transfer, whose status is not the chat's.
+  const sideChatStatus = (threadId: ThreadId) => {
+    const thread = graph.nodes.get(threadId)?.thread;
+    return thread?.activityRunStatus ?? thread?.status ?? null;
+  };
   const {
     related = [],
     active = [],
     previous = [],
     sideChats = [],
+    finishedChats = [],
   } = Arr.groupBy(visibleRelationships, ({ threadId, edge }) => {
     const isParent = isParentThreadRelationship(edge, props.threadId);
     if (!isParent && graph.nodes.get(threadId)?.thread?.lineage.sideChat === true)
-      return "sideChats";
+      return isFinishedAgentStatus(sideChatStatus(threadId)) ? "finishedChats" : "sideChats";
     if (edge.kind !== "subagent" || isParent) return "related";
-    return isFinishedAgentStatus(edge.status) ? "previous" : "active";
+    // A parked agent is idle but alive, so it stays with the running ones.
+    return isFinishedAgentStatus(edge.status) && !subagentsByThreadId.get(threadId)?.parked
+      ? "previous"
+      : "active";
   });
   const hasOmittedAppOwnedChild = (rows: ReadonlyArray<ThreadRelationshipWalkRow>) =>
     rows.some(({ threadId, edge }) => {
@@ -793,11 +812,11 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
       return subagent?.origin === "app_owned" && !liveShellIds.has(threadId);
     });
   // Idle children are omitted from the shell. Load the family once an omitted child row is visible
-  // (typically when Previous agents is expanded).
+  // (typically when Finished is expanded).
   const family = useEnvironmentQuery(
     props.showLineage &&
       (hasOmittedAppOwnedChild(active) ||
-        (previousFold.expanded && hasOmittedAppOwnedChild(previous)))
+        (finishedFold.expanded && hasOmittedAppOwnedChild(previous)))
       ? orchestrationEnvironment.threadFamily({
           environmentId: props.environmentId,
           input: { threadId: props.threadId },
@@ -829,7 +848,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
     [...remoteByChild.values()].map((remote) => ({ remote })),
     ({ remote }) => (isFinishedAgentStatus(remote.status) ? "remotePrevious" : "remoteActive"),
   );
-  const activeAgents: ReadonlyArray<LineageRow> = [...active, ...remoteActive];
+  const activeAgents = runningFirst([...active, ...remoteActive], lineageRowStatus);
   const previousAgents: ReadonlyArray<LineageRow> = [...previous, ...remotePrevious];
   const runningWithoutThread =
     projection?.subagents.filter(
@@ -855,11 +874,16 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
       threadHasSubagents ||
       delegatedFrom !== undefined ||
       // Disconnect lives among this section's actions, so a thread with only side chats still shows it.
-      (canDetach && sideChats.length > 0));
+      (canDetach && sideChats.length + finishedChats.length > 0));
   const sideChatsVisible = props.showSideChats && sideChats.length > 0;
-  const runningSideChats = sideChats.filter(({ edge }) => edge.status === "running").length;
+  const runningSideChats = sideChats.filter(
+    ({ threadId }) => sideChatStatus(threadId) === "running",
+  ).length;
+  const finishedAgents = lineageVisible ? previousAgents : [];
+  const visibleFinishedChats = props.showSideChats ? finishedChats : [];
+  const finishedRows: ReadonlyArray<LineageRow> = [...finishedAgents, ...visibleFinishedChats];
 
-  if (!lineageVisible && !sideChatsVisible) {
+  if (!lineageVisible && !sideChatsVisible && finishedRows.length === 0) {
     return null;
   }
 
@@ -1311,11 +1335,19 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
   const agentCount = activeAgents.length + runningWithoutThread;
   const agentsVisible =
     lineageVisible && (agentCount > 0 || (hasSubagents && previousAgents.length === 0));
-  const previousVisible = lineageVisible && previousAgents.length > 0;
+  const finishedVisible = finishedRows.length > 0;
   const relatedVisible = lineageVisible && (related.length > 0 || delegatedFrom !== undefined);
-  const foldsVisible = agentsVisible || previousVisible || sideChatsVisible;
+  const foldsVisible = agentsVisible || sideChatsVisible || finishedVisible;
   // The heading also stands in when no row shows, so Disconnect stays reachable.
   const headingVisible = relatedVisible || !foldsVisible;
+  const agents = finishedAgents.length;
+  const chats = visibleFinishedChats.length;
+  const finishedLabel =
+    chats === 0
+      ? gt`Finished, ${plural({ agents }, { one: part`${{ agents }} agent`, other: part`${{ agents }} agents` })}`
+      : agents === 0
+        ? gt`Finished, ${plural({ chats }, { one: part`${{ chats }} chat`, other: part`${{ chats }} chats` })}`
+        : gt`Finished, ${plural({ agents }, { one: part`${{ agents }} agent`, other: part`${{ agents }} agents` })} and ${plural({ chats }, { one: part`${{ chats }} chat`, other: part`${{ chats }} chats` })}`;
   const lineageLabel = gt({
     context: "thread details section: parent and child agents",
   })`Lineage`;
@@ -1324,9 +1356,9 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
     ? "heading"
     : agentsVisible
       ? "agents"
-      : previousVisible
-        ? "previous"
-        : "sideChats";
+      : sideChatsVisible
+        ? "sideChats"
+        : "finished";
 
   return (
     <TooltipProvider>
@@ -1371,18 +1403,6 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
                 {renderRows}
               </ThreadLineageFold>
             ) : null}
-            {previousVisible ? (
-              <ThreadLineageFold
-                icon={<BotIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />}
-                label={gt`Previous agents`}
-                count={previousAgents.length}
-                rows={previousAgents}
-                {...previousFold}
-                actions={actionsOwner === "previous" ? actions : null}
-              >
-                {renderRows}
-              </ThreadLineageFold>
-            ) : null}
             {sideChatsVisible ? (
               <ThreadLineageFold
                 icon={
@@ -1394,9 +1414,22 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
                     : gt`Side chats`
                 }
                 count={sideChats.length === runningSideChats ? null : sideChats.length}
-                rows={sideChats}
-                {...foldOf("sideChats", runningSideChats > 0)}
+                rows={runningFirst(sideChats, ({ threadId }) => sideChatStatus(threadId))}
+                {...foldOf("sideChats", true)}
                 actions={actionsOwner === "sideChats" ? actions : null}
+              >
+                {renderRows}
+              </ThreadLineageFold>
+            ) : null}
+            {finishedVisible ? (
+              <ThreadLineageFold
+                icon={<ListTreeIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />}
+                label={finishedLabel}
+                count={finishedRows.length}
+                muted
+                rows={finishedRows}
+                {...finishedFold}
+                actions={actionsOwner === "finished" ? actions : null}
               >
                 {renderRows}
               </ThreadLineageFold>

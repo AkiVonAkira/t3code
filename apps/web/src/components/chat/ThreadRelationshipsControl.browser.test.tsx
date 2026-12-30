@@ -275,7 +275,7 @@ it("opens an idle child beside the thread, and in its place with the modifier", 
       showSideChats
     />,
   );
-  await screen.getByRole("button", { name: /Previous agents/ }).click();
+  await screen.getByRole("button", { name: /^Finished, / }).click();
   const child = screen.getByRole("button", { name: /Idle child/ });
   await expect.element(child).toBeEnabled();
   const panelRef = scopeThreadRef(environmentId, projection.thread.id);
@@ -385,7 +385,7 @@ it("shows a queued follow-up to a linked-environment thread in that thread's one
   await expect
     .element(screen.getByRole("button", { name: "Subagents, 1 running", exact: true }))
     .toHaveAttribute("aria-expanded", "true");
-  // Previous agents stays collapsed, so every visible row is in the active group.
+  // Finished stays collapsed, so every visible row is in the active group.
   expect(screen.getByRole("button", { name: /Remote work/ }).all()).toHaveLength(1);
 });
 
@@ -480,7 +480,7 @@ it("formats subagent tooltip previews as plain text and hides completion placeho
       showSideChats
     />,
   );
-  await screen.getByRole("button", { name: /Previous agents/ }).click();
+  await screen.getByRole("button", { name: /^Finished, / }).click();
 
   const waitForTooltip = async (title: string) => {
     let text = "";
@@ -569,7 +569,71 @@ const sideChat = (id: string, title: string, status: string) => {
   };
 };
 
-it("folds side chats under one row that counts them", async () => {
+it("lists running work first and folds finished agents and chats under one line", async () => {
+  setup();
+  const projection = makeThreadProjectionFixture();
+  const agent = (id: string, title: string, status: string) => ({
+    id: NodeId.make(id),
+    threadId,
+    runId: null,
+    parentNodeId: NodeId.make("parent"),
+    origin: "app_owned",
+    createdBy: "agent",
+    driver: "codex",
+    providerInstanceId: projection.thread.providerInstanceId,
+    providerThreadId: null,
+    childThreadId: ThreadId.make(id),
+    nativeTaskRef: null,
+    prompt: title,
+    title,
+    model: null,
+    status,
+    result: null,
+    startedAt: null,
+    completedAt: null,
+    updatedAt: projection.thread.updatedAt,
+  });
+  state.projection = {
+    ...(state.projection as object),
+    subagents: [
+      agent("a", "Look at small screens", "completed"),
+      agent("b", "Write time zone tests", "completed"),
+      agent("c", "Queued work", "pending"),
+      agent("d", "Check tide tables", "running"),
+    ],
+  };
+  state.relatedShells = [
+    sideChat("done", "Which time zone wins?", "completed"),
+    sideChat("busy", "Should the chart start at midnight?", "running"),
+  ];
+  await using screen = await render(
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={threadId}
+      showLineage
+      showSideChats
+    />,
+  );
+  const list = (name: string) => screen.getByRole("list", { name });
+  await expect.element(list("Subagents, 1 running")).toBeVisible();
+  expect(
+    list("Subagents, 1 running")
+      .getByRole("listitem")
+      .all()
+      .map((row) => row.element().textContent),
+  ).toEqual([expect.stringContaining("Check tide tables"), expect.stringContaining("Queued work")]);
+  await expect
+    .element(list("Side chats, 1 running").getByText("Should the chart start at midnight?"))
+    .toBeVisible();
+
+  const finished = screen.getByRole("button", { name: "Finished, 2 agents and 1 chat 3" });
+  await expect.element(finished).toHaveAttribute("aria-expanded", "false");
+  await expect.element(screen.getByText("Which time zone wins?")).not.toBeInTheDocument();
+  await finished.click();
+  expect(list("Finished, 2 agents and 1 chat").getByRole("listitem").all()).toHaveLength(3);
+});
+
+it("folds one finished side chat under a line that names only chats", async () => {
   setup();
   state.relatedShells = [sideChat("quiet", "Which time zone wins?", "completed")];
   await using screen = await render(
@@ -580,10 +644,9 @@ it("folds side chats under one row that counts them", async () => {
       showSideChats
     />,
   );
-  const fold = screen.getByRole("button", { name: "Side chats 1" });
+  const fold = screen.getByRole("button", { name: "Finished, 1 chat 1" });
   await expect.element(fold).toHaveAttribute("aria-expanded", "false");
   const chat = screen.getByRole("button", { name: /Which time zone wins/ });
-  await expect.element(chat).not.toBeInTheDocument();
   await fold.click();
   await expect.element(chat).toBeVisible();
   await fold.click();
@@ -607,7 +670,7 @@ it("keeps Disconnect reachable when the only related threads are side chats the 
     />,
   );
   await expect.element(screen.getByRole("button", { name: "More thread actions" })).toBeVisible();
-  await expect.element(screen.getByText(/Side chats/)).not.toBeInTheDocument();
+  await expect.element(screen.getByText(/Side chats|Finished/)).not.toBeInTheDocument();
 });
 
 it("opens the side chats row while one is running", async () => {

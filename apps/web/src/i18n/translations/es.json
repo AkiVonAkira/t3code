@@ -5234,7 +5234,6 @@
   "7e2cba596d81ca14": "El hilo principal se eliminó",
   "a11ac76703e592b9": ["Abrir el agente principal en ", ["label"]],
   "d888e308d64709c6": "Abrir el agente principal en un entorno vinculado",
-  "2f1833ad03b2c8e2": "Agentes anteriores",
   "a5e8accd9ab1ecdd": "No se pudo fusionar de vuelta",
   "23d9cb78e50a71b5": "No se pudo desconectar la sesión del agente",
   "4366cec76d6e7174": "No se pudo detener el subagente",
@@ -13449,5 +13448,8 @@
   "1303f1954922e965": ["Mostrar todos los límites de ", ["provider"]],
   "025c75fcb9076e04": ["Subagentes, ", ["runningCount"], " en ejecución"],
   "3d55301bb58ddc48": "Subagentes",
-  "100f72f261e6365c": ["Chats laterales, ", ["runningSideChats"], " en curso"]
+  "100f72f261e6365c": ["Chats laterales, ", ["runningSideChats"], " en curso"],
+  "8c9b0f11ce5166d6": ["Terminados, ", ["agents", "plural", { "one": [["agents"], " agente"], "other": [["agents"], " agentes"] }]],
+  "efa17725710dbf61": ["Terminados, ", ["chats", "plural", { "one": [["chats"], " chat"], "other": [["chats"], " chats"] }]],
+  "9c05d01de478c472": ["Terminados, ", ["agents", "plural", { "one": [["agents"], " agente"], "other": [["agents"], " agentes"] }], " y ", ["chats", "plural", { "one": [["chats"], " chat"], "other": [["chats"], " chats"] }]]
 }

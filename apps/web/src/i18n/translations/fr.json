@@ -5265,7 +5265,6 @@
   "7e2cba596d81ca14": "Le fil parent a été supprimé",
   "a11ac76703e592b9": ["Ouvrir l’agent parent sur ", ["label"]],
   "d888e308d64709c6": "Ouvrir l’agent parent dans un environnement associé",
-  "2f1833ad03b2c8e2": "Agents précédents",
   "a5e8accd9ab1ecdd": "Impossible de fusionner en retour",
   "23d9cb78e50a71b5": "Impossible de déconnecter la session de l’agent",
   "4366cec76d6e7174": "Impossible d’arrêter le sous-agent",
@@ -13502,5 +13501,8 @@
   "1303f1954922e965": ["Afficher toutes les limites ", ["provider"]],
   "025c75fcb9076e04": ["Sous-agents, ", ["runningCount"], " en cours"],
   "3d55301bb58ddc48": "Sous-agents",
-  "100f72f261e6365c": ["Discussions annexes, ", ["runningSideChats"], " en cours"]
+  "100f72f261e6365c": ["Discussions annexes, ", ["runningSideChats"], " en cours"],
+  "8c9b0f11ce5166d6": ["Terminé, ", ["agents", "plural", { "one": [["agents"], " agent"], "other": [["agents"], " agents"] }]],
+  "efa17725710dbf61": ["Terminé, ", ["chats", "plural", { "one": [["chats"], " discussion"], "other": [["chats"], " discussions"] }]],
+  "9c05d01de478c472": ["Terminé, ", ["agents", "plural", { "one": [["agents"], " agent"], "other": [["agents"], " agents"] }], " et ", ["chats", "plural", { "one": [["chats"], " discussion"], "other": [["chats"], " discussions"] }]]
 }

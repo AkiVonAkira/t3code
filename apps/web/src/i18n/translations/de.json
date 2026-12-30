@@ -5414,7 +5414,6 @@
   "7e2cba596d81ca14": "Der übergeordnete Thread wurde gelöscht",
   "a11ac76703e592b9": ["Übergeordneten Agenten auf ", ["label"], " öffnen"],
   "d888e308d64709c6": "Übergeordneten Agenten in einer verknüpften Umgebung öffnen",
-  "2f1833ad03b2c8e2": "Frühere Agenten",
   "a5e8accd9ab1ecdd": "Zurückführen fehlgeschlagen",
   "23d9cb78e50a71b5": "Agentensitzung konnte nicht getrennt werden",
   "4366cec76d6e7174": "Subagent konnte nicht gestoppt werden",
@@ -13699,5 +13698,8 @@
   "1303f1954922e965": ["Alle ", ["provider"], "-Limits anzeigen"],
   "025c75fcb9076e04": ["Subagenten, ", ["runningCount"], " laufen"],
   "3d55301bb58ddc48": "Subagenten",
-  "100f72f261e6365c": ["Nebenchats, ", ["runningSideChats"], " laufen"]
+  "100f72f261e6365c": ["Nebenchats, ", ["runningSideChats"], " laufen"],
+  "8c9b0f11ce5166d6": ["Abgeschlossen, ", ["agents", "plural", { "one": [["agents"], " Agent"], "other": [["agents"], " Agenten"] }]],
+  "efa17725710dbf61": ["Abgeschlossen, ", ["chats", "plural", { "one": [["chats"], " Chat"], "other": [["chats"], " Chats"] }]],
+  "9c05d01de478c472": ["Abgeschlossen, ", ["agents", "plural", { "one": [["agents"], " Agent"], "other": [["agents"], " Agenten"] }], " und ", ["chats", "plural", { "one": [["chats"], " Chat"], "other": [["chats"], " Chats"] }]]
 }

@@ -111,14 +111,14 @@ test(
     await t3.open(parent);
     await screen.getByRole("button", "Thread actions for Main work").waitFor();
     const details = browser.locator("[data-thread-relationships-panel]");
-    const sideChats = details.getByRole("button", { name: /^Side chats/ });
-    if (!(await sideChats.isVisible())) {
+    const finished = details.getByRole("button", { name: /^Finished, 1 chat/ });
+    if (!(await finished.isVisible())) {
       await screen.getByRole("button", "Toggle thread details panel", { exact: true }).tap();
     }
-    await sideChats.tap();
+    await finished.tap();
     await app.screenshot("side-chats-after-retry");
     await expect(
-      details.getByRole("list", { name: /^Side chats/ }).getByRole("listitem"),
+      details.getByRole("list", { name: /^Finished, 1 chat/ }).getByRole("listitem"),
     ).toHaveCount(1);
   },
 );
