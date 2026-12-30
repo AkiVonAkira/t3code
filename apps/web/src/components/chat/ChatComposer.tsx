@@ -307,7 +307,8 @@ import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
 import { FileLinkOpenerContext } from "../files/fileLinkOpener";
 import { openFileLinkFromChat } from "../files/FilePreviewDialog";
 import { ComposerPendingApprovals } from "./ComposerPendingApprovals";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
+import { WaitingStrip } from "./ThreadActivityBanners";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import {
   type ComposerMenuHighlight,
@@ -597,7 +598,11 @@ export interface ChatComposerProps {
 
   activePendingApproval: PendingApproval | null;
   pendingApprovals: PendingApproval[];
-  waitingStrip: ReactNode;
+  waitingTasks: ComponentProps<typeof WaitingStrip>["tasks"] | undefined;
+  waitingTurnItems: ComponentProps<typeof WaitingStrip>["turnItems"] | undefined;
+  stoppingBackgroundWork: boolean;
+  onStopBackgroundWork: ComponentProps<typeof WaitingStrip>["onStop"];
+  onOpenRelatedThread: ComponentProps<typeof WaitingStrip>["onOpenThread"];
   onRespondToApproval: ComponentProps<typeof ComposerPendingApprovals>["onRespondToApproval"];
   pendingUserInputs: PendingUserInput[];
   activePendingIsResponding: boolean;
@@ -843,7 +848,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     environmentUnavailable,
     activePendingApproval: incomingPendingApproval,
     pendingApprovals,
-    waitingStrip,
+    waitingTasks,
+    waitingTurnItems,
+    stoppingBackgroundWork,
+    onStopBackgroundWork,
+    onOpenRelatedThread,
     onRespondToApproval,
     pendingUserInputs: incomingPendingUserInputs,
     activePendingIsResponding: incomingPendingIsResponding,
@@ -5287,7 +5296,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         <ComposerBanner.Column>
           <ComposerBannerStack items={shelfItems} />
           <ReadAloudBar />
-          {waitingStrip}
+          {waitingTasks && waitingTurnItems ? (
+            <WaitingStrip
+              environmentId={environmentId}
+              tasks={waitingTasks}
+              turnItems={waitingTurnItems}
+              stopping={stoppingBackgroundWork}
+              stopDisabled={!canOperateThread || stoppingBackgroundWork}
+              onStop={onStopBackgroundWork}
+              onOpenThread={onOpenRelatedThread}
+            />
+          ) : null}
           <ComposerPendingApprovals
             environmentId={environmentId}
             pendingApprovals={pendingApprovals}

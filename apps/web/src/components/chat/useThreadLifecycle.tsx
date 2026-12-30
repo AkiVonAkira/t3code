@@ -871,6 +871,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         : (backgroundWorkNow?.userAction ?? childInputNow),
     workNow: runStop?.state === "stopping" ? runStopNow : (backgroundWorkNow?.background ?? null),
     waitingStrip: runStop ? null : backgroundWorkNow?.waitingStrip,
+    onStopBackgroundWork: handleStopBackgroundWorkStable,
     childInputNow,
     goalNow,
     handleSwitchCheckoutToThread,

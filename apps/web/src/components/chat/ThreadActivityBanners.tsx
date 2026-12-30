@@ -1,9 +1,7 @@
-import { toServerClock } from "@t3tools/client-runtime/clock";
 import { waitingOnSubagentsLabel } from "@t3tools/client-runtime/state/subagentRuntime";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
-import { useNowSecond } from "../../hooks/useNowSecond";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
-import { formatElapsedSeconds, formatCompactElapsedSeconds } from "./AgentElapsed";
+import { AgentElapsed } from "./AgentElapsed";
 import { ComposerBanner } from "./ComposerBanner";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
@@ -40,7 +38,7 @@ import {
   TerminalIcon,
   TriangleAlertIcon,
 } from "lucide-react";
-import { Fragment, type ReactNode } from "react";
+import { Fragment } from "react";
 import type { MessageResolver } from "~/i18n/messages";
 import { tickLiveDuration } from "~/lib/tickTextContent";
 import { isMacPlatform } from "~/lib/utils";
@@ -242,29 +240,31 @@ export function runStopNowItem(input: {
   };
 }
 
+function waitsOnSubagent(task: OrchestrationV2PendingBackgroundTask) {
+  return task.kind === "subagent" && task.needsUserAction !== true;
+}
+
 export function backgroundWorkNowItems(
   input: BackgroundWorkNowInput,
   resolve: MessageResolver = mSource,
 ): {
   readonly userAction: ThreadNowItem | null;
   readonly background: ThreadNowItem | null;
-  readonly waitingStrip: ReactNode;
+  readonly waitingStrip: BackgroundWorkNowInput | null;
 } {
-  const agents = input.runIsLive ? [] : input.tasks.filter((task) => task.kind === "subagent");
-  const other = agents.length
-    ? input.tasks.filter((task) => task.kind !== "subagent")
-    : input.tasks;
-  const forUser = other.filter((task) => task.needsUserAction === true);
-  const background = other.filter((task) => task.needsUserAction !== true);
+  const forUser = input.tasks.filter((task) => task.needsUserAction === true);
+  const remaining = input.tasks.filter((task) => task.needsUserAction !== true);
+  const waiting = !input.runIsLive && remaining.some(waitsOnSubagent);
+  const background = waiting ? remaining.filter((task) => task.kind !== "subagent") : remaining;
   return {
-    waitingStrip: agents.length ? <WaitingStrip {...input} tasks={agents} /> : null,
+    waitingStrip: waiting ? input : null,
     userAction: backgroundWorkNowItem(
-      { ...input, tasks: forUser, showStop: agents.length === 0 && background.length === 0 },
+      { ...input, tasks: forUser, showStop: !waiting && background.length === 0 },
       true,
       resolve,
     ),
     background: backgroundWorkNowItem(
-      { ...input, tasks: background, showStop: agents.length === 0 },
+      { ...input, tasks: background, showStop: !waiting },
       false,
       resolve,
     ),
@@ -288,7 +288,9 @@ interface BackgroundWorkNowInput {
   ) => void;
 }
 
-function BackgroundStop(input: BackgroundWorkNowInput) {
+function BackgroundStop(
+  input: Pick<BackgroundWorkNowInput, "stopDisabled" | "stopping" | "onStop">,
+) {
   return (
     <InlineButton disabled={input.stopDisabled} onClick={() => void input.onStop()}>
       {input.stopping ? <T>Stopping...</T> : <T context="verb, stops background work">Stop</T>}
@@ -296,27 +298,37 @@ function BackgroundStop(input: BackgroundWorkNowInput) {
   );
 }
 
-function WaitingStrip(input: BackgroundWorkNowInput) {
+export function WaitingStrip(
+  input: Omit<BackgroundWorkNowInput, "threadId" | "locale" | "runIsLive">,
+) {
   const gt = useGT();
   const m = useMessages();
   const trigger = useSideThreadTrigger();
-  const rows = buildBackgroundSections(input.tasks, input.turnItems, false, undefined, gt);
-  const now = toServerClock(input.environmentId, useNowSecond());
-  const starts = rows.flatMap(({ agent }) =>
-    agent?.startedAt ? [DateTime.toEpochMillis(agent.startedAt)] : [],
+  const tasks = input.tasks.filter(waitsOnSubagent);
+  const rows = buildBackgroundSections(tasks, input.turnItems, false, undefined, gt).map((row) => ({
+    ...row,
+    timing: row.agent?.startedAt
+      ? {
+          status: "running" as const,
+          startedAt: DateTime.formatIso(row.agent.startedAt),
+          completedAt: null,
+        }
+      : null,
+  }));
+  const earliest = rows.reduce<(typeof rows)[number]["timing"]>(
+    (first, { timing }) =>
+      timing && (!first || timing.startedAt < first.startedAt) ? timing : first,
+    null,
   );
-  const longest = starts.length ? (now - Math.min(...starts)) / 1000 : null;
   return (
     <ComposerBanner.Attachment>
       <ComposerBanner.Root>
         <div className="max-h-[25dvh] overflow-y-auto">
-          {rows.map(({ task, agent, title, childThreadId }) => {
+          {rows.map(({ task, agent, title, childThreadId, timing }) => {
             const label = formatSubagentDisplayTitle(agent?.title || title);
             const remote = agent?.remoteChild;
             const id = childThreadId ?? remote?.threadId;
-            const elapsed = agent?.startedAt
-              ? (now - DateTime.toEpochMillis(agent.startedAt)) / 1000
-              : null;
+
             return (
               <ThreadDetailsControl
                 key={task.taskId}
@@ -344,8 +356,8 @@ function WaitingStrip(input: BackgroundWorkNowInput) {
                 <span dir="auto" className="min-w-0 flex-1 truncate text-foreground">
                   {label}
                 </span>
-                {elapsed !== null ? (
-                  <span className="tabular-nums">{formatElapsedSeconds(elapsed, m)}</span>
+                {timing ? (
+                  <AgentElapsed environmentId={input.environmentId} agent={timing} />
                 ) : null}
               </ThreadDetailsControl>
             );
@@ -354,7 +366,12 @@ function WaitingStrip(input: BackgroundWorkNowInput) {
         <div className="mx-1.5 mt-1 flex items-center gap-2 border-t border-border pt-1.5 pb-0.5 text-muted-foreground">
           <span className="mx-auto">
             {waitingOnSubagentsLabel(rows.length, m)}
-            {longest !== null ? ` · ${formatCompactElapsedSeconds(longest, m)}` : null}
+            {earliest ? (
+              <>
+                {" · "}
+                <AgentElapsed environmentId={input.environmentId} agent={earliest} compact />
+              </>
+            ) : null}
           </span>
           <BackgroundStop {...input} />
         </div>

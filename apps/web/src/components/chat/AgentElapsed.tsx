@@ -10,7 +10,7 @@ import { msg, useMessages } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";
 import { tickTextContent } from "~/lib/tickTextContent";
 
-export function formatElapsedSeconds(totalSeconds: number, resolve: MessageResolver): string {
+function formatElapsedSeconds(totalSeconds: number, resolve: MessageResolver): string {
   const seconds = Math.max(0, Math.floor(totalSeconds));
   const minutes = Math.floor(seconds / 60);
   if (minutes === 0) {
@@ -31,10 +31,7 @@ export function formatElapsedSeconds(totalSeconds: number, resolve: MessageResol
   );
 }
 
-export function formatCompactElapsedSeconds(
-  totalSeconds: number,
-  resolve: MessageResolver,
-): string {
+function formatCompactElapsedSeconds(totalSeconds: number, resolve: MessageResolver): string {
   const seconds = Math.max(0, Math.floor(totalSeconds));
   if (seconds < 60) return resolve(msg({ context: "elapsed time, seconds" })`${{ seconds }}s`);
   const minutes = Math.floor(seconds / 60);

@@ -3034,6 +3034,7 @@ export default function ChatView(props: ChatViewProps) {
     attentionNow,
     workNow,
     waitingStrip,
+    onStopBackgroundWork,
     childInputNow,
     goalNow,
     handleSwitchCheckoutToThread,
@@ -4851,7 +4852,11 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                                 environmentUnavailable={activeEnvironmentUnavailableState}
                                 activePendingApproval={activePendingApproval}
-                                waitingStrip={waitingStrip}
+                                waitingTasks={waitingStrip?.tasks}
+                                waitingTurnItems={waitingStrip?.turnItems}
+                                stoppingBackgroundWork={waitingStrip?.stopping ?? false}
+                                onStopBackgroundWork={onStopBackgroundWork}
+                                onOpenRelatedThread={onOpenRelatedThreadStable}
                                 pendingApprovals={pendingApprovals}
                                 onRespondToApproval={onRespondToApprovalStable}
                                 pendingUserInputs={pendingUserInputs}

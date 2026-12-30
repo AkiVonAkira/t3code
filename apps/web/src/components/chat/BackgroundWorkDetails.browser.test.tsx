@@ -1,3 +1,4 @@
+import { Profiler } from "react";
 import { ComposerSurface } from "./ComposerSurface";
 import { ComposerBanner } from "./ComposerBanner";
 import "~/index.css";
@@ -33,8 +34,8 @@ vi.mock(import("../../state/orchestration"), async (importOriginal) => {
   };
 });
 
-import { render } from "../../../test/render";
-import { backgroundWorkNowItems } from "./ThreadActivityBanners";
+import { act, fakeTimers, render } from "../../../test/render";
+import { backgroundWorkNowItems, WaitingStrip } from "./ThreadActivityBanners";
 import { ThreadNow } from "./ThreadNow";
 
 it("offers to open a subagent running in a linked environment", async () => {
@@ -102,16 +103,29 @@ it("offers to open a subagent running in a linked environment", async () => {
   await screen.getByRole("button", { name: "Hide", exact: true }).click();
   await expect.element(details).not.toBeInTheDocument();
   const waiting = work(false);
+  using _timers = fakeTimers();
+  vi.setSystemTime(new Date("2026-11-09T00:17:00Z"));
+  let renders = 0;
   expect(waiting.background).toBeNull();
   expect(waiting.userAction).toBeNull();
   await screen.rerender(
     <ComposerSurface.Shell>
       <ComposerBanner.Dock>
-        <ComposerBanner.Column>{waiting.waitingStrip}</ComposerBanner.Column>
+        <ComposerBanner.Column>
+          <Profiler id="waiting" onRender={() => renders++}>
+            <WaitingStrip {...waiting.waitingStrip!} />
+          </Profiler>
+        </ComposerBanner.Column>
       </ComposerBanner.Dock>
     </ComposerSurface.Shell>,
   );
-  await expect.element(screen.getByText(/Waiting on a subagent · /)).toBeVisible();
+  const settled = renders;
+  expect(settled).toBeGreaterThan(0);
+  expect(screen.getByText("17m", { exact: true }).element()).toBeVisible();
+  expect(screen.getByText("17m 00s").element()).toBeVisible();
+  await act(() => vi.advanceTimersByTime(3_000));
+  expect(screen.getByText("17m 03s").element()).toBeVisible();
+  expect(renders).toBe(settled);
   await screen.getByRole("button", { name: "Open subagent: Implement Anzen" }).click();
   expect(onOpenThread).toHaveBeenCalledWith("remote-child", "boat");
   await screen.getByRole("button", { name: "Stop", exact: true }).click();
@@ -283,14 +297,17 @@ it("keeps a single Stop for subagents and commands awaiting input", async () => 
       <ThreadNow attention={userAction} work={background} goal={null} />
       <ComposerSurface.Shell>
         <ComposerBanner.Dock>
-          <ComposerBanner.Column>{waitingStrip}</ComposerBanner.Column>
+          <ComposerBanner.Column>
+            <WaitingStrip {...waitingStrip!} />
+          </ComposerBanner.Column>
         </ComposerBanner.Dock>
       </ComposerSurface.Shell>
     </>,
   );
-  await expect.element(screen.getByText("Sign in", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("Waiting on 2 subagents", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("Check tide tables", { exact: true })).toBeVisible();
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("Waiting on you Check tide tables, Sign in");
+  await expect.element(screen.getByText("Waiting on a subagent", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Write time zone tests", { exact: true })).toBeVisible();
   await screen.getByRole("button", { name: "Stop", exact: true }).click();
   expect(onStop).toHaveBeenCalledTimes(1);
