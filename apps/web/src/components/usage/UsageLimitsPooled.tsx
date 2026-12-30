@@ -85,7 +85,7 @@ import {
   useUsagePromotions,
   type UsagePromotion,
 } from "./accountPlans";
-import { PoolForecast } from "./PoolForecast";
+import { PoolForecastChart, PoolForecastSummary } from "./PoolForecast";
 import { accountInitials, accountShortName, bankedResets } from "./limitDisplay";
 import type { LimitsLayout } from "./usagePagePreferences";
 import { useHubResets, withHubResetPresentations } from "./hubResets";
@@ -1372,7 +1372,7 @@ function QuotaDial({
         ))}
       </svg>
       <span
-        className="pointer-events-none absolute"
+        className="pointer-events-none absolute flex items-center justify-center"
         style={{ width: `${logo}cqmin`, height: `${logo}cqmin` }}
       >
         <ProviderInstanceIcon
@@ -2025,7 +2025,7 @@ function PoolSection({
         ) : null}
       </div>
       {layout === "rings" && primary && (
-        <PoolForecast window={primary} now={now} timestampFormat={timestampFormat} />
+        <PoolForecastSummary window={primary} now={now} timestampFormat={timestampFormat} />
       )}
     </div>
   );
@@ -2175,6 +2175,9 @@ function PoolSection({
                 !dense && "@min-[54rem]/board:self-start",
               )}
             >
+              {layout === "rings" && primary ? (
+                <PoolForecastChart window={primary} now={now} timestampFormat={timestampFormat} />
+              ) : null}
               {windows.map((window, index) => {
                 const prefix = prefixes[index];
                 return (
