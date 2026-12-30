@@ -94,6 +94,7 @@ function ModelEffortBars(props: { levels: ModelEffortLevels; onPick: (level: str
 
 type ModelListRowProps = {
   index: number;
+  limitLeft: number | null;
   slug: string;
   name: string;
   subProvider?: string | undefined;
@@ -340,6 +341,32 @@ function ModelListRowView(
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
+        {props.limitLeft !== null ? (
+          <span className="inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+            <svg
+              aria-hidden="true"
+              className="size-4"
+              viewBox="0 0 16 16"
+              fill="none"
+              strokeWidth="2.5"
+            >
+              <circle cx="8" cy="8" r="6" className="stroke-border" />
+              {props.limitLeft > 0 ? (
+                <circle
+                  cx="8"
+                  cy="8"
+                  r="6"
+                  pathLength="100"
+                  className={props.limitLeft < 50 ? "stroke-warning" : "stroke-info"}
+                  strokeDasharray={`${props.limitLeft} 100`}
+                  transform="rotate(-90 8 8)"
+                  strokeLinecap="round"
+                />
+              ) : null}
+            </svg>
+            {gt`${{ remaining: props.limitLeft }}% left`}
+          </span>
+        ) : null}
         {props.effortLevels && props.onPickEffort ? (
           <ModelEffortBars
             levels={props.effortLevels}

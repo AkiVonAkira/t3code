@@ -348,7 +348,16 @@ it("shows the next turn's models, traits, quota and rebound picker shortcut on h
       models,
       usageLimits: {
         checkedAt: snapshot.checkedAt,
-        windows: [{ id: "primary", label: "5h window", kind: "session", usedPercent: 9 }],
+        windows: [
+          { id: "primary", label: "5h window", kind: "session", usedPercent: 9 },
+          {
+            id: "secondary",
+            label: "Weekly",
+            kind: "weekly",
+            usedPercent: 61,
+            modelIds: ["target"],
+          },
+        ],
       },
     },
     {
@@ -409,4 +418,10 @@ it("shows the next turn's models, traits, quota and rebound picker shortcut on h
   await trigger.click();
   await expect.element(page.getByPlaceholder("Search models...")).toBeVisible();
   await expect.element(page.getByText("Next turn runs on")).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("option", { name: /GPT-5.5/ }).getByText("91% left"))
+    .toBeVisible();
+  await expect
+    .element(page.getByRole("option", { name: /GPT-5.4/ }).getByText("39% left"))
+    .toBeVisible();
 });

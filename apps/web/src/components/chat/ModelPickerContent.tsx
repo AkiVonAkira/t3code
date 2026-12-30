@@ -29,6 +29,12 @@ import {
   type RefObject,
 } from "react";
 import { ChevronRightIcon } from "lucide-react";
+import {
+  limitsNotice,
+  planUsageWindows,
+  remainingPercent,
+  windowLimitsModel,
+} from "@t3tools/shared/usageLimits";
 import { ModelListRow, ModelReorderScope } from "./ModelListRow";
 import { ModelPickerSidebar } from "./ModelPickerSidebar";
 import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnapshotRefresh";
@@ -92,6 +98,23 @@ export const ModelPickerEffortContext = createContext<{
   readonly levelsFor: (instanceId: ProviderInstanceId, model: string) => ModelEffortLevels | null;
   readonly set: (instanceId: ProviderInstanceId, model: string, level: string) => void;
 } | null>(null);
+
+function modelLimitLeft(entry: ProviderInstanceEntry | undefined, slug: string) {
+  const limits = entry?.snapshot.usageLimits;
+  if (!limits || limitsNotice(limits)) return null;
+  let left: number | null = null;
+  for (const window of planUsageWindows(entry.driverKind, limits.windows)) {
+    if (
+      (window.kind !== "session" && window.kind !== "weekly") ||
+      !windowLimitsModel(window, slug) ||
+      (window.modelIds && !window.modelIds.includes(slug)) ||
+      (window.providerIds && !window.providerIds.includes(slug.split("/")[0] ?? ""))
+    )
+      continue;
+    left = Math.min(left ?? 100, remainingPercent(window));
+  }
+  return left;
+}
 
 type ModelPickerItem = {
   slug: string;
@@ -1366,6 +1389,10 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     <ModelListRow
                       key={modelKey}
                       index={index}
+                      limitLeft={modelLimitLeft(
+                        entryByInstanceId.get(model.instanceId),
+                        model.slug,
+                      )}
                       slug={model.slug}
                       name={model.name}
                       subProvider={model.subProvider}
