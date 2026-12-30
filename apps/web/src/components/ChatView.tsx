@@ -1347,7 +1347,8 @@ export default function ChatView(props: ChatViewProps) {
     snoozedUntil: activeThreadShell?.snoozedUntil,
   });
   const timelineThreadError =
-    limitRecoveryRun !== null && visibleThreadError === serverRuntime?.lastError
+    (limitRecoveryRun !== null && visibleThreadError === serverRuntime?.lastError) ||
+    (threadErrorIsServerRuntimeError && serverRunState?.runtimeErrorInTimeline)
       ? null
       : visibleThreadError;
 

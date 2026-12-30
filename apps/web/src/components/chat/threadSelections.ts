@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
 import type {
   ThreadStructure,
@@ -25,6 +26,19 @@ import { hasThreadStartCheckpoint } from "../ChatView.logic";
 
 type Rows = ReadonlyArray<ThreadStructureVisibleTurnItem>;
 
+export function hasVisibleRuntimeError(rows: Rows, source: string | null | undefined) {
+  return (
+    source != null &&
+    rows.some(
+      ({ item }) =>
+        item.type === "error" &&
+        item.status === "failed" &&
+        source ===
+          `${item.id}@${item.completedAt === null ? "" : DateTime.formatIso(item.completedAt)}`,
+    )
+  );
+}
+
 function deriveRunState(structure: ThreadStructure | null, providers: ProviderDrivers | undefined) {
   if (structure === null) return null;
   const runtime = deriveThreadStructureRuntime(structure);
@@ -32,6 +46,10 @@ function deriveRunState(structure: ThreadStructure | null, providers: ProviderDr
     latestRun: deriveLatestThreadRun(structure),
     activityRun: deriveThreadActivityRun(structure, providers),
     runtime,
+    runtimeErrorInTimeline: hasVisibleRuntimeError(
+      structure.visibleTurnItems,
+      runtime?.lastErrorSource,
+    ),
     runlessWorkStartedAt: deriveRunlessWorkStartedAt(structure),
     providerSubagentStatus: deriveProviderSubagentStatus(structure),
     resumableRunId: deriveResumableRunId(structure, runtime),

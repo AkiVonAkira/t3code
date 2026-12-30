@@ -1,3 +1,4 @@
+import { hasVisibleRuntimeError } from "./threadSelections";
 import {
   ThreadId,
   CheckpointRef,
@@ -3763,6 +3764,11 @@ describe("failed turn transcript", () => {
           },
         },
       ];
+      expect(hasVisibleRuntimeError(items, "failure@2026-09-20T12:00:00.000Z")).toBe(true);
+      expect(hasVisibleRuntimeError(items, "failure@2026-09-20T12:01:00.000Z")).toBe(false);
+      expect(hasVisibleRuntimeError(items.slice(0, -1), "failure@2026-09-20T12:00:00.000Z")).toBe(
+        false,
+      );
       const timelineEntries = deriveTimelineEntriesFromVisibleTurnItems({
         visibleTurnItems: items,
         optimisticMessages: [],
