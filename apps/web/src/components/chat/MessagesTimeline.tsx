@@ -25,7 +25,6 @@ import { ThreadFindTimelineContext } from "./ThreadFindProvider";
 import { MarkdownFindContext } from "./markdownFindContext";
 import { ChatCanvasTimelineContext } from "./ChatCanvasContext";
 import { WorkLogBlock, WorkLogRow } from "./WorkLog";
-import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import {
   type EnvironmentId,
@@ -57,7 +56,6 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 
 const NOOP_USE_ARTIFACT_TEMPLATE = () => {};
 const EMPTY_PENDING_APPROVALS: ReadonlyArray<PendingApproval> = [];
-const EMPTY_RESPONDING_REQUEST_IDS: TimelineRowSharedState["respondingRequestIds"] = [];
 
 const NOOP_OPEN_ATTACHMENT = (_attachment: ChatFileAttachment) => {};
 
@@ -289,10 +287,6 @@ export interface MessagesTimelineHistoryControls {
 
 interface MessagesTimelineProps {
   pendingApprovals?: ReadonlyArray<PendingApproval>;
-  heldApprovalRequestIds?: ReadonlySet<string> | undefined;
-  respondingRequestIds?: TimelineRowSharedState["respondingRequestIds"];
-  canOperateThread?: boolean;
-  onRespondToApproval?: TimelineRowSharedState["onRespondToApproval"];
   citationRequest?: AssistantCitationRequest | null;
   citationHistory?: CitedHistory;
   onCiteAssistantText?: (
@@ -477,10 +471,6 @@ export function MessagesTimeline({
 
 const ConversationTimeline = memo(function ConversationTimeline({
   pendingApprovals = EMPTY_PENDING_APPROVALS,
-  heldApprovalRequestIds,
-  respondingRequestIds = EMPTY_RESPONDING_REQUEST_IDS,
-  canOperateThread = false,
-  onRespondToApproval,
   citationRequest = null,
   citationHistory = CITED_HISTORY_LOADING,
   onCiteAssistantText,
@@ -821,11 +811,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       ? new Set(paintedExpandedAttemptIds).add(activeFindAttemptId)
       : paintedExpandedAttemptIds;
 
-  const isVisiblePendingApproval = (approval: PendingApproval) =>
-    !heldApprovalRequestIds?.has(approval.requestId);
-  const pendingApprovalRequestIds = new Set(
-    pendingApprovals.filter(isVisiblePendingApproval).map((approval) => approval.requestId),
-  );
+  const pendingApprovalRequestIds = new Set(pendingApprovals.map((approval) => approval.requestId));
   // The finished run the loaded history starts inside. A folded run's anchor is its start.
   const firstWork = timelineEntries.find((entry) => timelineEntryRunId(entry) !== null);
   const cutOffRunId =
@@ -931,19 +917,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
               .then(() => toastReadAloudError(id, gt`Could not read aloud`));
           },
         };
-  const matchedApprovalRequestIds = new Set<string>();
-  for (const row of pendingApprovalRequestIds.size > 0 ? rows : []) {
-    const entries =
-      row.kind === "work" ? row.groupedEntries : row.kind === "work-live" ? [row.entry] : [];
-    for (const entry of entries) {
-      const item = entry.projectedItem?.item;
-      if (item?.type === "approval_request") matchedApprovalRequestIds.add(item.requestId);
-    }
-  }
-  const unmatchedPendingApprovals = pendingApprovals.filter(
-    (approval) =>
-      isVisiblePendingApproval(approval) && !matchedApprovalRequestIds.has(approval.requestId),
-  );
   // Run status/timestamps change per stream event; keep them out of shared row context.
   const runs = useStableHandoffRuns(runsProp);
   const minimapItems = deriveTimelineMinimapItems(rows);
@@ -955,7 +928,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
     restoringThreadPosition && restoreRowIndex >= 0 ? { indices: [restoreRowIndex] } : undefined;
   const empty =
     rows.length === 0 &&
-    unmatchedPendingApprovals.length === 0 &&
     !isWorking &&
     parentThreadLink === null &&
     historyControls === undefined &&
@@ -1606,19 +1578,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
     };
   };
 
-  // Built from props after the last hook so the compiler can memoize the row context; a map
-  // made before a hook would rebuild it, and re-render every row, on each streamed update.
-  const pendingApprovalsByRequestId = new Map(
-    pendingApprovals
-      .filter(isVisiblePendingApproval)
-      .map((approval) => [approval.requestId, approval]),
-  );
   const sharedState: TimelineRowSharedState = {
     stale,
-    pendingApprovals: pendingApprovalsByRequestId,
-    respondingRequestIds,
-    canOperateThread,
-    onRespondToApproval,
+    hasPendingApprovals: pendingApprovals.length > 0,
     onCiteAssistantText,
     onAskAssistantTextInSideChat,
     citationRequest: readyCitationRequest,
@@ -1977,19 +1939,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
       </div>
       {gapControls(null)}
       {footer}
-      {unmatchedPendingApprovals.length > 0 ? (
-        <TimelineRowCtx value={sharedState}>
-          <div className="messages-timeline-row-frame">
-            <div className="chat-content-lane overflow-x-clip" data-timeline-root="true">
-              <WorkLogBlock>
-                {unmatchedPendingApprovals.map((approval) => (
-                  <TimelinePendingApprovalRow key={approval.requestId} approval={approval} />
-                ))}
-              </WorkLogBlock>
-            </div>
-          </div>
-        </TimelineRowCtx>
-      ) : null}
     </TimelineListFooter>
   );
 

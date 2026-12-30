@@ -1,3 +1,6 @@
+import { ComposerSurface } from "./ComposerSurface";
+import { ComposerBanner } from "./ComposerBanner";
+import { ComposerPendingApprovals } from "./ComposerPendingApprovals";
 import { AudioPreview } from "../files/AudioPreview";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 import { RegistryContext } from "@effect/atom-react";
@@ -3048,6 +3051,17 @@ describe("compact reasoning math", () => {
     ).toEqual(expected);
   });
 });
+function ApprovalDock(props: ComponentProps<typeof ComposerPendingApprovals>) {
+  return (
+    <ComposerSurface.Shell>
+      <ComposerBanner.Dock>
+        <ComposerBanner.Column>
+          <ComposerPendingApprovals {...props} />
+        </ComposerBanner.Column>
+      </ComposerBanner.Dock>
+    </ComposerSurface.Shell>
+  );
+}
 
 it("shows an approval's characters that a screen would not draw, and the beginning and end of one too long to show", async () => {
   setup();
@@ -3060,9 +3074,10 @@ it("shows an approval's characters that a screen would not draw, and the beginni
     responseCapability: "live",
   });
   await using screen = await renderElement(
-    <MessagesTimeline
-      {...baseProps()}
-      timelineEntries={[]}
+    <ApprovalDock
+      environmentId={ENVIRONMENT_ID}
+      heldRequestIds={new Set()}
+      respondingRequestIds={[]}
       pendingApprovals={[
         approval("named", "echo one\rtwo\r\nthree\u001b[2K\b ‮ruof‬ five​"),
         approval("long", `echo first${"\n".repeat(40)}echo last`),
@@ -3155,9 +3170,10 @@ it("shows T3 Code's push hooks approval as its own question and another server's
   ];
   const onRespondToApproval = vi.fn(async () => {});
   await using screen = await renderElement(
-    <MessagesTimeline
-      {...baseProps()}
-      timelineEntries={[]}
+    <ApprovalDock
+      environmentId={ENVIRONMENT_ID}
+      heldRequestIds={new Set()}
+      respondingRequestIds={[]}
       pendingApprovals={approvals}
       canOperateThread
       onRespondToApproval={onRespondToApproval}
@@ -3260,17 +3276,34 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
     });
   const props = baseProps();
   const onRespondToApproval = vi.fn(async () => {});
-  const ui = (overrides: Partial<TimelineProps> = {}) => (
-    <MessagesTimeline
-      {...props}
-      timelineEntries={entries()}
-      pendingApprovals={approvals}
-      canOperateThread
-      onRespondToApproval={onRespondToApproval}
-      isWorking
-      runningRunId={fixture.runId}
-      {...overrides}
-    />
+  const ui = ({
+    heldApprovalRequestIds = new Set<string>(),
+    respondingRequestIds = [],
+    canOperateThread = true,
+    ...overrides
+  }: Partial<TimelineProps> & {
+    heldApprovalRequestIds?: ReadonlySet<string>;
+    respondingRequestIds?: RuntimeRequestId[];
+    canOperateThread?: boolean;
+  } = {}) => (
+    <>
+      <MessagesTimeline
+        {...props}
+        timelineEntries={entries()}
+        pendingApprovals={approvals}
+        isWorking
+        runningRunId={fixture.runId}
+        {...overrides}
+      />
+      <ApprovalDock
+        environmentId={ENVIRONMENT_ID}
+        pendingApprovals={overrides.pendingApprovals ?? approvals}
+        heldRequestIds={heldApprovalRequestIds}
+        respondingRequestIds={respondingRequestIds}
+        canOperateThread={canOperateThread}
+        onRespondToApproval={onRespondToApproval}
+      />
+    </>
   );
   await using screen = await renderElement(ui());
   await expect.element(screen.getByRole("group", { name: "Command approval" })).toBeVisible();
@@ -3278,6 +3311,11 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
     .element(screen.getByRole("group", { name: "App permission approval" }))
     .toBeVisible();
   await expect.element(screen.getByText(approvals[0]!.detail!, { exact: true })).toBeVisible();
+  await click(screen.button("Command approval"));
+  await expect
+    .element(screen.getByRole("button", { name: "Approve", exact: true }))
+    .not.toBeInTheDocument();
+  await click(screen.button("Command approval"));
   await expect.element(screen.getByText("Needs permission to run the command")).toBeVisible();
   await vi.waitFor(() => {
     expect(
@@ -3292,11 +3330,11 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
   await click(screen.button("Why am I being asked this?"));
   await expect.element(page.getByText(/an ask rule in the agent's own settings/)).toBeVisible();
   await click(screen.button("Why am I being asked this?"));
-  await click(screen.buttons("More approval options")[1]!);
+  await page.elementLocator(screen.buttons("More approval options")[1]!).click();
   await expect.element(page.getByRole("menuitem", { name: "Always allow Safari" })).toBeVisible();
   await page.getByRole("menuitem", { name: "Always allow Safari" }).click();
   expect(onRespondToApproval).toHaveBeenLastCalledWith(appRequest, "acceptAlways");
-  await click(screen.buttons("More approval options")[0]!);
+  await page.elementLocator(screen.buttons("More approval options")[0]!).click();
   await expect.element(page.getByRole("menuitem", { name: "Cancel", exact: true })).toBeVisible();
   await page.getByRole("menuitem", { name: "Always allow this session" }).click();
   expect(onRespondToApproval).toHaveBeenLastCalledWith(commandRequest, "acceptForSession");
