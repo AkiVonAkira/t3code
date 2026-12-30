@@ -1,24 +1,11 @@
 import type { TimestampFormat } from "@t3tools/contracts/settings";
-import { elapsedShare, type LimitPoolWindow } from "@t3tools/shared/usageLimits";
+import type { LimitPoolWindow } from "@t3tools/shared/usageLimits";
 import { T, Var, useGT } from "gt-react";
 import { useMemo } from "react";
 import { ditherArea } from "~/lib/dither";
 import { formatShortTimestamp } from "~/timestampFormat";
 
-function projectedSpend(window: LimitPoolWindow, now: number, until: number) {
-  let elapsedMs = 0;
-  let spent = 0;
-  for (const member of window.members) {
-    const reading = member.window;
-    const elapsed = elapsedShare(reading, now);
-    if (member.unlimited || elapsed === null || elapsed >= 1 || !reading.windowDurationMins)
-      return null;
-    const share = window.shares.get(member.account.key)!;
-    elapsedMs += share * elapsed * reading.windowDurationMins * 60_000;
-    spent += share * reading.usedPercent;
-  }
-  return elapsedMs > 0 ? (spent * (until - now)) / elapsedMs : null;
-}
+import { projectedSpend } from "./poolForecast.logic";
 
 export function PoolForecast({
   window,
