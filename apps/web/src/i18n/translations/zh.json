@@ -12464,5 +12464,6 @@
   "100f72f261e6365c": ["侧聊，", ["runningSideChats"], " 个运行中"],
   "8c9b0f11ce5166d6": ["已完成，", ["agents", "plural", { "other": [["agents"], " 个智能体"] }]],
   "efa17725710dbf61": ["已完成，", ["chats", "plural", { "other": [["chats"], " 个聊天"] }]],
-  "9c05d01de478c472": ["已完成，", ["agents", "plural", { "other": [["agents"], " 个智能体"] }], "和 ", ["chats", "plural", { "other": [["chats"], " 个聊天"] }]]
+  "9c05d01de478c472": ["已完成，", ["agents", "plural", { "other": [["agents"], " 个智能体"] }], "和 ", ["chats", "plural", { "other": [["chats"], " 个聊天"] }]],
+  "05360c9261b8ff49": "历史数据不足，暂无法预测"
 }

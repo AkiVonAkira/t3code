@@ -1,5 +1,9 @@
 import { elapsedShare, type LimitPoolWindow } from "@t3tools/shared/usageLimits";
 
+// A fresh window extrapolated from one busy hour swings wildly, so a rate needs this much history.
+const MIN_FORECAST_HISTORY_MS = 12 * 3_600_000;
+const MIN_FORECAST_HISTORY_SHARE = 0.05;
+
 export function projectedSpend(window: LimitPoolWindow, now: number, until: number) {
   let rate = 0;
   for (const member of window.members) {
@@ -8,9 +12,11 @@ export function projectedSpend(window: LimitPoolWindow, now: number, until: numb
     if (member.unlimited || elapsed === null || elapsed >= 1 || !reading.windowDurationMins)
       return null;
     if (reading.usedPercent === 0) continue;
-    if (elapsed === 0) return null;
+    const windowMs = reading.windowDurationMins * 60_000;
+    const elapsedMs = elapsed * windowMs;
+    if (elapsedMs < Math.min(MIN_FORECAST_HISTORY_MS, MIN_FORECAST_HISTORY_SHARE * windowMs))
+      return null;
     const share = window.shares.get(member.account.key)!;
-    const elapsedMs = elapsed * reading.windowDurationMins * 60_000;
     rate += (share * reading.usedPercent) / elapsedMs;
   }
   return rate * (until - now);

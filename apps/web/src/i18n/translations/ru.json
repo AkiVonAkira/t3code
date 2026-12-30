@@ -14211,5 +14211,6 @@
   "100f72f261e6365c": ["Боковые чаты, выполняется: ", ["runningSideChats"]],
   "8c9b0f11ce5166d6": ["Завершено: ", ["agents", "plural", { "few": [["agents"], " агента"], "many": [["agents"], " агентов"], "one": [["agents"], " агент"], "other": [["agents"], " агента"] }]],
   "efa17725710dbf61": ["Завершено: ", ["chats", "plural", { "few": [["chats"], " чата"], "many": [["chats"], " чатов"], "one": [["chats"], " чат"], "other": [["chats"], " чата"] }]],
-  "9c05d01de478c472": ["Завершено: ", ["agents", "plural", { "few": [["agents"], " агента"], "many": [["agents"], " агентов"], "one": [["agents"], " агент"], "other": [["agents"], " агента"] }], " и ", ["chats", "plural", { "few": [["chats"], " чата"], "many": [["chats"], " чатов"], "one": [["chats"], " чат"], "other": [["chats"], " чата"] }]]
+  "9c05d01de478c472": ["Завершено: ", ["agents", "plural", { "few": [["agents"], " агента"], "many": [["agents"], " агентов"], "one": [["agents"], " агент"], "other": [["agents"], " агента"] }], " и ", ["chats", "plural", { "few": [["chats"], " чата"], "many": [["chats"], " чатов"], "one": [["chats"], " чат"], "other": [["chats"], " чата"] }]],
+  "05360c9261b8ff49": "Пока мало истории для прогноза"
 }

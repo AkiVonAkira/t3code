@@ -13527,5 +13527,6 @@
   "100f72f261e6365c": ["サイドチャット、", ["runningSideChats"], " 件実行中"],
   "8c9b0f11ce5166d6": ["完了、", ["agents", "plural", { "other": ["エージェント ", ["agents"], " 件"] }]],
   "efa17725710dbf61": ["完了、", ["chats", "plural", { "other": ["チャット ", ["chats"], " 件"] }]],
-  "9c05d01de478c472": ["完了、", ["agents", "plural", { "other": ["エージェント ", ["agents"], " 件"] }], "と", ["chats", "plural", { "other": ["チャット ", ["chats"], " 件"] }]]
+  "9c05d01de478c472": ["完了、", ["agents", "plural", { "other": ["エージェント ", ["agents"], " 件"] }], "と", ["chats", "plural", { "other": ["チャット ", ["chats"], " 件"] }]],
+  "05360c9261b8ff49": "予測にはまだ履歴が足りません"
 }

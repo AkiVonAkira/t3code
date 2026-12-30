@@ -49,6 +49,16 @@ it.each([
   },
 );
 
+it("waits until a weekly window has 5% of its length behind it before forecasting", () => {
+  const spend = (elapsed: number) => {
+    const [pool] = collectLimitPools([weekly("Max", elapsed, 20)], now);
+    return projectedSpend(pool!.windows[0]!, now, now + day);
+  };
+  // 5% of a week is 8.4 hours: two hours at 20% would forecast 240% a day.
+  expect(spend(2 * hour)).toBeNull();
+  expect(spend(9 * hour)).toBeCloseTo((20 / (9 * hour)) * day);
+});
+
 const iso = (ticks: ReadonlyArray<{ at: number }>) =>
   ticks.map(({ at }) => new Date(at).toISOString());
 

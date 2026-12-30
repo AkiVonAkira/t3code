@@ -1333,7 +1333,7 @@ function QuotaDial({
       aria-hidden
       className={cn(
         "relative grid min-h-0 min-w-0 place-items-center [container-type:size]",
-        !dense && "@min-[54rem]/board:min-h-40 @min-[54rem]/board:w-full",
+        !dense && "@min-[54rem]/board:h-48 @min-[54rem]/board:w-full",
       )}
     >
       <svg viewBox="0 0 200 200" className="absolute size-full" fill="none">
@@ -2347,7 +2347,7 @@ export function UsageLimitsPooled({
                 layout === "gauges" && "content-start",
               )
             : layout === "rings"
-              ? "flex flex-wrap items-stretch @min-[54rem]/board:grid @min-[54rem]/board:grid-flow-col @min-[54rem]/board:auto-cols-fr @min-[54rem]/board:grid-rows-[auto_1fr_auto_auto] @min-[54rem]/board:gap-x-3"
+              ? "flex flex-wrap items-stretch @min-[54rem]/board:grid @min-[54rem]/board:grid-flow-col @min-[54rem]/board:auto-cols-fr @min-[54rem]/board:grid-rows-[auto_auto_1fr_auto] @min-[54rem]/board:gap-x-3"
               : "grid grid-cols-1 gap-x-4 sm:grid-cols-[minmax(10rem,max-content)_minmax(0,1fr)_auto]",
           layout === "list" &&
             dense &&

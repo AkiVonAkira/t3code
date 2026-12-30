@@ -13451,5 +13451,6 @@
   "100f72f261e6365c": ["Chats laterales, ", ["runningSideChats"], " en curso"],
   "8c9b0f11ce5166d6": ["Terminados, ", ["agents", "plural", { "one": [["agents"], " agente"], "other": [["agents"], " agentes"] }]],
   "efa17725710dbf61": ["Terminados, ", ["chats", "plural", { "one": [["chats"], " chat"], "other": [["chats"], " chats"] }]],
-  "9c05d01de478c472": ["Terminados, ", ["agents", "plural", { "one": [["agents"], " agente"], "other": [["agents"], " agentes"] }], " y ", ["chats", "plural", { "one": [["chats"], " chat"], "other": [["chats"], " chats"] }]]
+  "9c05d01de478c472": ["Terminados, ", ["agents", "plural", { "one": [["agents"], " agente"], "other": [["agents"], " agentes"] }], " y ", ["chats", "plural", { "one": [["chats"], " chat"], "other": [["chats"], " chats"] }]],
+  "05360c9261b8ff49": "Aún no hay historial suficiente para pronosticar"
 }

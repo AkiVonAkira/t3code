@@ -12903,5 +12903,6 @@
   "100f72f261e6365c": ["Side chats, ", ["runningSideChats"], " running"],
   "8c9b0f11ce5166d6": ["Finished, ", ["agents", "plural", { "one": [["agents"], " agent"], "other": [["agents"], " agents"] }]],
   "efa17725710dbf61": ["Finished, ", ["chats", "plural", { "one": [["chats"], " chat"], "other": [["chats"], " chats"] }]],
-  "9c05d01de478c472": ["Finished, ", ["agents", "plural", { "one": [["agents"], " agent"], "other": [["agents"], " agents"] }], " and ", ["chats", "plural", { "one": [["chats"], " chat"], "other": [["chats"], " chats"] }]]
+  "9c05d01de478c472": ["Finished, ", ["agents", "plural", { "one": [["agents"], " agent"], "other": [["agents"], " agents"] }], " and ", ["chats", "plural", { "one": [["chats"], " chat"], "other": [["chats"], " chats"] }]],
+  "05360c9261b8ff49": "Not enough history to forecast yet"
 }

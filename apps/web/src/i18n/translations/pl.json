@@ -14329,5 +14329,6 @@
   "100f72f261e6365c": ["Czaty boczne, ", ["runningSideChats"], " w toku"],
   "8c9b0f11ce5166d6": ["Zakończone, ", ["agents", "plural", { "few": [["agents"], " agentów"], "many": [["agents"], " agentów"], "one": [["agents"], " agent"], "other": [["agents"], " agenta"] }]],
   "efa17725710dbf61": ["Zakończone, ", ["chats", "plural", { "few": [["chats"], " czaty"], "many": [["chats"], " czatów"], "one": [["chats"], " czat"], "other": [["chats"], " czatu"] }]],
-  "9c05d01de478c472": ["Zakończone, ", ["agents", "plural", { "few": [["agents"], " agentów"], "many": [["agents"], " agentów"], "one": [["agents"], " agent"], "other": [["agents"], " agenta"] }], " i ", ["chats", "plural", { "few": [["chats"], " czaty"], "many": [["chats"], " czatów"], "one": [["chats"], " czat"], "other": [["chats"], " czatu"] }]]
+  "9c05d01de478c472": ["Zakończone, ", ["agents", "plural", { "few": [["agents"], " agentów"], "many": [["agents"], " agentów"], "one": [["agents"], " agent"], "other": [["agents"], " agenta"] }], " i ", ["chats", "plural", { "few": [["chats"], " czaty"], "many": [["chats"], " czatów"], "one": [["chats"], " czat"], "other": [["chats"], " czatu"] }]],
+  "05360c9261b8ff49": "Za mało historii, by prognozować"
 }

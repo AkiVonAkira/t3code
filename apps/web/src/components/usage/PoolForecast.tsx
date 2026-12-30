@@ -69,7 +69,7 @@ export function PoolForecastChart({
   timestampFormat,
   color,
 }: ForecastProps & { readonly color: string }) {
-  const { left, refill, spend } = forecast(window, now);
+  const { left, refill, spend, runsOut } = forecast(window, now);
   const { weekday, time } = stamps(timestampFormat);
   const [chart, setChart] = useState<SVGSVGElement | null>(null);
   const [width, setWidth] = useState(291);
@@ -80,11 +80,23 @@ export function PoolForecastChart({
     measure();
     return observeResize(chart, measure);
   }, [chart]);
-  if (spend === null || !refill) return null;
+  if (!refill || left <= 0) return null;
+  // Same height as the chart, so the bars below line up with the cards that have one.
+  if (spend === null) {
+    return (
+      <div className="grid h-25 place-items-center text-2xs text-muted-foreground">
+        <T>Not enough history to forecast yet</T>
+      </div>
+    );
+  }
+  // A pool that runs out before its refill would fall to zero in the first pixels of a long axis,
+  // so the axis ends a little after it runs out.
+  const end = runsOut === null ? refill : Math.min(refill, now + (runsOut - now) * 1.25);
+  const shownSpend = (spend * (end - now)) / (refill - now);
   const label = (at: number, daily: boolean) => (daily ? weekday.format(at) : time(at));
   const { daily, ticks } = forecastTicks({
     now,
-    until: refill,
+    until: end,
     width,
     labelWidth: (at, isDaily) => label(at, isDaily).length * LABEL_CHAR_WIDTH,
     timeZone: weekday.resolvedOptions().timeZone,
@@ -97,7 +109,12 @@ export function PoolForecastChart({
       className="block h-25 w-full text-xs text-muted-foreground tabular-nums"
       fontSize="9"
     >
-      <ForecastArea left={left} spend={spend} columns={Math.floor(width / CELL)} color={color} />
+      <ForecastArea
+        left={left}
+        spend={shownSpend}
+        columns={Math.floor(width / CELL)}
+        color={color}
+      />
       <line
         x1=".5"
         x2=".5"

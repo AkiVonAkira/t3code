@@ -12691,5 +12691,6 @@
   "100f72f261e6365c": ["사이드 채팅, ", ["runningSideChats"], "개 실행 중"],
   "8c9b0f11ce5166d6": ["완료, ", ["agents", "plural", { "other": ["에이전트 ", ["agents"], "개"] }]],
   "efa17725710dbf61": ["완료, ", ["chats", "plural", { "other": ["채팅 ", ["chats"], "개"] }]],
-  "9c05d01de478c472": ["완료, ", ["agents", "plural", { "other": ["에이전트 ", ["agents"], "개"] }], ", ", ["chats", "plural", { "other": ["채팅 ", ["chats"], "개"] }]]
+  "9c05d01de478c472": ["완료, ", ["agents", "plural", { "other": ["에이전트 ", ["agents"], "개"] }], ", ", ["chats", "plural", { "other": ["채팅 ", ["chats"], "개"] }]],
+  "05360c9261b8ff49": "예측하기에는 아직 기록이 부족합니다"
 }
