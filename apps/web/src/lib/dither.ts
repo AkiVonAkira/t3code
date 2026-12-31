@@ -34,16 +34,53 @@ export function ditherPath(
   return parts.join("");
 }
 
-/** The empty part of a bar: cells past `fill` (0 to 1) lit at `trackDensity`. */
-export function ditherBarTrack(
-  cols: number,
-  rows: number,
+/**
+ * How dense the dots after a fill are, from `t` 0 right after the fill to 1 at the end of the
+ * stretch. Bars, rings and the side panel all use it, so they read as one pattern.
+ */
+export function ditherFade(t: number): number {
+  return 0.8 - 0.6 * Math.min(1, Math.max(0, t));
+}
+
+/** A `cols` by `rows` stretch of dots, dense at its start (x = 0) and thinning toward its end. */
+export function ditherFadeBar(cols: number, rows: number, cell: number): string {
+  return ditherPath(cols, rows, cell, (x) => ditherFade((x + 0.5) / cols));
+}
+
+/**
+ * Dots along a ring of radius `r` and band `width` around (c, c), on the same straight grid as a
+ * bar. Turns run clockwise from the top (0 to 1); cells from `from` to `to` are lit, and the fade
+ * runs from `fadeFrom` to `to`. Cells reach a little past the band, for a clip to round them off.
+ */
+export function ditherArc(
+  c: number,
+  r: number,
+  width: number,
   cell: number,
-  fill: number,
-  trackDensity = 0.22,
+  from: number,
+  to: number,
+  fadeFrom = from,
 ): string {
-  const filled = Math.round(cols * Math.min(1, Math.max(0, fill)));
-  return ditherPath(cols, rows, cell, (x) => (x < filled ? 0 : trackDensity));
+  const reach = width / 2 + cell;
+  const first = Math.max(0, Math.floor((c - r - reach) / cell));
+  const last = Math.ceil((c + r + reach) / cell);
+  const parts: string[] = [];
+  for (let y = first; y < last; y++) {
+    for (let x = first; x < last; x++) {
+      const dx = (x + 0.5) * cell - c;
+      const dy = (y + 0.5) * cell - c;
+      if (Math.abs(Math.hypot(dx, dy) - r) > reach) continue;
+      let turn = Math.atan2(dx, -dy) / (2 * Math.PI);
+      if (turn < 0) turn += 1;
+      if (turn - 1 >= from) turn -= 1;
+      else if (turn < from) turn += 1;
+      if (turn >= to) continue;
+      if (ditherLit(x, y, ditherFade((turn - fadeFrom) / (to - fadeFrom)))) {
+        parts.push(cellPath(x, y, cell));
+      }
+    }
+  }
+  return parts.join("");
 }
 
 export interface DitherAreaPaths {

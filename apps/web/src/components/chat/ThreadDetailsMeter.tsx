@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { ditherBarTrack } from "../../lib/dither";
+import { ditherFadeBar } from "../../lib/dither";
 import { cn } from "../../lib/utils";
 
 export type UsageTone = "error" | "warning" | null;
@@ -12,7 +12,7 @@ const ROWS = 4;
 const trackPaths: string[] = [];
 /** The bar has only `COLUMNS + 1` drawings, so every bar shares them. */
 function trackPath(filled: number) {
-  return (trackPaths[filled] ??= ditherBarTrack(COLUMNS, ROWS, CELL, filled / COLUMNS));
+  return (trackPaths[filled] ??= ditherFadeBar(COLUMNS - filled, ROWS, CELL));
 }
 
 function ThreadDetailsBar({
@@ -39,7 +39,12 @@ function ThreadDetailsBar({
         tone === "error" ? "text-error" : tone === "warning" ? "text-warning" : "text-primary",
       )}
     >
-      <path d={trackPath(filled)} fill="currentColor" opacity={0.55} />
+      <path
+        d={trackPath(filled)}
+        transform={`translate(${filled * CELL} 0)`}
+        fill="currentColor"
+        opacity={0.45}
+      />
       {filled > 0 ? (
         <rect width={filled * CELL} height={height} rx={1} fill="currentColor" />
       ) : null}

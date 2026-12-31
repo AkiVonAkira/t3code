@@ -38,23 +38,25 @@ export function PoolForecastSummary({ window, now, timestampFormat }: ForecastPr
   const { left, refill, runsOut } = forecast(window, now);
   const { stamp } = stamps(timestampFormat);
   return (
-    <div className="mt-1.5 text-xs text-muted-foreground tabular-nums">
-      <div className="mb-0.5">
+    <div className="@container/summary mt-1.5 flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
+      <div className="shrink-0 whitespace-nowrap">
         <T context="remaining quota in a provider limit window">
-          <strong className="text-3xl leading-9 font-semibold tracking-tight text-foreground">
+          <strong className="text-3xl leading-9 font-semibold tracking-tight text-foreground @max-[20rem]/summary:text-2xl">
             <Var>{left}</Var>%
           </strong>{" "}
           left
         </T>
       </div>
-      {refill ? (
-        <div className={runsOut ? "text-warning-foreground" : undefined}>
-          {runsOut ? gt`Runs out ${{ time: stamp(runsOut) }}` + " · " : null}
-          {gt`${{ label: window.label }} refill ${{ time: stamp(refill) }}`}
-        </div>
-      ) : (
-        <span>{window.label}</span>
-      )}
+      <div className="ms-auto flex min-w-0 flex-col items-end text-end leading-snug whitespace-nowrap *:max-w-full *:truncate @max-[20rem]/summary:text-2xs">
+        {refill && runsOut ? (
+          <span className="text-warning-foreground">
+            {gt`Runs out ${{ time: stamp(runsOut) }}`}
+          </span>
+        ) : null}
+        <span>
+          {refill ? gt`${{ label: window.label }} refill ${{ time: stamp(refill) }}` : window.label}
+        </span>
+      </div>
     </div>
   );
 }

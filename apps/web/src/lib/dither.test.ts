@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ditherArea, ditherBarTrack, ditherLit, ditherPath } from "./dither";
+import { ditherArc, ditherArea, ditherFade, ditherFadeBar, ditherLit, ditherPath } from "./dither";
 
 const cells = (path: string) => (path.match(/M/g) ?? []).length;
 
@@ -18,9 +18,27 @@ describe("dither", () => {
     expect(cells(ditherPath(8, 4, 2, () => 1))).toBe(32);
   });
 
-  it("leaves the filled part of a bar track empty", () => {
-    expect(ditherBarTrack(16, 4, 2, 1)).toBe("");
-    expect(cells(ditherBarTrack(16, 4, 2, 0.5))).toBeLessThan(cells(ditherBarTrack(16, 4, 2, 0)));
+  it("thins the dots after a fill in a straight line from dense to sparse", () => {
+    expect([0, 0.5, 1].map((t) => ditherFade(t).toFixed(2))).toEqual(["0.80", "0.50", "0.20"]);
+    const bar = ditherFadeBar(32, 4, 2);
+    const columns = (from: number, to: number) =>
+      (bar.match(/M(\d+) /g) ?? []).filter((m) => {
+        const x = Number(m.slice(1, -1)) / 2;
+        return x >= from && x < to;
+      }).length;
+    expect(columns(0, 8)).toBeGreaterThan(columns(24, 32));
+    expect(columns(24, 32)).toBeGreaterThan(0);
+  });
+
+  it("lights a ring's dots only between their turns, and wraps past the top", () => {
+    const quarter = ditherArc(50, 40, 8, 2, 0, 0.25);
+    const xs = (quarter.match(/M(\d+) (\d+)/g) ?? []).map((m) => m.slice(1).split(" ").map(Number));
+    expect(xs.length).toBeGreaterThan(0);
+    expect(xs.every(([x, y]) => x! >= 48 && y! <= 52)).toBe(true);
+    const wrapped = ditherArc(50, 40, 8, 2, -0.05, 0.05);
+    const sides = (wrapped.match(/M(\d+) /g) ?? []).map((m) => Number(m.slice(1, -1)));
+    expect(sides.some((x) => x < 50)).toBe(true);
+    expect(sides.some((x) => x >= 50)).toBe(true);
   });
 
   it("puts one edge cell per non-empty column and splits the rest at the forecast", () => {

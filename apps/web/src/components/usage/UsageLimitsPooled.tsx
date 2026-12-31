@@ -55,6 +55,7 @@ import {
   use,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -63,6 +64,8 @@ import { ensureLocalApi } from "../../localApi";
 import { useLocalStorage, writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import { providerDriverOrder, sortByProviderOrder } from "../../providerOrder";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
+import { ditherArc, ditherFadeBar } from "../../lib/dither";
+import { observeResize } from "../../lib/observeResize";
 import { cn } from "../../lib/utils";
 import {
   deriveProviderInstanceEntries,
@@ -409,12 +412,54 @@ function tightestWindow(windows: readonly LimitPoolWindow[], accountKey: string)
   return lowest;
 }
 
-// A bare 45° gradient repeats every 5√2px, so some stripes rasterize thinner; a whole-pixel tile doesn't.
-function hatch(color: string): CSSProperties {
-  return {
-    backgroundImage: `repeating-linear-gradient(135deg, transparent 0 1px, ${color} 1px 2px, transparent 2px 50%)`,
-    backgroundSize: "7px 7px",
-  };
+// Dots sit on a grid of 2px cells on bars and rings alike.
+const DOT_PX = 2;
+
+const barDotPaths = new Map<string, string>();
+function barDotPath(cols: number, rows: number) {
+  const key = `${cols}:${rows}`;
+  let path = barDotPaths.get(key);
+  if (path === undefined) {
+    if (barDotPaths.size > 64) barDotPaths.clear();
+    path = ditherFadeBar(cols, rows, DOT_PX);
+    barDotPaths.set(key, path);
+  }
+  return path;
+}
+
+/** What the next reset gives back on a bar: dots dense at the fill's end, thinning toward its own. */
+function RefillDots({ width, color }: { readonly width: number; readonly color: string }) {
+  const [box, setBox] = useState<HTMLSpanElement | null>(null);
+  const [grid, setGrid] = useState("");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sizes the dot grid to the stretch's measured DOM box; an unchanged cell count keeps the same state, so nothing redraws
+  useLayoutEffect(() => {
+    if (!box) return;
+    const measure = () => {
+      const rect = box.getBoundingClientRect();
+      setGrid(`${Math.floor(rect.width / DOT_PX)}:${Math.ceil(rect.height / DOT_PX)}`);
+    };
+    measure();
+    return observeResize(box, measure);
+  }, [box]);
+  const [cols = 0, rows = 0] = grid.split(":").map(Number);
+  return (
+    <span
+      ref={setBox}
+      aria-hidden
+      className="pointer-events-none relative h-full shrink-0 overflow-hidden"
+      style={{ width: `${width}%` }}
+    >
+      {cols > 0 && rows > 0 ? (
+        <svg
+          width={cols * DOT_PX}
+          height={rows * DOT_PX}
+          className="absolute start-0 top-0 rtl:-scale-x-100"
+        >
+          <path d={barDotPath(cols, rows)} fill={color} opacity={0.45} />
+        </svg>
+      ) : null}
+    </span>
+  );
 }
 
 function accountColor(account: LimitAccount, fallback: string): string {
@@ -859,7 +904,7 @@ function windowFill(
     percent,
     nextRefill,
     filled,
-    // The hatched space after the fill is what the next reset gives back.
+    // The dotted space after the fill is what the next reset gives back.
     refill:
       pinned || showUsed || !nextRefill ? 0 : Math.min(nextRefill.restoresPercent, 100 - filled),
     pace:
@@ -996,13 +1041,7 @@ function PoolWindowLine({
             <span className="relative">+{others.length}</span>
           </SharedTooltipTrigger>
         ) : null}
-        {refill > 0 ? (
-          <span
-            aria-hidden
-            className="pointer-events-none h-full shrink-0 rounded-s-xs rounded-e-lg opacity-40"
-            style={{ width: `${refill}%`, ...hatch(color) }}
-          />
-        ) : null}
+        {refill > 0 ? <RefillDots width={refill} color={color} /> : null}
         {paceMark ? (
           <span
             aria-hidden
@@ -1184,25 +1223,28 @@ function sectorPath(
 const ACCOUNT_PIECE_LIMIT = 4;
 
 /**
- * One window as a ring in the bar's language: solid arcs for what each account has left, a
- * hatched arc for what the next reset gives back, and a notch across the ring for pace.
+ * One window as a ring in the bar's language: solid arcs for what each account has left, fading
+ * dots for what the next reset gives back, and a notch across the ring for pace.
  */
 function RingArcs({
   c,
   r,
   stroke,
+  cell,
   fill,
   color,
-  hatchId,
+  clipId,
   renderSegment,
   mergeCrowd = false,
 }: {
   readonly c: number;
   readonly r: number;
   readonly stroke: number;
+  /** View box units per dot cell, so the dots stay 2px at any size. */
+  readonly cell: number;
   readonly fill: WindowFill;
   readonly color: string;
-  readonly hatchId: string;
+  readonly clipId: string;
   readonly renderSegment?: (segment: FillSegment, path: string) => ReactNode;
   /** Past the account limit, draw one piece instead of the widest few plus the rest. */
   readonly mergeCrowd?: boolean;
@@ -1226,22 +1268,15 @@ function RingArcs({
         ]
       : visible;
   const refill = fill.refill > 0.1 ? Math.min(100 - fill.filled, fill.refill) : 0;
-  const ranges = [
-    ...grouped.map((entry, index) => ({
-      ...entry,
-      hatch: false,
-      from: grouped.slice(0, index).reduce((sum, { width }) => sum + width, 0),
-    })),
-    ...(refill > 0 ? [{ segment: null, width: refill, hatch: true, from: fill.filled }] : []),
-  ];
-  // Pieces leave a small gap between rounded ends. A ring that closes keeps its top flush so it
-  // reads as one loop, and a piece too short for two caps keeps flat ends so 1% never reads as 3%.
+  // Pieces leave a small gap between rounded ends. Only a full ring keeps its top flush so it reads
+  // as one loop, and a piece too short for two caps keeps flat ends so 1% never reads as 3%.
   const cap = (stroke / 2 / (2 * Math.PI * r)) * 100;
   const halfGap = 0.5;
-  const closed = fill.filled + refill >= 99.9;
-  const pieces = ranges.flatMap(({ segment, width, hatch, from }, index) => {
+  const closed = fill.filled >= 99.9;
+  const pieces = grouped.flatMap(({ segment, width }, index) => {
+    const from = grouped.slice(0, index).reduce((sum, entry) => sum + entry.width, 0);
     const first = index === 0;
-    const last = index === ranges.length - 1;
+    const last = index === grouped.length - 1;
     const start = from + (first ? 0 : halfGap);
     const end = from + width - (last ? 0 : halfGap);
     let roundStart = !(closed && first);
@@ -1251,28 +1286,67 @@ function RingArcs({
       roundEnd = false;
     }
     return end - start > 0.1
-      ? [{ segment, hatch, path: sectorPath(c, r, stroke, start, end, roundStart, roundEnd) }]
+      ? [
+          {
+            segment,
+            roundStart,
+            roundEnd,
+            path: sectorPath(c, r, stroke, start, end, roundStart, roundEnd),
+          },
+        ]
       : [];
   });
-  const tile = stroke / 2.5;
+  const firstPiece = pieces[0];
+  const lastPiece = pieces.at(-1);
+  // The dots start under the fill's round end, and a hairline in the card's color keeps that end clear.
+  const lead = lastPiece?.roundEnd ? cap : 0;
+  const filled = fill.filled;
+  // oxlint-disable-next-line t3code/no-manual-memo -- a ring's dots are thousands of cells; hover re-renders must not redraw them
+  const dots = useMemo(
+    () =>
+      refill > 0
+        ? ditherArc(
+            c,
+            r,
+            stroke,
+            cell,
+            (filled - lead) / 100,
+            (filled + refill) / 100,
+            filled / 100,
+          )
+        : "",
+    [c, r, stroke, cell, filled, refill, lead],
+  );
+  const hairline = cell * 0.75;
+  const hairlinePercent = (hairline / (2 * Math.PI * r)) * 100;
   return (
     <>
       <defs>
-        <pattern
-          id={hatchId}
-          width={tile}
-          height={tile}
-          patternUnits="userSpaceOnUse"
-          patternTransform="rotate(45)"
-        >
-          <rect width={tile * 0.45} height={tile} fill={color} fillOpacity=".55" />
-        </pattern>
+        <clipPath id={clipId}>
+          <path d={sectorPath(c, r, stroke, 0, 100, false, false)} />
+        </clipPath>
       </defs>
       <circle cx={c} cy={c} r={r} stroke={color} strokeWidth={stroke} opacity=".14" />
-      {pieces.map(({ segment, hatch, path }) =>
-        hatch ? (
-          <path key="refill" d={path} fill={`url(#${hatchId})`} className="pointer-events-none" />
-        ) : segment && renderSegment ? (
+      {dots ? (
+        <path d={dots} fill={color} clipPath={`url(#${clipId})`} className="pointer-events-none" />
+      ) : null}
+      {dots && firstPiece && lastPiece ? (
+        <path
+          d={sectorPath(
+            c,
+            r,
+            stroke + hairline * 2,
+            -hairlinePercent,
+            filled + hairlinePercent,
+            firstPiece.roundStart,
+            lastPiece.roundEnd,
+          )}
+          fill="var(--card)"
+          className="pointer-events-none"
+        />
+      ) : null}
+      {pieces.map(({ segment, path }) =>
+        segment && renderSegment ? (
           renderSegment(segment, path)
         ) : (
           <path key={segment?.payload.account.key ?? "others"} d={path} fill={color} />
@@ -1296,6 +1370,23 @@ function RingArcs({
   );
 }
 
+/** View box units per 2px dot cell of a square SVG `viewBox` units wide, from its drawn size. */
+function useDotCell(viewBox: number) {
+  const [svg, setSvg] = useState<SVGSVGElement | null>(null);
+  const [drawn, setDrawn] = useState(0);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the SVG's DOM size so ring dots match the bars' 2px cells; sizes snap to 4px so a resize redraws rarely
+  useLayoutEffect(() => {
+    if (!svg) return;
+    const measure = () => {
+      const rect = svg.getBoundingClientRect();
+      setDrawn(Math.round(Math.min(rect.width, rect.height) / 4) * 4);
+    };
+    measure();
+    return observeResize(svg, measure);
+  }, [svg]);
+  return [setSvg, (DOT_PX * viewBox) / (drawn > 0 ? drawn : 192)] as const;
+}
+
 /** A DOM id usable inside an SVG `url(#…)` reference. */
 function useSvgId() {
   return `ring${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
@@ -1317,12 +1408,13 @@ function QuotaDial({
   readonly onHoverWindow: (key: string | null) => void;
 }) {
   const id = useSvgId();
+  const [dialRef, dialCell] = useDotCell(200);
   // Four or more rings get thinner tracks, so the innermost one keeps room around the logo.
   const pitch = Math.min(windows.length >= 4 ? 13 : 16, 60 / windows.length);
   const stroke = pitch * (windows.length >= 4 ? 0.6 : 0.72);
   const freeRadius = 92 - windows.length * pitch;
   const logo = Math.min(23, freeRadius * 0.55);
-  // Four rings of refill hatching drown the fills, so only the tightest window keeps its band.
+  // Four rings of refill dots drown the fills, so only the tightest window keeps its band.
   const tightest = windows.reduce(
     (best, window, index) =>
       window.remainingPercent < windows[best]!.remainingPercent ? index : best,
@@ -1336,7 +1428,7 @@ function QuotaDial({
         !dense && "@min-[54rem]/board:h-48 @min-[54rem]/board:w-full",
       )}
     >
-      <svg viewBox="0 0 200 200" className="absolute size-full" fill="none">
+      <svg ref={dialRef} viewBox="0 0 200 200" className="absolute size-full" fill="none">
         <circle
           cx="100"
           cy="100"
@@ -1364,8 +1456,9 @@ function QuotaDial({
                   ? { ...fills[index]!, refill: 0 }
                   : fills[index]!
               }
+              cell={dialCell}
               color={ringColor(index)}
-              hatchId={`${id}-${index}`}
+              clipId={`${id}-${index}`}
               mergeCrowd
             />
           </g>
@@ -1418,6 +1511,7 @@ function WindowGauge({
   const gt = useGT();
   const m = useMessages();
   const id = useSvgId();
+  const [gaugeRef, gaugeCell] = useDotCell(100);
   const unlimited = window.members.length > 0 && window.members.every((member) => member.unlimited);
   const stroke = 9;
   const resetAt = window.resets.find((reset) => reset.at > now)?.at;
@@ -1438,14 +1532,20 @@ function WindowGauge({
       )}
     >
       <div className="@container/gauge relative aspect-square w-full max-w-44">
-        <svg viewBox="0 0 100 100" className="absolute inset-0 size-full" fill="none">
+        <svg
+          ref={gaugeRef}
+          viewBox="0 0 100 100"
+          className="absolute inset-0 size-full"
+          fill="none"
+        >
           <RingArcs
             c={50}
             r={50 - stroke / 2 - 3}
             stroke={stroke}
+            cell={gaugeCell}
             fill={fill}
             color={color}
-            hatchId={id}
+            clipId={id}
             renderSegment={(segment, path) => (
               <PopoverTrigger
                 key={segment.payload.account.key}
