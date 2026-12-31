@@ -1221,8 +1221,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     setSnoozeMenuOpen(nextOpen);
   };
   const showPinButton = !props.isPinned && props.pinningSupported && canOperateThread;
-  const hasStatusSlotControls =
-    props.settlementSupported || showSnoozeButton || hasUnsentDraft || showPinButton;
+  const hasStatusSlotControls = props.settlementSupported || showSnoozeButton || hasUnsentDraft;
   const jumpHintLabel = snoozeMenuOpen ? null : props.jumpLabel;
   const handlePrClick = (event: ReactMouseEvent<HTMLElement>, targetUrl?: string) => {
     const url = targetUrl ?? pr?.url ?? currentLinkedPr?.url;
@@ -1488,9 +1487,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         className="size-3 shrink-0 text-muted-foreground/65"
       />
     )
-  ) : null;
-
-  const pinButton = showPinButton ? (
+  ) : showPinButton && !sortable?.isDragging ? (
+    // An unpinned row offers its pin where a pinned row draws it, and only on hover.
     <SharedTooltipTrigger
       render={
         <button
@@ -1498,7 +1496,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           aria-label={gt`Pin thread`}
           onClick={handlePinClick}
           onPointerDown={handleActionPointerDown}
-          className="inline-flex cursor-pointer items-center rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
+          className="hidden cursor-pointer items-center rounded-sm text-muted-foreground/65 outline-none transition-colors group-any-hover/sidebar-row:inline-flex hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         />
       }
       label={
@@ -1507,7 +1505,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         </>
       }
     >
-      <PinIcon className="size-3.5" />
+      <PinIcon aria-hidden className="size-3 shrink-0" />
     </SharedTooltipTrigger>
   ) : null;
 
@@ -1942,8 +1940,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     const hoverControlRenders =
       variantAction === "unsnooze"
         ? props.snoozeSupported
-        : props.settlementSupported ||
-          (variantAction !== "unsettle" && (showSnoozeButton || showPinButton));
+        : props.settlementSupported || (variantAction !== "unsettle" && showSnoozeButton);
     return (
       <li
         data-thread-item={threadKey}
@@ -2168,7 +2165,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       snoozeMenuOpen && "pointer-events-auto static opacity-100",
                     )}
                   >
-                    {pinButton}
                     {showSnoozeButton ? (
                       <SnoozeMenuButton
                         prepare={snoozePrepared}
@@ -2377,7 +2373,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         <XIcon className="size-3.5" />
                       </SharedTooltipTrigger>
                     ) : null}
-                    {pinButton}
                     {showSnoozeButton ? (
                       <SnoozeMenuButton
                         prepare={snoozePrepared}

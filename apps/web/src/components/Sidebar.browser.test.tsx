@@ -1278,7 +1278,20 @@ describe("sidebar grouped cards", () => {
 
     const loose = card("Loose member")!;
     expect(loose.querySelector('button[aria-label="Unpin thread"]')).toBeNull();
+    const pinButton = () => loose.querySelector<HTMLElement>('button[aria-label="Pin thread"]')!;
+    expect(pinButton().getBoundingClientRect().width).toBe(0);
     await userEvent.hover(loose);
+    await expect.poll(() => pinButton().getBoundingClientRect().width).toBeGreaterThan(0);
+    // The hover pin takes the pin's place in the layout, not a spot among the end controls.
+    const looseLeft = (selector: string) =>
+      loose.querySelector<HTMLElement>(selector)!.getBoundingClientRect().left;
+    expect(looseLeft('[data-slot="project-monogram"]')).toBeLessThan(
+      pinButton().getBoundingClientRect().left,
+    );
+    expect(pinButton().getBoundingClientRect().left).toBeLessThan(
+      loose.getBoundingClientRect().left + loose.getBoundingClientRect().width / 2,
+    );
+    expect(pinButton().closest('[data-testid="sidebar-row-card"] span.absolute')).toBeNull();
     await userEvent.click(page.elementLocator(loose).getByRole("button", { name: "Pin thread" }));
     await expect
       .poll(() => pin.mock.calls.at(-1)?.[0])
