@@ -41,6 +41,7 @@ export const SIDEBAR_ROW_ITEMS = [
       context: "how long ago a thread was active, or its status such as Working",
     })`Time and status`,
   },
+  { id: "pin", label: msg({ context: "the icon on a pinned thread" })`Pin` },
   { id: "spacer", label: msg({ context: "flexible empty space in a layout" })`Spacer` },
 ] as const satisfies ReadonlyArray<{ readonly id: SidebarRowItemId; readonly label: unknown }>;
 
@@ -124,6 +125,16 @@ export function resolveSidebarRowLayout(
       const token = parseToken(value);
       if (token) place(line, token);
     }
+  }
+  // A layout from before the pin was an item, or set by a stock server, keeps it where it was drawn:
+  // after a leading project icon.
+  if (!placed.has("pin")) {
+    placed.add("pin");
+    layout.top.splice(layout.top[0]?.id === "projectIcon" ? 1 : 0, 0, {
+      id: "pin",
+      form: null,
+      key: "pin",
+    });
   }
   // Items a saved layout never mentions, such as ones added later, take their default line.
   for (const line of SIDEBAR_ROW_LINES) {

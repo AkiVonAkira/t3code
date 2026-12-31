@@ -749,6 +749,8 @@ type SidebarThreadRowProps = {
   dragInGroup?: boolean | null | undefined;
   /** Outline rows: the open thread is in this group. */
   activeGroup?: boolean | undefined;
+  /** A card under a thread group, which draws the group's connector line like an outline row. */
+  inGroup?: boolean | undefined;
   layout: SidebarRowLayout;
   navigationParent?: string | undefined;
   /** Read by the list motion, which fades a row that moves into or out of Working. */
@@ -804,6 +806,7 @@ type SidebarThreadRowProps = {
   onUnsettle: (threadRef: ScopedThreadRef) => void;
   onSnooze: (threadRef: ScopedThreadRef, preset: Pick<SnoozePreset, "snoozedUntil">) => void;
   onUnsnooze: (threadRef: ScopedThreadRef) => void;
+  onPin: (threadRef: ScopedThreadRef) => void;
   onUnpin: (threadRef: ScopedThreadRef) => void;
   onAcknowledgeWoke: (threadRef: ScopedThreadRef, visitedAt: string) => void;
   onFileDropThreads?: ((threadRef: ScopedThreadRef, files: File[]) => void) | undefined;
@@ -922,6 +925,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     onThreadClick,
     onUnsettle,
     onUnsnooze,
+    onPin,
     onUnpin,
     onAcknowledgeWoke,
     readOpensPullRequestsInRightPanel,
@@ -1156,6 +1160,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     event.stopPropagation();
     onUnsnooze(threadRef);
   };
+  const handlePinClick = (event: ReactMouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    onPin(threadRef);
+  };
   const handleUnpinClick = (event: ReactMouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
@@ -1211,7 +1220,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     if (nextOpen) setSnoozePrepared(true);
     setSnoozeMenuOpen(nextOpen);
   };
-  const hasStatusSlotControls = props.settlementSupported || showSnoozeButton || hasUnsentDraft;
+  const showPinButton = !props.isPinned && props.pinningSupported && canOperateThread;
+  const hasStatusSlotControls =
+    props.settlementSupported || showSnoozeButton || hasUnsentDraft || showPinButton;
   const jumpHintLabel = snoozeMenuOpen ? null : props.jumpLabel;
   const handlePrClick = (event: ReactMouseEvent<HTMLElement>, targetUrl?: string) => {
     const url = targetUrl ?? pr?.url ?? currentLinkedPr?.url;
@@ -1479,6 +1490,27 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     )
   ) : null;
 
+  const pinButton = showPinButton ? (
+    <SharedTooltipTrigger
+      render={
+        <button
+          type="button"
+          aria-label={gt`Pin thread`}
+          onClick={handlePinClick}
+          onPointerDown={handleActionPointerDown}
+          className="inline-flex cursor-pointer items-center rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
+        />
+      }
+      label={
+        <>
+          <T>Pin thread</T>
+        </>
+      }
+    >
+      <PinIcon className="size-3.5" />
+    </SharedTooltipTrigger>
+  ) : null;
+
   const hostPressureIcon = (
     <SidebarThreadHostPressureIcon environmentId={thread.environmentId} threadId={thread.id} />
   );
@@ -1687,6 +1719,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         return runningTerminalIds.length > 0 ? terminalStatusIcon : null;
       case "subagents":
         return subagentsBadge;
+      case "pin":
+        return pinIndicator;
       case "pullRequest":
         return prBadge;
       case "issues":
@@ -1834,7 +1868,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // A hidden time leaves the status in the corner, so a status never goes missing.
   const statusInSlot = timeInStatusSlot || layout.hidden.some((token) => token.id === "time");
   const topTokens = tokensFor("top").filter((token) => token !== slotTime);
-  // The pin sits after a leading project icon, where it sat before the line could be arranged.
+  // The host pressure icon sits after a leading project icon, where it sat before the line could be
+  // arranged.
   const leadingTopTokens = topTokens[0]?.id === "projectIcon" ? 1 : 0;
   const metaLine = bottomFolds ? null : (
     <div
@@ -1907,7 +1942,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     const hoverControlRenders =
       variantAction === "unsnooze"
         ? props.snoozeSupported
-        : props.settlementSupported || (variantAction !== "unsettle" && showSnoozeButton);
+        : props.settlementSupported ||
+          (variantAction !== "unsettle" && (showSnoozeButton || showPinButton));
     return (
       <li
         data-thread-item={threadKey}
@@ -2019,7 +2055,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : multiline ? (
               titleLineItems
             ) : null}
-            {pinIndicator}
+            {shows("pin") ? pinIndicator : null}
             {hostPressureIcon}
             {multiline || !shows("terminals") ? null : terminalStatusIcon}
             {multiline || !shows("issues") ? null : issueBadge}
@@ -2132,6 +2168,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       snoozeMenuOpen && "pointer-events-auto static opacity-100",
                     )}
                   >
+                    {pinButton}
                     {showSnoozeButton ? (
                       <SnoozeMenuButton
                         prepare={snoozePrepared}
@@ -2187,10 +2224,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       // The hints are the rendered heights inside py-0.5. Revealing the open thread measures rows
       // that have not rendered yet, so a hint off by a pixel lands it a pixel short per row above.
       className={cn(
-        "list-none py-0.5 [content-visibility:auto]",
+        "list-none py-0.5",
+        // content-visibility would clip the group connector where it crosses the gap above the row.
+        !props.inGroup && "[content-visibility:auto]",
         isCaptainCard && "relative isolate pb-3",
         sortable?.isDragging && "relative z-20",
-        props.dragInGroup && "ps-5",
+        props.followsGroupDrag && "z-20 bg-sidebar",
+        (props.dragInGroup ?? props.inGroup) && "ps-5",
+        props.inGroup && "relative",
       )}
       style={{ ...sortableRootProps.style, containIntrinsicSize: `auto ${cardHeight}` }}
     >
@@ -2206,6 +2247,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             className="absolute inset-x-1.5 bottom-2 -z-1 h-4 rounded-b-lg border border-sidebar-foreground/10 bg-sidebar"
           />
         </>
+      ) : props.inGroup && props.dragInGroup !== false ? (
+        <span
+          aria-hidden
+          className={cn(
+            "pointer-events-none absolute start-3 -top-px bottom-0 w-2 text-sidebar-foreground",
+            props.activeGroup ? "opacity-40" : "opacity-20",
+          )}
+        >
+          {props.lastInGroup ? null : (
+            <span className="absolute inset-y-0 start-0 border-s border-current" />
+          )}
+          {/* Meets the middle of the card's top line at any interface font size. */}
+          <span className="absolute start-0 top-0 h-[calc(--spacing(3)+var(--sidebar-content-inset)+1px)] w-full rounded-es border-s border-b border-current" />
+        </span>
       ) : null}
       <ThreadHoverCardTrigger
         interactive
@@ -2261,9 +2316,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             >
               {draftIndicator}
               {renderLine("top", topTokens.slice(0, leadingTopTokens))}
-              {/* Left of the status slot, the pin would slide when hover swaps the
-                  label for the wider row controls. */}
-              {pinIndicator}
               {hostPressureIcon}
               {renderLine("top", topTokens.slice(leadingTopTokens))}
             </div>
@@ -2325,6 +2377,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         <XIcon className="size-3.5" />
                       </SharedTooltipTrigger>
                     ) : null}
+                    {pinButton}
                     {showSnoozeButton ? (
                       <SnoozeMenuButton
                         prepare={snoozePrepared}

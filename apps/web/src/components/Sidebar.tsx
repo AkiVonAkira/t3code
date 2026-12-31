@@ -4335,8 +4335,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       const isCard =
                         section === "active" || section === "pinned" || section === "working";
                       const outline = outlines.get(threadKey);
+                      // Grouped rows draw as cards where loose rows would, so they follow the row
+                      // layout too. Settled and snoozed members stay one-line outline rows.
                       const rowVariant = outline
-                        ? "outline"
+                        ? isCard
+                          ? "card"
+                          : "outline"
                         : folderRow
                           ? folderRowsMultiline
                             ? "folder-multiline"
@@ -4367,6 +4371,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               : null
                           }
                           activeGroup={outline?.active}
+                          inGroup={outline !== undefined && isCard}
                           layout={rowLayout}
                           section={section}
                           navigationParent={
@@ -4442,6 +4447,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           onUnsettle={attemptUnsettle}
                           onSnooze={attemptSnooze}
                           onUnsnooze={attemptUnsnooze}
+                          onPin={attemptPin}
                           onUnpin={attemptUnpin}
                           onAcknowledgeWoke={acknowledgeWoke}
                           onFileDropThreads={handleFileDrop}

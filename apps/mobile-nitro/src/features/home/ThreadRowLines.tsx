@@ -436,6 +436,8 @@ export function renderThreadRowToken(
         </View>
       );
     }
+    case "pin":
+      return null;
     case "subagents": {
       if (content.subagents <= 0) return null;
       return (

@@ -13403,5 +13403,7 @@
   "8c9b0f11ce5166d6": ["Concluídos, ", ["agents", "plural", { "one": [["agents"], " agente"], "other": [["agents"], " agentes"] }]],
   "efa17725710dbf61": ["Concluídos, ", ["chats", "plural", { "one": [["chats"], " chat"], "other": [["chats"], " chats"] }]],
   "9c05d01de478c472": ["Concluídos, ", ["agents", "plural", { "one": [["agents"], " agente"], "other": [["agents"], " agentes"] }], " e ", ["chats", "plural", { "one": [["chats"], " chat"], "other": [["chats"], " chats"] }]],
-  "05360c9261b8ff49": "Ainda não há histórico suficiente para prever"
+  "05360c9261b8ff49": "Ainda não há histórico suficiente para prever",
+  "5639e24ac1b90eeb": "Fixar",
+  "461acc49f173eb0b": "Fixar thread"
 }

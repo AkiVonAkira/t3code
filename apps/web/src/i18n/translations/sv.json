@@ -13175,5 +13175,7 @@
   "8c9b0f11ce5166d6": ["Klart, ", ["agents", "plural", { "one": [["agents"], " agent"], "other": [["agents"], " agenter"] }]],
   "efa17725710dbf61": ["Klart, ", ["chats", "plural", { "one": [["chats"], " chatt"], "other": [["chats"], " chattar"] }]],
   "9c05d01de478c472": ["Klart, ", ["agents", "plural", { "one": [["agents"], " agent"], "other": [["agents"], " agenter"] }], " och ", ["chats", "plural", { "one": [["chats"], " chatt"], "other": [["chats"], " chattar"] }]],
-  "05360c9261b8ff49": "För lite historik för en prognos ännu"
+  "05360c9261b8ff49": "För lite historik för en prognos ännu",
+  "5639e24ac1b90eeb": "Fäst",
+  "461acc49f173eb0b": "Fäst tråd"
 }

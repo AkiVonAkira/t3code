@@ -16,6 +16,7 @@ import {
   GitBranchIcon,
   GripVerticalIcon,
   LaptopIcon,
+  PinIcon,
   PlusIcon,
   ShuffleIcon,
   CpuIcon,
@@ -842,6 +843,7 @@ function PreviewSidebar(props: { layout: SidebarRowLayout }) {
                 onUnsettle={noop}
                 onSnooze={noop}
                 onUnsnooze={noop}
+                onPin={noop}
                 onUnpin={noop}
                 onAcknowledgeWoke={noop}
               />
@@ -870,6 +872,7 @@ const ITEM_ICONS: Record<Exclude<SidebarRowItemId, "spacer">, typeof TypeIcon> =
   issues: IssueGlyph.issue,
   agents: CpuIcon,
   time: ClockIcon,
+  pin: PinIcon,
 };
 
 function ItemFace(props: { token: SidebarRowToken }) {

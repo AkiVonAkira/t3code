@@ -13697,5 +13697,7 @@
   "8c9b0f11ce5166d6": ["Abgeschlossen, ", ["agents", "plural", { "one": [["agents"], " Agent"], "other": [["agents"], " Agenten"] }]],
   "efa17725710dbf61": ["Abgeschlossen, ", ["chats", "plural", { "one": [["chats"], " Chat"], "other": [["chats"], " Chats"] }]],
   "9c05d01de478c472": ["Abgeschlossen, ", ["agents", "plural", { "one": [["agents"], " Agent"], "other": [["agents"], " Agenten"] }], " und ", ["chats", "plural", { "one": [["chats"], " Chat"], "other": [["chats"], " Chats"] }]],
-  "05360c9261b8ff49": "Noch zu wenig Verlauf für eine Prognose"
+  "05360c9261b8ff49": "Noch zu wenig Verlauf für eine Prognose",
+  "5639e24ac1b90eeb": "Anheften",
+  "461acc49f173eb0b": "Thread anheften"
 }

@@ -15,6 +15,8 @@ const SIDEBAR_ROW_ITEM_IDS = [
   "agents",
   "subagents",
   "time",
+  // Drawn only on pinned threads.
+  "pin",
   "spacer",
 ] as const;
 export type SidebarRowItemId = (typeof SIDEBAR_ROW_ITEM_IDS)[number];
@@ -106,7 +108,10 @@ export function sidebarRowLayoutProblem(layout: StoredSidebarRowLayout): string 
       placed.add(id);
     }
   }
-  const missing = SIDEBAR_ROW_ITEM_IDS.filter((id) => id !== "spacer" && !placed.has(id));
+  // Stock servers set layouts without the pin, so it stays optional and clients place it.
+  const missing = SIDEBAR_ROW_ITEM_IDS.filter(
+    (id) => id !== "spacer" && id !== "pin" && !placed.has(id),
+  );
   return missing.length > 0
     ? `Place every item. Missing: ${missing.join(", ")}. Put ones to hide in "hidden".`
     : null;

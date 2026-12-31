@@ -106,3 +106,41 @@ it("takes the newest agent set across servers, and none older than a local edit"
   expect(newestAgentSidebarRowLayout(configs, "2026-11-29")).toBeNull();
   expect(newestAgentSidebarRowLayout([config("")], "")).toBeNull();
 });
+
+it("puts the pin where a layout places it, and where it was drawn before when it does not", () => {
+  // The stock layout and older saves never mention the pin: it follows a leading project icon.
+  expect(ids(resolveSidebarRowLayout({}).top)).toEqual([
+    "projectIcon",
+    "pin",
+    "projectName",
+    "spacer",
+    "time",
+  ]);
+  expect(storedSidebarRowLayout(resolveSidebarRowLayout({}))).toEqual({});
+  const older = { top: ["environment:compact", "branch:compact", "time"], middle: ["title"] };
+  expect(ids(resolveSidebarRowLayout(older).top)?.slice(0, 4)).toEqual([
+    "pin",
+    "environment",
+    "branch",
+    "time",
+  ]);
+
+  const placed = resolveSidebarRowLayout({
+    top: ["projectIcon", "environment:compact", "branch:compact", "pin", "spacer", "time"],
+    middle: ["title"],
+  });
+  expect(ids(placed.top)?.slice(0, 6)).toEqual([
+    "projectIcon",
+    "environment",
+    "branch",
+    "pin",
+    "spacer",
+    "time",
+  ]);
+  const hidden = resolveSidebarRowLayout({ top: ["time"], middle: ["title"], hidden: ["pin"] });
+  expect(ids(hidden.top)).not.toContain("pin");
+  expect(ids(hidden.hidden)).toContain("pin");
+  // A dragged pin saves, so the next read keeps it there.
+  const moved = moveSidebarRowToken(resolveSidebarRowLayout({}), "pin", "top", 3);
+  expect(ids(resolveSidebarRowLayout(storedSidebarRowLayout(moved)).top)).toEqual(ids(moved.top));
+});

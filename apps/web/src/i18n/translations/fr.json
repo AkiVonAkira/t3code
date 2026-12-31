@@ -13502,5 +13502,7 @@
   "8c9b0f11ce5166d6": ["Terminé, ", ["agents", "plural", { "one": [["agents"], " agent"], "other": [["agents"], " agents"] }]],
   "efa17725710dbf61": ["Terminé, ", ["chats", "plural", { "one": [["chats"], " discussion"], "other": [["chats"], " discussions"] }]],
   "9c05d01de478c472": ["Terminé, ", ["agents", "plural", { "one": [["agents"], " agent"], "other": [["agents"], " agents"] }], " et ", ["chats", "plural", { "one": [["chats"], " discussion"], "other": [["chats"], " discussions"] }]],
-  "05360c9261b8ff49": "Pas encore assez d’historique pour une prévision"
+  "05360c9261b8ff49": "Pas encore assez d’historique pour une prévision",
+  "5639e24ac1b90eeb": "Épingle",
+  "461acc49f173eb0b": "Épingler le fil"
 }

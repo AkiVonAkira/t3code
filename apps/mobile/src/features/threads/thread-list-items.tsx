@@ -3339,6 +3339,8 @@ export function threadRowItemNode(
           ) : null}
         </View>
       ) : null;
+    case "pin":
+      return null;
     case "subagents":
       return content.subagents > 0 ? (
         <View className="flex-row items-center gap-1">

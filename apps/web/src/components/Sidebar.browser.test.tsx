@@ -1172,9 +1172,10 @@ describe("sidebar thread group rows", () => {
     await expect.poll(shelf).not.toBeNull();
     if (shelf()!.getAttribute("aria-expanded") === "false") await act(() => shelf()!.click());
 
+    // Active members draw as cards, so they follow the row layout like loose rows do.
     const rows = (section: string) => [
       ...screen.container.querySelectorAll<HTMLElement>(
-        `li[data-sidebar-section="${section}"] [data-testid="sidebar-row-outline"]`,
+        `li[data-sidebar-section="${section}"] [data-testid="sidebar-row-${section === "active" ? "card" : "outline"}"]`,
       ),
     ];
     const settledGroup = () =>
@@ -1188,6 +1189,100 @@ describe("sidebar thread group rows", () => {
     const height = (row: HTMLElement) => row.getBoundingClientRect().height;
     for (const row of rows("settled")) expect(height(row)).toBeLessThan(40);
     for (const row of rows("active")) expect(height(row)).toBeGreaterThan(44);
+  });
+});
+
+describe("sidebar grouped cards", () => {
+  it("lays out a group member in the row layout's order and pins an unpinned one from hover", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      sidebarRowLayout: {
+        top: ["projectIcon", "branch:compact", "pin", "spacer", "time"],
+        middle: ["title"],
+        bottom: [],
+        hidden: ["projectName", "environment", "terminals", "subagents", "pullRequest", "issues"],
+      },
+    });
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+
+    const proj = project("fleet");
+    const group = { id: "pin-group", name: "Pin group" };
+    const pin = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+    vi.mocked(useProjects).mockReturnValue([proj]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      makeThreadFixture({
+        environmentId: proj.environmentId,
+        projectId: proj.id,
+        id: ThreadId.make("pinned-member"),
+        title: "Pinned member",
+        group,
+        worktreePath: "/worktrees/fleet/main",
+        pinnedAt: "2026-01-02T00:00:00.000Z",
+      } as Parameters<typeof makeThreadFixture>[0]),
+      makeThreadFixture({
+        environmentId: proj.environmentId,
+        projectId: proj.id,
+        id: ThreadId.make("loose-member"),
+        title: "Loose member",
+        group,
+      }),
+    ]);
+    for (const scope of [vi.mocked(readEnvironmentScope), vi.mocked(useEnvironmentScope)]) {
+      scope.mockReturnValue(true);
+      stack.defer(() => scope.mockRestore());
+    }
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([proj.environmentId]));
+    vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
+    vi.mocked(useOrchestrationCommand).mockReturnValue(pin);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    stack.defer(() => {
+      vi.mocked(useProjects).mockReset();
+      vi.mocked(useQuietThreadShells).mockReset();
+      vi.mocked(useServerConfigEnvironmentIds).mockReset();
+      vi.mocked(readEnvironmentServerConfigLoaded).mockReset();
+      vi.mocked(useOrchestrationCommand).mockReset();
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <div className="flex w-72 min-w-0 flex-col overflow-hidden">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+    );
+    const card = (title: string) =>
+      [...screen.container.querySelectorAll<HTMLElement>('[data-testid="sidebar-row-card"]')].find(
+        (row) => row.textContent?.includes(title),
+      );
+    await expect.poll(() => card("Pinned member")).toBeDefined();
+    expect(screen.container.querySelector('[data-testid="sidebar-row-outline"]')).toBeNull();
+
+    const pinned = card("Pinned member")!;
+    const left = (selector: string) =>
+      pinned.querySelector<HTMLElement>(selector)!.getBoundingClientRect().left;
+    const projectIcon = left('[data-slot="project-monogram"]');
+    const worktree = left('[aria-label^="Worktree"]');
+    const unpin = left('button[aria-label="Unpin thread"]');
+    expect(projectIcon).toBeLessThan(worktree);
+    expect(worktree).toBeLessThan(unpin);
+    // The group's connector line still reaches the card.
+    expect(
+      pinned.closest("li")!.querySelector("span[aria-hidden] > span.rounded-es"),
+    ).not.toBeNull();
+
+    const loose = card("Loose member")!;
+    expect(loose.querySelector('button[aria-label="Unpin thread"]')).toBeNull();
+    await userEvent.hover(loose);
+    await userEvent.click(page.elementLocator(loose).getByRole("button", { name: "Pin thread" }));
+    await expect
+      .poll(() => pin.mock.calls.at(-1)?.[0])
+      .toMatchObject({ input: { threadId: "loose-member" } });
   });
 });
 
@@ -1891,7 +1986,7 @@ describe("sidebar thread group rows", () => {
       </SidebarProvider>,
     );
     const groupedRow = () =>
-      screen.container.querySelector<HTMLElement>('[data-testid="sidebar-row-outline"]');
+      screen.container.querySelector<HTMLElement>('[data-testid="sidebar-row-card"]');
     await expect.poll(groupedRow).not.toBeNull();
 
     expect(groupedRow()!.querySelector('[data-slot="project-monogram"]')).toBeNull();
