@@ -30,8 +30,19 @@ const UsagePromotion = Schema.Struct({
   startsAt: Schema.optional(Schema.String),
   endsAt: Schema.String,
 });
-export type UsagePromotion = typeof UsagePromotion.Type;
+export type UsagePromotion = typeof UsagePromotion.Type & {
+  /** The hub page where the promotion is set, so it can be turned off there. */
+  readonly settingsUrl: string | null;
+};
 const decodeUsagePromotion = Schema.decodeUnknownOption(UsagePromotion);
+
+/** cpaxi's promotion setting on the hub whose `/fork/t3-plans` route is `planUrl`. */
+export function promotionSettingsUrl(planUrl: string): string | null {
+  if (!URL.canParse(planUrl)) return null;
+  const url = new URL(planUrl);
+  const base = url.pathname.replace(/\/+$/, "").replace(/\/fork\/t3-plans$/, "");
+  return `${url.origin}${base}/management.html#/config?field=dashboardPromotions`;
+}
 const PLANS_TIMEOUT_MS = 10_000;
 
 let plans: ReadonlyMap<string, LimitAccountPlan> = new Map();
@@ -68,8 +79,15 @@ export async function loadAccountPlans(urls: readonly string[], fetchImpl: typeo
   );
   const seen = new Set<string>();
   promotions = answers
-    .flatMap((answer) => answer?.promotions ?? [])
-    .flatMap((entry) => Option.toArray(decodeUsagePromotion(entry)))
+    .flatMap((answer, index) => {
+      const settingsUrl = promotionSettingsUrl(urls[index]!);
+      return (answer?.promotions ?? []).flatMap((entry) =>
+        Option.toArray(decodeUsagePromotion(entry)).map((promotion) => ({
+          ...promotion,
+          settingsUrl,
+        })),
+      );
+    })
     .filter((promotion) => {
       const key = `${promotion.driver} ${promotion.label} ${promotion.endsAt}`;
       if (seen.has(key)) return false;

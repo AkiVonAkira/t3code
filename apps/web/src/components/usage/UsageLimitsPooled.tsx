@@ -1721,20 +1721,46 @@ function PromotionChip({
   const endDay = endsAt.toLocaleDateString(undefined, { month: "short", day: "numeric" });
   const endTime = formatUpcomingTimestamp(promotion.endsAt, timestampFormat, now, undefined, m);
   const multiplier = `${promotion.multiplier}×`;
+  const summary = gt({
+    context: "a provider's usage promotion, such as 'Holiday usage: 2× usage until Jan 3, 4:00 PM'",
+  })`${promotion.label}: ${multiplier} usage until ${endTime}`;
+  const chipClassName =
+    "inline-flex shrink-0 items-center gap-1 rounded-sm bg-primary/12 px-1.5 py-0.5 text-2xs leading-none text-muted-foreground tabular-nums";
+  const settingsUrl = promotion.settingsUrl;
   return (
     <SharedTooltipTrigger
       render={
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-sm bg-primary/12 px-1.5 py-0.5 text-2xs leading-none text-muted-foreground tabular-nums" />
+        settingsUrl ? (
+          <button
+            type="button"
+            className={cn(
+              chipClassName,
+              "cursor-pointer outline-none transition-colors hover:bg-primary/20 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+            )}
+            onClick={() => void ensureLocalApi().shell.openExternal(settingsUrl)}
+          />
+        ) : (
+          <span className={chipClassName} />
+        )
       }
-      label={gt({
-        context:
-          "a provider's usage promotion, such as 'Holiday usage: 2× usage until Jan 3, 4:00 PM'",
-      })`${promotion.label}: ${multiplier} usage until ${endTime}`}
+      label={
+        settingsUrl ? (
+          <>
+            <span className="block">{summary}</span>
+            <span className="block text-muted-foreground">
+              <T>Click to change or turn it off in cpaxi.</T>
+            </span>
+          </>
+        ) : (
+          summary
+        )
+      }
     >
       <span className="font-semibold text-primary">{multiplier}</span>
       <T context="when a usage promotion ends, as a short date">
         until <Var>{endDay}</Var>
       </T>
+      {settingsUrl ? <ExternalLinkIcon aria-hidden className="size-3" /> : null}
     </SharedTooltipTrigger>
   );
 }

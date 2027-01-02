@@ -2,7 +2,12 @@ import type { UsageLimitSourceConfig } from "@t3tools/contracts/settings";
 import { limitAccountPlanKey } from "@t3tools/shared/usageLimits";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { activePromotions, currentUsagePromotions, loadAccountPlans } from "./accountPlans";
+import {
+  activePromotions,
+  currentUsagePromotions,
+  loadAccountPlans,
+  promotionSettingsUrl,
+} from "./accountPlans";
 import { forkPlanUrls } from "./forkQuotaRefresh";
 
 const source = (url: string, enabled = true) =>
@@ -76,7 +81,12 @@ describe("account plans", () => {
     expect(currentUsagePromotions().map(({ label }) => label)).toEqual(["Holiday usage", "Later"]);
 
     const dec25 = Date.parse("2026-12-25T12:00:00Z");
-    expect(activePromotions(currentUsagePromotions(), "claudeAgent", dec25)).toEqual([holiday]);
+    expect(activePromotions(currentUsagePromotions(), "claudeAgent", dec25)).toEqual([
+      {
+        ...holiday,
+        settingsUrl: "https://cpaxi.lan/management.html#/config?field=dashboardPromotions",
+      },
+    ]);
     expect(activePromotions(currentUsagePromotions(), "codex", dec25)).toEqual([]);
     expect(
       activePromotions(currentUsagePromotions(), "claudeAgent", Date.parse(holiday.endsAt)),
@@ -84,5 +94,15 @@ describe("account plans", () => {
     expect(
       activePromotions(currentUsagePromotions(), "codex", Date.parse("2027-02-02T00:00:00Z")),
     ).toHaveLength(1);
+  });
+
+  it("links a promotion to the promotion setting on the hub that reported it", () => {
+    expect(promotionSettingsUrl("https://cpaxi.lan/fork/t3-plans")).toBe(
+      "https://cpaxi.lan/management.html#/config?field=dashboardPromotions",
+    );
+    expect(promotionSettingsUrl("http://10.0.0.5:8317/hub/fork/t3-plans")).toBe(
+      "http://10.0.0.5:8317/hub/management.html#/config?field=dashboardPromotions",
+    );
+    expect(promotionSettingsUrl("not a url")).toBeNull();
   });
 });

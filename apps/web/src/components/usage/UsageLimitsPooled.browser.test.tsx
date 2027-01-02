@@ -3,7 +3,7 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { useState } from "react";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
@@ -13,6 +13,7 @@ import {
   resolveProviderInstanceInitials,
 } from "~/providerInstances";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { loadAccountPlans } from "./accountPlans";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
 import { readUsagePagePreferences, saveUsagePagePreferences } from "./usagePagePreferences";
 
@@ -728,3 +729,64 @@ it.each(["list", "rings"] as const)(
     await expect.element(page.getByText("Claude and GPT Session").first()).toBeVisible();
   },
 );
+
+it("a promotion chip opens its setting on the hub that reported it", async () => {
+  await loadAccountPlans(
+    ["https://cpaxi.lan/fork/t3-plans"],
+    vi.fn(async () =>
+      Response.json({
+        version: 1,
+        plans: [],
+        promotions: [
+          {
+            driver: "claudeAgent",
+            label: "Holiday usage",
+            multiplier: 2,
+            endsAt: "2026-09-04T00:00:00Z",
+          },
+        ],
+      }),
+    ) as unknown as typeof fetch,
+  );
+  await page.viewport(1280, 800);
+  await using _screen = await render(
+    <div className="w-[72rem]">
+      <UsageLimitsPooled
+        layout="rings"
+        presentations={
+          new Map([
+            [
+              EnvironmentId.make("primary"),
+              {
+                entry: { target: { label: "Primary" } },
+                serverConfig: { providers: [provider("claudeAgent", 30)] },
+              },
+            ],
+          ])
+        }
+        now={now}
+      />
+    </div>,
+  );
+  const chip = page.getByRole("button", { name: /2×/ });
+  await expect.element(chip).toBeVisible();
+  await userEvent.hover(chip);
+  await expect.element(page.getByText("Click to change or turn it off in cpaxi.")).toBeVisible();
+  // The desktop app opens outside links through its bridge; this one records them instead.
+  const opened: string[] = [];
+  const stub = {
+    openExternal: async (url: string) => {
+      opened.push(url);
+      return true;
+    },
+  } as unknown as NonNullable<typeof window.desktopBridge>;
+  Object.defineProperty(window, "desktopBridge", { value: stub, configurable: true });
+  using _bridge = {
+    [Symbol.dispose]: () => Reflect.deleteProperty(window, "desktopBridge"),
+  };
+  chip.element().focus();
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .poll(() => opened)
+    .toEqual(["https://cpaxi.lan/management.html#/config?field=dashboardPromotions"]);
+});
