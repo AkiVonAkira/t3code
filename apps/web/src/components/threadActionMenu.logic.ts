@@ -237,7 +237,13 @@ export function buildCaptainMoveItems(
       icon: "ship-wheel",
       ...(menu.choices.length === 0
         ? {}
-        : { children: menu.choices.map(({ id, title }) => ({ id, label: title })) }),
+        : {
+            children: menu.choices.map(({ id, title }) => ({
+              id,
+              label: title,
+              icon: "ship-wheel",
+            })),
+          }),
     },
   ];
 }
@@ -621,7 +627,7 @@ export function buildSidebarThreadMenuItems(
         },
         organize,
       ),
-      ...captainMenuItems(state, resolve).map(({ icon: _icon, ...item }) => item),
+      ...captainMenuItems(state, resolve),
     ],
     [
       ...(state.branch

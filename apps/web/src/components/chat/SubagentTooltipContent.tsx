@@ -41,7 +41,7 @@ export function SubagentTooltipContent(props: {
   driver?: ProviderDriverKind | undefined;
   elapsed?: ReactNode;
   /** Leaves out the status and timer when they may be out of date. */
-  hideActivity?: boolean;
+  hideActivity?: boolean | undefined;
   parentThread?: Pick<OrchestrationV2ThreadShell, "projectId" | "worktreePath"> | undefined;
   childThread?:
     | Pick<OrchestrationV2ThreadShell, "branch" | "worktreePath" | "modelSelection">
