@@ -362,13 +362,14 @@ it("keeps a pace column on every row and marks a window nobody has used as not s
           windowDurationMins: 300,
           resetsAt: "2026-09-03T14:00:00.000Z",
         },
-        // An untouched bucket reports no reset clock.
+        // An untouched bucket reports no reset clock. An untouched Claude and GPT one would wait
+        // behind Other models, so this one is Gemini's.
         {
-          id: "claude_gpt_session",
-          kind: "session",
-          label: "Claude and GPT Session",
+          id: "gemini_pro_weekly",
+          kind: "weekly",
+          label: "Gemini 3 Pro Weekly",
           usedPercent: 0,
-          windowDurationMins: 300,
+          windowDurationMins: 10080,
         },
         // Spend with no reset clock is unknown pace, not an unused window.
         { id: "credits", kind: "other", label: "Credits", usedPercent: 30 },
@@ -404,7 +405,7 @@ it("keeps a pace column on every row and marks a window nobody has used as not s
   );
   expect(barStarts).toHaveLength(3);
   expect(new Set(barStarts).size).toBe(1);
-  const longest = page.getByText("Claude and GPT Session").element().getBoundingClientRect();
+  const longest = page.getByText("Gemini 3 Pro Weekly").element().getBoundingClientRect();
   const clock = page
     .getByRole("img", { name: /^Not started/ })
     .element()
@@ -666,5 +667,64 @@ it.each([
     await expect.element(screen.getByText(/Weekly refill/)).toBeVisible();
     await expect.element(screen.getByText("Now", { exact: true })).toBeVisible();
     expect(document.body.textContent?.includes("Runs out")).toBe(runsOut);
+  },
+);
+
+it.each(["list", "rings"] as const)(
+  "the %s layout keeps untouched Antigravity Claude and GPT limits behind Other models",
+  async (layout) => {
+    localStorage.removeItem("t3code:usage-limits:show-other-models");
+    using _cleanup = {
+      [Symbol.dispose]: () => localStorage.removeItem("t3code:usage-limits:show-other-models"),
+    };
+    const antigravity: ServerProvider = {
+      ...provider("antigravity", 40),
+      usageLimits: {
+        checkedAt,
+        windows: [
+          {
+            id: "session",
+            kind: "session",
+            label: "Session",
+            usedPercent: 40,
+            windowDurationMins: 300,
+            resetsAt: "2026-09-03T14:00:00.000Z",
+          },
+          {
+            id: "claude_gpt_session",
+            kind: "session",
+            label: "Claude and GPT Session",
+            usedPercent: 0,
+            windowDurationMins: 300,
+          },
+        ],
+      },
+    };
+    await page.viewport(1280, 800);
+    await using _screen = await render(
+      <div className="w-[72rem]">
+        <UsageLimitsPooled
+          layout={layout}
+          presentations={
+            new Map([
+              [
+                EnvironmentId.make("primary"),
+                {
+                  entry: { target: { label: "Primary" } },
+                  serverConfig: { providers: [antigravity] },
+                },
+              ],
+            ])
+          }
+          now={now}
+        />
+      </div>,
+    );
+    await expect.element(page.getByText("Session", { exact: true }).first()).toBeVisible();
+    await expect.element(page.getByText("Claude and GPT Session")).not.toBeInTheDocument();
+
+    await page.getByRole("button", { name: "More actions for Antigravity" }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Other models" }).click();
+    await expect.element(page.getByText("Claude and GPT Session").first()).toBeVisible();
   },
 );
